@@ -1,0 +1,25 @@
+{
+  "short_name": "AuraX",
+  "name": "AuraX - منصة تداول العملات الرقمية",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#0b0e11",
+  "background_color": "#0b0e11",
+  "dir": "rtl",
+  "lang": "ar"
+}

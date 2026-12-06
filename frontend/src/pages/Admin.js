@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { LayoutDashboard, Users, Settings, Receipt, Megaphone, LogOut, ShieldCheck, Search, X, ScrollText } from "lucide-react";
+import { LayoutDashboard, Users, Settings, Receipt, Megaphone, LogOut, ShieldCheck, Search, X, ScrollText, RotateCcw, PlusCircle } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
 import { fmtPrice } from "../context/CryptoContext";
@@ -48,7 +48,6 @@ export default function Admin() {
 
   return (
     <div className="min-h-screen flex" dir="rtl">
-      {/* sidebar */}
       <aside className="w-60 shrink-0 border-l border-[var(--ax-border)] bg-[var(--ax-s1)] flex flex-col fixed lg:static h-full z-20">
         <div className="px-5 py-5 border-b border-[var(--ax-border)] flex items-center gap-2">
           <div className="w-9 h-9 rounded-lg flex items-center justify-center font-heading font-extrabold text-[#041016]" style={{ background: "linear-gradient(135deg,#00E5FF,#00B8CC)" }}>A</div>
@@ -72,7 +71,6 @@ export default function Admin() {
         <h1 className="font-heading text-2xl font-extrabold mb-1">{TABS.find((t) => t.id === tab)?.label}</h1>
         <p className="text-xs text-[var(--ax-text3)] mb-6">مرحباً {user?.name} — تحكّم كامل بمنصة AuraX</p>
 
-        {/* OVERVIEW */}
         {tab === "overview" && stats && (
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {[["إجمالي المستخدمين", stats.total_users], ["حسابات مفعّلة", stats.verified_users], ["طلبات رسوم معلّقة", stats.pending_fees], ["إجمالي الأوامر", stats.total_orders]].map(([l, v]) => (
@@ -81,7 +79,6 @@ export default function Admin() {
           </div>
         )}
 
-        {/* USERS */}
         {tab === "users" && (
           <>
             <div className="relative w-full sm:w-80 mb-4">
@@ -115,12 +112,10 @@ export default function Admin() {
           </>
         )}
 
-        {/* SETTINGS */}
         {tab === "settings" && settings && (
           <SettingsPanel settings={settings} onSaved={(s) => { setSettings(s); toast.success("تم حفظ الإعدادات"); }} />
         )}
 
-        {/* FEES */}
         {tab === "fees" && (
           <div className="panel overflow-hidden">
             <table className="w-full text-sm">
@@ -149,10 +144,8 @@ export default function Admin() {
           </div>
         )}
 
-        {/* BROADCAST */}
         {tab === "broadcast" && <BroadcastPanel />}
 
-        {/* LOGS */}
         {tab === "logs" && (
           <div className="panel overflow-hidden">
             <table className="w-full text-sm">
@@ -282,6 +275,25 @@ function UserDrawer({ u, settings, onClose, onSaved }) {
     finally { setBusy(false); }
   };
 
+  const handleAddBalance = async () => {
+    const amt = parseFloat(addAmt);
+    if (!addCur.trim() || isNaN(amt) || amt <= 0) {
+      toast.error("أدخل عملة ومبلغاً صحيحاً أكبر من صفر");
+      return;
+    }
+    await patch({ add_balance_currency: addCur.trim().toUpperCase(), add_balance_amount: amt }, "تم إضافة الرصيد");
+    setAddAmt("");
+  };
+
+  const handleResetCurrency = async () => {
+    const curCode = (addCur || "USDT").trim().toUpperCase();
+    await patch({ reset_balance_currency: curCode }, `تم تصفير رصيد ${curCode}`);
+  };
+
+  const handleResetAllBalances = async () => {
+    await patch({ reset_all_balances: true }, "تم تصفير جميع أرصدة المستخدم");
+  };
+
   return (
     <div className="fixed inset-0 z-40 flex" onClick={onClose}>
       <div className="absolute inset-0 bg-black/60" />
@@ -291,13 +303,45 @@ function UserDrawer({ u, settings, onClose, onSaved }) {
           <button onClick={onClose} className="p-2 hover:bg-[var(--ax-s2)] rounded-lg"><X size={18} /></button>
         </div>
 
-        <Section title="إضافة رصيد">
+        <Section title="إدارة وتصفير الرصيد">
           <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
             <Field label="العملة"><input value={addCur} onChange={(e) => setAddCur(e.target.value.toUpperCase())} data-testid="drawer-add-currency" className={inputCls} /></Field>
-            <Field label="المبلغ"><input value={addAmt} onChange={(e) => setAddAmt(e.target.value)} data-testid="drawer-add-amount" className={inputCls} /></Field>
-            <button disabled={busy} onClick={() => { patch({ add_balance_currency: addCur, add_balance_amount: parseFloat(addAmt) }, "تم إضافة الرصيد"); setAddAmt(""); }} data-testid="drawer-add-balance-btn" className="py-2 px-3 rounded-lg btn-cyan text-sm font-semibold mb-[1px]">إضافة</button>
+            <Field label="المبلغ"><input value={addAmt} onChange={(e) => setAddAmt(e.target.value)} data-testid="drawer-add-amount" className={inputCls} placeholder="0.00" /></Field>
+            <button disabled={busy} onClick={handleAddBalance} data-testid="drawer-add-balance-btn" className="py-2 px-3 rounded-lg btn-cyan text-sm font-semibold mb-[1px] flex items-center gap-1">
+              <PlusCircle size={14} /> إضافة
+            </button>
           </div>
-          <div className="text-xs text-[var(--ax-text3)] mt-1">الرصيد الحالي: <span className="mono">{JSON.stringify(u.balances || {})}</span></div>
+
+          <div className="flex gap-1.5 mt-2">
+            {[100, 500, 1000].map((preset) => (
+              <button key={preset} type="button" onClick={() => setAddAmt(String(preset))} className="px-2.5 py-1 rounded bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-xs mono text-cyan">
+                +{preset}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex gap-2 mt-3 flex-wrap">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleResetCurrency}
+              data-testid="drawer-reset-currency-btn"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-amber)] border border-[var(--ax-border)] flex items-center gap-1.5"
+            >
+              <RotateCcw size={13} /> تصفير {addCur || "USDT"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleResetAllBalances}
+              data-testid="drawer-reset-all-btn"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--ax-red)]/15 hover:bg-[var(--ax-red)]/25 text-red border border-[var(--ax-red)]/40 flex items-center gap-1.5"
+            >
+              <RotateCcw size={13} /> تصفير جميع الأرصدة
+            </button>
+          </div>
+
+          <div className="text-xs text-[var(--ax-text3)] mt-2">الرصيد الحالي: <span className="mono">{JSON.stringify(u.balances || {})}</span></div>
         </Section>
 
         <Section title="رسوم التحقق الخاصة بهذا المستخدم">

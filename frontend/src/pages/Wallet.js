@@ -1,8 +1,9 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import { ArrowDownToLine, ArrowUpFromLine, Repeat, Eye, EyeOff, ShieldCheck, RefreshCw } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import api from "../lib/api";
+import api, { apiErr } from "../lib/api";
 import { fmtPrice } from "../context/CryptoContext";
 
 export default function Wallet() {
@@ -12,7 +13,7 @@ export default function Wallet() {
   const [hideZero, setHideZero] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (showToast = false) => {
     setLoading(true);
     try {
       if (typeof refresh === "function") {
@@ -21,10 +22,18 @@ export default function Wallet() {
       const [w, o] = await Promise.all([api.get("/wallet"), api.get("/orders")]);
       setData(w.data);
       setOrders(Array.isArray(o.data) ? o.data : []);
-    } catch {
-      // Fallback to user balances if /wallet temporarily fails
-      if (user?.balances && typeof user.balances === "object") {
-        const assetsFromUser = Object.entries(user.balances).map(([currency, amount]) => {
+      if (showToast) {
+        toast.success("تم تحديث رصيد المحفظة");
+      }
+    } catch (err) {
+      const msg = apiErr(err?.response?.data?.detail || err?.message);
+      if (showToast) {
+        toast.error(msg || "تعذر جلب بيانات المحفظة");
+      }
+      const rawBalances = user?.balances || {};
+      const entries = Object.entries(rawBalances);
+      if (entries.length) {
+        const assets = entries.map(([currency, amount]) => {
           const num = Number(amount) || 0;
           return {
             currency: currency.toUpperCase(),
@@ -32,8 +41,8 @@ export default function Wallet() {
             value_usdt: currency.toUpperCase() === "USDT" ? num : 0,
           };
         });
-        const total = assetsFromUser.reduce((acc, item) => acc + item.value_usdt, 0);
-        setData({ total_usdt: total, assets: assetsFromUser });
+        const totalUsdt = assets.reduce((sum, a) => sum + Number(a.value_usdt || 0), 0);
+        setData({ total_usdt: totalUsdt, assets });
       }
     } finally {
       setLoading(false);
@@ -41,10 +50,25 @@ export default function Wallet() {
   }, [refresh, user?.balances]);
 
   useEffect(() => {
-    load();
+    load(false);
   }, [load]);
 
-  const assets = (data?.assets || []).filter((a) => !hideZero || Number(a.amount) > 0);
+  const rawAssets = data?.assets?.length
+    ? data.assets
+    : user?.balances && typeof user.balances === "object"
+      ? Object.entries(user.balances).map(([currency, amount]) => ({
+          currency: currency.toUpperCase(),
+          amount: Number(amount) || 0,
+          value_usdt: currency.toUpperCase() === "USDT" ? Number(amount) || 0 : 0,
+        }))
+      : [];
+
+  const totalUsdt =
+    data && typeof data.total_usdt === "number"
+      ? data.total_usdt
+      : rawAssets.reduce((sum, a) => sum + Number(a.value_usdt || 0), 0);
+
+  const assets = rawAssets.filter((a) => !hideZero || Number(a.amount) > 0);
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 lg:px-6 py-8" dir="rtl">
@@ -52,7 +76,7 @@ export default function Wallet() {
         <h1 className="font-heading text-2xl lg:text-3xl font-extrabold">الأصول والمحفظة</h1>
         <button
           type="button"
-          onClick={load}
+          onClick={() => load(true)}
           disabled={loading}
           data-testid="wallet-refresh-btn"
           className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-xs font-semibold text-cyan disabled:opacity-60"
@@ -69,8 +93,8 @@ export default function Wallet() {
             style={{ background: "radial-gradient(circle,rgba(0,229,255,0.12),transparent 70%)" }}
           />
           <div className="text-sm text-[var(--ax-text3)]">إجمالي قيمة الأصول</div>
-          <div className="font-heading text-4xl font-extrabold mono mt-1">${fmtPrice(data?.total_usdt || 0)}</div>
-          <div className="text-[var(--ax-text2)] text-sm mono mt-1">≈ {fmtPrice(data?.total_usdt || 0)} USDT</div>
+          <div className="font-heading text-4xl font-extrabold mono mt-1">${fmtPrice(totalUsdt)}</div>
+          <div className="text-[var(--ax-text2)] text-sm mono mt-1">≈ {fmtPrice(totalUsdt)} USDT</div>
           <div className="flex flex-wrap gap-2 mt-6">
             <Link
               to="/verification-fees"

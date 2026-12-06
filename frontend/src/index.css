@@ -16,6 +16,7 @@
   --ax-green: #00C076;
   --ax-red: #FF3B5C;
   --ax-amber: #FFB800;
+  --ax-gold: #F5C451;
   --ax-text: #F8FAFC;
   --ax-text2: #94A3B8;
   --ax-text3: #64748B;
@@ -44,7 +45,10 @@
 
 * { border-color: hsl(var(--border)); }
 
-html { direction: rtl; }
+html {
+  direction: rtl;
+  overflow-x: hidden;
+}
 
 body {
   margin: 0;
@@ -52,6 +56,8 @@ body {
   color: var(--ax-text);
   font-family: 'Tajawal', 'Cairo', sans-serif;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .font-heading { font-family: 'Cairo', sans-serif; }
@@ -65,6 +71,7 @@ body {
 .text-green { color: var(--ax-green); }
 .text-red { color: var(--ax-red); }
 .text-cyan { color: var(--ax-cyan); }
+.text-gold { color: var(--ax-gold); }
 
 .flash-green { animation: flashGreen 0.6s ease-out; }
 .flash-red { animation: flashRed 0.6s ease-out; }
@@ -80,6 +87,8 @@ body {
 .btn-cyan:hover { background: var(--ax-cyan-hover); }
 
 .panel { background: var(--ax-s1); border: 1px solid var(--ax-border); border-radius: 0.75rem; }
+
+.safe-bottom { padding-bottom: calc(0.5rem + env(safe-area-inset-bottom)); }
 
 @keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 .fade-up { animation: fadeUp 0.5s ease-out both; }

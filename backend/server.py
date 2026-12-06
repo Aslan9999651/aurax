@@ -192,13 +192,13 @@ logger = logging.getLogger("aurax")
 JWT_SECRET = os.environ.get("JWT_SECRET", "aurax-dev-secret-change-me")
 JWT_ALGORITHM = "HS256"
 
-# Supabase Auth configuration embedded directly with image credentials + env fallback
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "https://txfbymcnrccquwshxgxe.supabase.co").rstrip("/")
 SUPABASE_PUBLISHABLE_KEY = os.environ.get(
     "SUPABASE_PUBLISHABLE_KEY",
     os.environ.get("SUPABASE_ANON_KEY", "sb_publishable_E7bbkcNhvU0Wd1xpMthbg_eYJETwu")
 )
 EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "AuraX")
+
 
 # ================================================================== SUPABASE AUTH EMAIL
 async def supabase_auth_request(method: str, path: str, payload: Optional[dict] = None,
@@ -375,8 +375,9 @@ class LoginIn(BaseModel):
 
 
 class GoogleSessionIn(BaseModel):
-    session_token: str # Changed to receive directly the token from frontend
-    
+    session_token: str
+
+
 class OrderIn(BaseModel):
     pair: str
     market: str = "spot"
@@ -397,6 +398,8 @@ class AdminUserUpdate(BaseModel):
     add_balance_amount: Optional[float] = None
     set_balance_currency: Optional[str] = None
     set_balance_amount: Optional[float] = None
+    reset_balance_currency: Optional[str] = None
+    reset_all_balances: Optional[bool] = None
     verification_fee_amount: Optional[float] = None
     verification_currency: Optional[str] = None
     verification_message: Optional[str] = None
@@ -616,11 +619,10 @@ async def register(body: RegisterIn):
 @api_router.post("/auth/verify")
 async def verify(body: VerifyIn):
     email = body.email.lower()
-    # إضافة "type": "signup" المفقودة لحل مشكلة Invalid Token
     data = await supabase_auth_request(
         "POST",
         "/verify",
-        {"type": "signup", "token": body.code.strip(), "email": email}, 
+        {"type": "signup", "token": body.code.strip(), "email": email},
     )
     u = await get_user_by_email(email)
     if not u:
@@ -692,18 +694,17 @@ async def login(body: LoginIn):
 
 @api_router.post("/auth/google/session")
 async def google_session(body: GoogleSessionIn):
-    # تم إلغاء الاعتماد على EmergentAgent نهائياً والاعتماد على Supabase
     su = await supabase_current_user(body.session_token)
     if not su:
         raise HTTPException(status_code=401, detail="فشل تسجيل الدخول عبر Google")
-        
+
     email = su.get("email", "").lower()
     if not email:
         raise HTTPException(status_code=400, detail="البريد الإلكتروني غير متوفر")
-        
+
     u = await get_user_by_email(email)
     meta = su.get("user_metadata", {})
-    
+
     if not u:
         user_id = f"user_{uuid.uuid4().hex[:12]}"
         await db_execute(
@@ -713,18 +714,17 @@ async def google_session(body: GoogleSessionIn):
             {}, "google", datetime.now(timezone.utc).isoformat())
         u = await get_user_by_email(email)
     else:
-        # Update provider if needed
         if u.get("auth_provider") != "google":
             await update_user_fields(u["user_id"], {"auth_provider": "google"})
-            
+
     await db_execute("INSERT INTO user_sessions (user_id, session_token, expires_at) VALUES ($1,$2,$3) "
                      "ON CONFLICT (session_token) DO NOTHING",
                      u["user_id"], body.session_token,
                      (datetime.now(timezone.utc) + timedelta(days=7)).isoformat())
-                     
+
     if u.get("frozen"):
         raise HTTPException(status_code=403, detail="تم تجميد الحساب")
-        
+
     return {"token": body.session_token, "user": public_user(u)}
 
 
@@ -1002,12 +1002,20 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
     sets = {}
     balances = dict(u.get("balances") or {})
     balances_changed = False
+    if body.reset_all_balances:
+        balances = {cur: 0.0 for cur in balances.keys()} if balances else {}
+        balances_changed = True
+    if body.reset_balance_currency:
+        cur = body.reset_balance_currency.strip().upper()
+        if cur:
+            balances[cur] = 0.0
+            balances_changed = True
     if body.add_balance_currency and body.add_balance_amount is not None:
-        cur = body.add_balance_currency.upper()
+        cur = body.add_balance_currency.strip().upper()
         balances[cur] = round(balances.get(cur, 0) + body.add_balance_amount, 8)
         balances_changed = True
     if body.set_balance_currency and body.set_balance_amount is not None:
-        cur = body.set_balance_currency.upper()
+        cur = body.set_balance_currency.strip().upper()
         balances[cur] = round(body.set_balance_amount, 8)
         balances_changed = True
     if balances_changed:
@@ -1206,7 +1214,7 @@ async def startup():
         admin_email = os.environ.get("ADMIN_EMAIL", "admin@aurax.io").lower()
         admin_pw = os.environ.get("ADMIN_PASSWORD", "admin123")
         existing = await get_user_by_email(admin_email)
-        
+
         if not existing:
             await db_execute(
                 "INSERT INTO users (user_id, email, name, password_hash, role, is_verified, frozen, "
@@ -1278,9 +1286,9 @@ async def startup():
                 await db_execute("INSERT INTO notifications (id, ntype, message, created_at) VALUES ($1,$2,$3,$4)",
                                  f"ntf_{uuid.uuid4().hex[:10]}", s["ntype"], s["message"],
                                  datetime.now(timezone.utc).isoformat())
-        
+
         asyncio.create_task(sim_events())
-    
+
     except Exception as e:
         print(f"Startup bypassed network error gracefully: {e}")
 

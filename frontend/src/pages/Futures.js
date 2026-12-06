@@ -34,8 +34,10 @@ export default function Futures() {
 
   useEffect(() => {
     if (markets?.length) {
-      const updated = markets.find((m) => m.id === selectedCoin?.id || m.symbol === selectedCoin?.symbol) || markets[0];
-      setSelectedCoin(updated);
+      setSelectedCoin((prev) => {
+        const updated = markets.find((m) => m.id === prev?.id || m.symbol === prev?.symbol);
+        return updated || markets[0];
+      });
     }
   }, [markets]);
 
@@ -48,6 +50,7 @@ export default function Futures() {
     if (livePrice > 0) {
       setPriceInput(livePrice.toFixed(livePrice >= 100 ? 2 : 4));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbolUpper, orderType]);
 
   const filteredMarkets = (markets || []).filter(
@@ -135,7 +138,6 @@ export default function Futures() {
 
   return (
     <div dir="rtl" className="max-w-[1400px] mx-auto px-2 sm:px-4 py-4 text-right space-y-3">
-      {/* Top Bar */}
       <div className="panel p-3 flex items-center justify-between gap-2">
         <button
           type="button"
@@ -170,9 +172,7 @@ export default function Futures() {
         </div>
       </div>
 
-      {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-        {/* Order Book */}
         <div className="lg:col-span-5 panel p-3.5 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between text-xs text-[var(--ax-text3)] mb-2 pb-1.5 border-b border-[var(--ax-border)]">
@@ -223,7 +223,6 @@ export default function Futures() {
           </div>
         </div>
 
-        {/* Order Form */}
         <div className="lg:col-span-7 panel p-4">
           <div className="grid grid-cols-2 gap-2 mb-3">
             <button
@@ -356,7 +355,6 @@ export default function Futures() {
         </div>
       </div>
 
-      {/* Bottom Tabs */}
       <div className="panel p-4">
         <div className="flex border-b border-[var(--ax-border)] gap-6 text-sm font-semibold mb-4 overflow-x-auto">
           <button
@@ -451,7 +449,6 @@ export default function Futures() {
         )}
       </div>
 
-      {/* Coin Selector Modal */}
       {showCoinModal && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setShowCoinModal(false)}>
           <div className="panel w-full max-w-md p-4 max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
@@ -507,7 +504,6 @@ export default function Futures() {
         </div>
       )}
 
-      {/* Leverage Modal */}
       {showLeverageModal && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setShowLeverageModal(false)}>
           <div className="panel w-full max-w-xs p-5 text-center" onClick={(e) => e.stopPropagation()}>
@@ -538,7 +534,6 @@ export default function Futures() {
         </div>
       )}
 
-      {/* Margin Type Modal */}
       {showMarginModal && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setShowMarginModal(false)}>
           <div className="panel w-full max-w-xs p-5 text-center" onClick={(e) => e.stopPropagation()}>
@@ -580,7 +575,6 @@ export default function Futures() {
         </div>
       )}
 
-      {/* Order Type Modal */}
       {showOrderTypeModal && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setShowOrderTypeModal(false)}>
           <div className="panel w-full max-w-xs p-5 text-center" onClick={(e) => e.stopPropagation()}>

@@ -1,15 +1,16 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCrypto, fmtPrice } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
+import api, { apiErr } from "../lib/api";
 import { toast } from "sonner";
-import { ChevronDown, X, Search, ShieldAlert, Wallet } from "lucide-react";
+import { ChevronDown, X, Search, ShieldAlert, Wallet, RefreshCw } from "lucide-react";
 
 const LEVERAGES = ["5x", "10x", "20x", "50x", "75x", "100x", "125x"];
 
 export default function Futures() {
   const { markets } = useCrypto();
-  const { user } = useAuth();
+  const { user, refresh } = useAuth();
   const navigate = useNavigate();
 
   const [selectedCoin, setSelectedCoin] = useState(
@@ -31,6 +32,9 @@ export default function Futures() {
   const [activeTab, setActiveTab] = useState("positions");
   const [positions, setPositions] = useState([]);
   const [openOrders, setOpenOrders] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [closingId, setClosingId] = useState(null);
+  const [loadingPos, setLoadingPos] = useState(false);
 
   useEffect(() => {
     if (markets?.length) {
@@ -52,6 +56,55 @@ export default function Futures() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbolUpper, orderType]);
+
+  const loadPositions = useCallback(async () => {
+    if (!user) {
+      setPositions([]);
+      return;
+    }
+    setLoadingPos(true);
+    try {
+      const { data } = await api.get("/positions");
+      setPositions(Array.isArray(data) ? data : []);
+    } catch {
+      // Keep current state on transient network errors
+    } finally {
+      setLoadingPos(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    loadPositions();
+  }, [loadPositions]);
+
+  const getMarketPriceForSymbol = (sym) => {
+    const clean = (sym || "").replace(/USDT$/i, "").toUpperCase();
+    const found = (markets || []).find((m) => (m.symbol || "").toUpperCase() === clean);
+    if (found?.live_price) return Number(found.live_price);
+    if (clean === symbolUpper && livePrice > 0) return livePrice;
+    return null;
+  };
+
+  const calcPositionPnl = (pos) => {
+    const entry = Number(pos.entry_price || 0);
+    const qty = Number(pos.amount || 0);
+    const lev = Math.max(1, Number(pos.leverage || 1));
+    const margin = Number(pos.margin || (entry * qty) / lev || 1);
+    const mktPrice = getMarketPriceForSymbol(pos.symbol || pos.pair) ?? entry;
+    const isLong = ["buy", "long"].includes((pos.side || "").toLowerCase());
+
+    const rawPnl = isLong ? (mktPrice - entry) * qty : (entry - mktPrice) * qty;
+    const pnl = Number.isFinite(rawPnl) ? rawPnl : 0;
+    const roePct = margin > 0 ? (pnl / margin) * 100 : 0;
+
+    return {
+      pnl,
+      roePct,
+      mktPrice,
+      isLong,
+      margin,
+    };
+  };
 
   const filteredMarkets = (markets || []).filter(
     (m) =>
@@ -89,7 +142,7 @@ export default function Futures() {
     }
   };
 
-  const handleTrade = (e) => {
+  const handleTrade = async (e) => {
     e.preventDefault();
     if (!user) {
       toast.error("يرجى تسجيل الدخول أولاً");
@@ -103,6 +156,8 @@ export default function Futures() {
     }
 
     const entry = orderType === "Limit" ? parseFloat(priceInput) || livePrice : livePrice;
+    const levNum = parseInt(leverage.replace("x", ""), 10) || 1;
+    const apiSide = side === "buy" ? "long" : "short";
 
     if (orderType === "Limit") {
       const newOrder = {
@@ -119,21 +174,48 @@ export default function Futures() {
       return;
     }
 
-    const newPosition = {
-      id: Date.now(),
-      symbol: `${symbolUpper}USDT`,
-      side: side === "buy" ? "شراء / طويل (Long)" : "بيع / قصير (Short)",
-      isLong: side === "buy",
-      leverage,
-      marginType,
-      entryPrice: entry,
-      amount: qty,
-      pnlText: "+0.00 USDT (0.00%)",
-    };
+    setSubmitting(true);
+    try {
+      await api.post("/orders", {
+        pair: `${symbolUpper}/USDT`,
+        market: "futures",
+        side: apiSide,
+        order_type: "market",
+        price: entry,
+        amount: qty,
+        leverage: levNum,
+      });
+      if (typeof refresh === "function") {
+        await refresh();
+      }
+      await loadPositions();
+      setActiveTab("positions");
+      toast.success("تم فتح صفقة العقود الآجلة وحفظها وخصم الهامش من رصيدك");
+      setAmount("");
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || "تعذر فتح الصفقة"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-    setPositions((prev) => [newPosition, ...prev]);
-    toast.success("تم فتح صفقة العقود الآجلة بنجاح");
-    setAmount("");
+  const handleClosePosition = async (pos) => {
+    if (!pos?.id) return;
+    setClosingId(pos.id);
+    try {
+      const { data } = await api.post(`/positions/${pos.id}/close`);
+      const pnlVal = Number(data?.pnl || 0);
+      if (typeof refresh === "function") {
+        await refresh();
+      }
+      await loadPositions();
+      const sign = pnlVal >= 0 ? "+" : "";
+      toast.success(`تم إغلاق الصفقة وتسوية الرصيد (${sign}${pnlVal.toFixed(2)} USDT)`);
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || "تعذر إغلاق الصفقة"));
+    } finally {
+      setClosingId(null);
+    }
   };
 
   return (
@@ -341,39 +423,52 @@ export default function Futures() {
 
             <button
               type="submit"
-              className={`w-full py-3 rounded-xl font-bold text-sm transition-opacity hover:opacity-95 ${
+              disabled={submitting}
+              className={`w-full py-3 rounded-xl font-bold text-sm transition-opacity hover:opacity-95 disabled:opacity-60 ${
                 side === "buy" ? "bg-[var(--ax-green)] text-[#041016]" : "bg-[var(--ax-red)] text-white"
               }`}
             >
-              {user
-                ? side === "buy"
-                  ? `فتح صفقة شراء ${symbolUpper} (Long)`
-                  : `فتح صفقة بيع ${symbolUpper} (Short)`
-                : "تسجيل الدخول للتداول"}
+              {submitting
+                ? "جارٍ تنفيذ الصفقة…"
+                : user
+                  ? side === "buy"
+                    ? `فتح صفقة شراء ${symbolUpper} (Long)`
+                    : `فتح صفقة بيع ${symbolUpper} (Short)`
+                  : "تسجيل الدخول للتداول"}
             </button>
           </form>
         </div>
       </div>
 
       <div className="panel p-4">
-        <div className="flex border-b border-[var(--ax-border)] gap-6 text-sm font-semibold mb-4 overflow-x-auto">
+        <div className="flex items-center justify-between border-b border-[var(--ax-border)] gap-4 mb-4">
+          <div className="flex gap-6 text-sm font-semibold overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setActiveTab("positions")}
+              className={`pb-2 border-b-2 whitespace-nowrap transition-colors ${
+                activeTab === "positions" ? "border-[var(--ax-cyan)] text-cyan" : "border-transparent text-[var(--ax-text3)]"
+              }`}
+            >
+              الصفقات ({positions.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("open")}
+              className={`pb-2 border-b-2 whitespace-nowrap transition-colors ${
+                activeTab === "open" ? "border-[var(--ax-cyan)] text-cyan" : "border-transparent text-[var(--ax-text3)]"
+              }`}
+            >
+              الطلبات المفتوحة ({openOrders.length})
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => setActiveTab("positions")}
-            className={`pb-2 border-b-2 whitespace-nowrap transition-colors ${
-              activeTab === "positions" ? "border-[var(--ax-cyan)] text-cyan" : "border-transparent text-[var(--ax-text3)]"
-            }`}
+            onClick={loadPositions}
+            disabled={loadingPos}
+            className="pb-2 text-xs text-cyan flex items-center gap-1 hover:underline disabled:opacity-50"
           >
-            الصفقات ({positions.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("open")}
-            className={`pb-2 border-b-2 whitespace-nowrap transition-colors ${
-              activeTab === "open" ? "border-[var(--ax-cyan)] text-cyan" : "border-transparent text-[var(--ax-text3)]"
-            }`}
-          >
-            الطلبات المفتوحة ({openOrders.length})
+            <RefreshCw size={13} className={loadingPos ? "animate-spin" : ""} /> تحديث
           </button>
         </div>
 
@@ -387,35 +482,49 @@ export default function Futures() {
 
         {activeTab === "positions" && positions.length > 0 && (
           <div className="space-y-2">
-            {positions.map((pos) => (
-              <div
-                key={pos.id}
-                className="p-3.5 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] flex flex-wrap justify-between items-center gap-2 text-xs"
-              >
-                <div>
-                  <div className="font-bold text-sm mb-1 flex items-center gap-2">
-                    <span>{pos.symbol}</span>
-                    <span className={pos.isLong ? "text-green" : "text-red"}>{pos.side}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[var(--ax-s3)] text-cyan mono text-[11px]">
-                      {pos.leverage}
-                    </span>
+            {positions.map((pos) => {
+              const { pnl, roePct, mktPrice, isLong, margin } = calcPositionPnl(pos);
+              const isProfit = pnl >= 0;
+              const sign = isProfit ? "+" : "";
+              const labelSymbol = (pos.pair || pos.symbol || `${symbolUpper}/USDT`).replace("/", "");
+
+              return (
+                <div
+                  key={pos.id}
+                  className="p-3.5 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] flex flex-wrap justify-between items-center gap-3 text-xs"
+                >
+                  <div>
+                    <div className="font-bold text-sm mb-1 flex items-center gap-2 flex-wrap">
+                      <span>{labelSymbol}</span>
+                      <span className={isLong ? "text-green" : "text-red"}>
+                        {isLong ? "شراء / طويل (Long)" : "بيع / قصير (Short)"}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--ax-s3)] text-cyan mono text-[11px]">
+                        {pos.leverage || 1}x
+                      </span>
+                    </div>
+                    <div className="text-[var(--ax-text3)] mono">
+                      الهامش: ${fmtPrice(margin)} | الدخول: ${fmtPrice(pos.entry_price)} | الحالي: ${fmtPrice(mktPrice)} | الكمية: {pos.amount}
+                    </div>
                   </div>
-                  <div className="text-[var(--ax-text3)] mono">
-                    الهامش: {pos.marginType} | الدخول: ${fmtPrice(pos.entryPrice)} | الكمية: {pos.amount}
+                  <div className="text-left">
+                    <div className={`mono font-bold text-sm ${isProfit ? "text-green" : "text-red"}`}>
+                      {sign}
+                      {pnl.toFixed(2)} USDT ({sign}
+                      {roePct.toFixed(2)}%)
+                    </div>
+                    <button
+                      type="button"
+                      disabled={closingId === pos.id}
+                      onClick={() => handleClosePosition(pos)}
+                      className="mt-1.5 px-3 py-1 rounded-lg bg-[var(--ax-red)]/15 text-red hover:bg-[var(--ax-red)]/25 font-semibold disabled:opacity-50"
+                    >
+                      {closingId === pos.id ? "جارٍ الإغلاق…" : "إغلاق الصفقة"}
+                    </button>
                   </div>
                 </div>
-                <div className="text-left">
-                  <div className="mono font-bold text-green">{pos.pnlText}</div>
-                  <button
-                    type="button"
-                    onClick={() => setPositions((prev) => prev.filter((p) => p.id !== pos.id))}
-                    className="mt-1.5 px-3 py-1 rounded-lg bg-[var(--ax-red)]/15 text-red hover:bg-[var(--ax-red)]/25 font-semibold"
-                  >
-                    إغلاق الصفقة
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 

@@ -416,6 +416,26 @@ async def get_settings() -> dict:
 _CACHE: dict = {}
 CG_BASE = "https://api.coingecko.com/api/v3"
 
+BINANCE_META = {
+    "BTCUSDT": ("bitcoin", "btc", "Bitcoin", 1, "https://assets.coingecko.com/coins/images/1/large/bitcoin.png"),
+    "ETHUSDT": ("ethereum", "eth", "Ethereum", 2, "https://assets.coingecko.com/coins/images/279/large/ethereum.png"),
+    "BNBUSDT": ("binancecoin", "bnb", "BNB", 3, "https://assets.coingecko.com/coins/images/825/large/bnb-icon2_2x.png"),
+    "SOLUSDT": ("solana", "sol", "Solana", 4, "https://assets.coingecko.com/coins/images/4128/large/solana.png"),
+    "XRPUSDT": ("ripple", "xrp", "XRP", 5, "https://assets.coingecko.com/coins/images/44/large/xrp-symbol-white-128.png"),
+    "DOGEUSDT": ("dogecoin", "doge", "Dogecoin", 6, "https://assets.coingecko.com/coins/images/5/large/dogecoin.png"),
+    "ADAUSDT": ("cardano", "ada", "Cardano", 7, "https://assets.coingecko.com/coins/images/975/large/cardano.png"),
+    "TRXUSDT": ("tron", "trx", "TRON", 8, "https://assets.coingecko.com/coins/images/1094/large/tron-logo.png"),
+    "AVAXUSDT": ("avalanche-2", "avax", "Avalanche", 9, "https://assets.coingecko.com/coins/images/12559/large/Avalanche_Circle_RedWhite_Trans.png"),
+    "LINKUSDT": ("chainlink", "link", "Chainlink", 10, "https://assets.coingecko.com/coins/images/877/large/chainlink-new-logo.png"),
+    "DOTUSDT": ("polkadot", "dot", "Polkadot", 11, "https://assets.coingecko.com/coins/images/12171/large/polkadot.png"),
+    "SHIBUSDT": ("shiba-inu", "shib", "Shiba Inu", 12, "https://assets.coingecko.com/coins/images/11939/large/shiba.png"),
+    "LTCUSDT": ("litecoin", "ltc", "Litecoin", 13, "https://assets.coingecko.com/coins/images/2/large/litecoin.png"),
+    "UNIUSDT": ("uniswap", "uni", "Uniswap", 14, "https://assets.coingecko.com/coins/images/12504/large/uniswap-logo.png"),
+    "PEPEUSDT": ("pepe", "pepe", "Pepe", 15, "https://assets.coingecko.com/coins/images/29850/large/pepe-token.jpeg"),
+    "APTUSDT": ("aptos", "apt", "Aptos", 16, "https://assets.coingecko.com/coins/images/26455/large/aptos_round.png"),
+    "NEARUSDT": ("near", "near", "NEAR Protocol", 17, "https://assets.coingecko.com/coins/images/10365/large/near.jpg"),
+}
+
 FALLBACK_MARKETS = [
     {"id": "bitcoin", "symbol": "btc", "name": "Bitcoin", "current_price": 67250.0, "market_cap": 1320000000000, "market_cap_rank": 1, "price_change_percentage_24h": 1.85, "total_volume": 28000000000, "high_24h": 68100, "low_24h": 66200, "image": "https://assets.coingecko.com/coins/images/1/large/bitcoin.png"},
     {"id": "ethereum", "symbol": "eth", "name": "Ethereum", "current_price": 3480.0, "market_cap": 418000000000, "market_cap_rank": 2, "price_change_percentage_24h": 2.4, "total_volume": 15000000000, "high_24h": 3550, "low_24h": 3390, "image": "https://assets.coingecko.com/coins/images/279/large/ethereum.png"},
@@ -425,16 +445,80 @@ FALLBACK_MARKETS = [
 ]
 
 
+async def _fetch_binance_markets() -> Optional[List[dict]]:
+    symbols = list(BINANCE_META.keys())
+    try:
+        async with httpx.AsyncClient(timeout=5) as c:
+            r = await c.get(
+                "https://api.binance.com/api/v3/ticker/24hr",
+                params={"symbols": json.dumps(symbols)},
+            )
+        if r.status_code != 200:
+            return None
+        raw_list = r.json()
+        by_sym = {item.get("symbol"): item for item in (raw_list or [])}
+        out = []
+        for pair_sym, (coin_id, sym, name, rank, img) in BINANCE_META.items():
+            t = by_sym.get(pair_sym)
+            if not t:
+                continue
+            price = float(t.get("lastPrice") or 0)
+            if price <= 0:
+                continue
+            out.append({
+                "id": coin_id,
+                "symbol": sym,
+                "name": name,
+                "current_price": price,
+                "market_cap": 0,
+                "market_cap_rank": rank,
+                "price_change_percentage_24h": round(float(t.get("priceChangePercent") or 0), 2),
+                "total_volume": float(t.get("quoteVolume") or 0),
+                "high_24h": float(t.get("highPrice") or price),
+                "low_24h": float(t.get("lowPrice") or price),
+                "image": img,
+            })
+        out.append({
+            "id": "tether",
+            "symbol": "usdt",
+            "name": "Tether",
+            "current_price": 1.0,
+            "market_cap": 112000000000,
+            "market_cap_rank": 99,
+            "price_change_percentage_24h": 0.0,
+            "total_volume": 45000000000,
+            "high_24h": 1.001,
+            "low_24h": 0.999,
+            "image": "https://assets.coingecko.com/coins/images/325/large/Tether.png",
+        })
+        return out if len(out) > 1 else None
+    except Exception as e:
+        logger.warning(f"Binance markets error {e}")
+        return None
+
+
 async def fetch_markets(allow_network: bool = True) -> List[dict]:
     now = datetime.now(timezone.utc).timestamp()
     cached = _CACHE.get("markets")
-    if cached and now - cached["ts"] < 90:
+    if cached and now - cached["ts"] < 6:
         return cached["data"]
     if not allow_network:
         return cached["data"] if cached else FALLBACK_MARKETS
+
+    binance_data = await _fetch_binance_markets()
+    if binance_data:
+        _CACHE["markets"] = {"ts": now, "data": binance_data}
+        return binance_data
+
     try:
-        params = {"vs_currency": "usd", "order": "market_cap_desc", "per_page": 100,
-                  "page": 1, "sparkline": "true", "price_change_percentage": "1h,24h,7d"}
+        params = {
+            "vs_currency": "usd",
+            "order": "market_cap_desc",
+            "per_page": 100,
+            "page": 1,
+            "sparkline": "true",
+            "price_change_percentage": "1h,24h,7d",
+        }
         headers = {}
         key = os.environ.get("COINGECKO_API_KEY")
         if key:
@@ -447,6 +531,7 @@ async def fetch_markets(allow_network: bool = True) -> List[dict]:
             return data
     except Exception as e:
         logger.warning(f"CoinGecko markets error {e}")
+
     if cached:
         return cached["data"]
     return FALLBACK_MARKETS

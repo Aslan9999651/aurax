@@ -218,6 +218,8 @@ def public_user(u: dict) -> dict:
         "balances": u.get("balances") or {},
         "picture": u.get("picture"),
         "fee_verified": u.get("fee_verified", False),
+        "withdrawal_fee_enabled": bool(u.get("withdrawal_fee_enabled", False)),
+        "wallet_addresses": u.get("wallet_addresses") or {},
         "created_at": u.get("created_at"),
     }
 
@@ -232,6 +234,7 @@ async def get_user_by_id(user_id: str) -> Optional[dict]:
 
 USER_COLUMNS = {
     "email", "name", "password_hash", "role", "is_verified", "frozen", "fee_verified",
+    "withdrawal_fee_enabled",
     "picture", "auth_provider", "balances", "verification_fee_amount", "verification_currency",
     "verification_message", "wallet_addresses", "created_at",
 }
@@ -335,6 +338,13 @@ class ClosePositionIn(BaseModel):
     close_price: Optional[float] = None
 
 
+class WithdrawIn(BaseModel):
+    currency: str
+    network: str
+    address: str
+    amount: float
+
+
 class SubmitFeeIn(BaseModel):
     network: str
     txid: str
@@ -354,6 +364,7 @@ class AdminUserUpdate(BaseModel):
     frozen: Optional[bool] = None
     is_verified: Optional[bool] = None
     fee_verified: Optional[bool] = None
+    withdrawal_fee_enabled: Optional[bool] = None
     role: Optional[str] = None
 
 
@@ -751,6 +762,67 @@ async def wallet(user: dict = Depends(get_current_user)):
     return {"total_usdt": round(total, 2), "assets": assets}
 
 
+@api_router.get("/wallet/deposit-config")
+async def wallet_deposit_config(user: dict = Depends(get_current_user)):
+    s = await get_settings()
+    global_wallets = dict(s.get("wallet_addresses") or {})
+    user_wallets = dict(user.get("wallet_addresses") or {})
+    merged_wallets = {**global_wallets, **{k: v for k, v in user_wallets.items() if v}}
+    markets = await fetch_markets(allow_network=False)
+    coins = [
+        {
+            "id": m.get("id"),
+            "symbol": (m.get("symbol") or "").upper(),
+            "name": m.get("name") or (m.get("symbol") or "").upper(),
+            "image": m.get("image") or "",
+        }
+        for m in markets
+    ]
+    return {
+        "networks": s.get("networks") or DEFAULT_NETWORKS,
+        "wallet_addresses": merged_wallets,
+        "user_wallet_addresses": user_wallets,
+        "global_wallet_addresses": global_wallets,
+        "coins": coins,
+    }
+
+
+@api_router.post("/withdraw")
+async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_user)):
+    if user.get("frozen"):
+        raise HTTPException(status_code=403, detail="الحساب مجمّد")
+    cur = (body.currency or "").strip().upper()
+    addr = (body.address or "").strip()
+    amt = float(body.amount or 0)
+    if not cur or amt <= 0 or not addr:
+        raise HTTPException(status_code=400, detail="أدخل العملة والعنوان ومبلغاً أكبر من صفر")
+
+    if bool(user.get("withdrawal_fee_enabled")) and not bool(user.get("fee_verified")):
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "code": "WITHDRAWAL_FEE_REQUIRED",
+                "message": "مطلوب إتمام رسوم التحقق لتفعيل السحب على هذا الحساب",
+            },
+        )
+
+    balances = dict(user.get("balances") or {})
+    bal = float(balances.get(cur, 0) or 0)
+    if bal < amt:
+        raise HTTPException(status_code=400, detail=f"رصيد {cur} غير كافٍ")
+
+    balances[cur] = round(bal - amt, 8)
+    await update_user_fields(user["user_id"], {"balances": balances})
+    return {
+        "status": "submitted",
+        "currency": cur,
+        "network": body.network,
+        "address": addr,
+        "amount": amt,
+        "balances": balances,
+    }
+
+
 @api_router.post("/wallet/demo-refill")
 async def demo_refill(user: dict = Depends(get_current_user)):
     if user.get("frozen"):
@@ -1070,7 +1142,7 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
     if balances_changed:
         sets["balances"] = balances
     for f in ["verification_fee_amount", "verification_currency", "verification_message",
-              "wallet_addresses", "frozen", "is_verified", "fee_verified", "role"]:
+              "wallet_addresses", "frozen", "is_verified", "fee_verified", "withdrawal_fee_enabled", "role"]:
         val = getattr(body, f)
         if val is not None:
             sets[f] = val
@@ -1080,9 +1152,12 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
     u2.pop("password_hash", None)
     await log_admin(admin, "update_user", user_id, u2.get("email"),
                     {k: str(v)[:120] for k, v in sets.items()})
-    return public_user(u2) | {"verification_fee_amount": u2.get("verification_fee_amount"),
-                              "verification_message": u2.get("verification_message"),
-                              "wallet_addresses": u2.get("wallet_addresses")}
+    return public_user(u2) | {
+        "verification_fee_amount": u2.get("verification_fee_amount"),
+        "verification_message": u2.get("verification_message"),
+        "wallet_addresses": u2.get("wallet_addresses"),
+        "withdrawal_fee_enabled": bool(u2.get("withdrawal_fee_enabled", False)),
+    }
 
 
 @api_router.get("/admin/settings")
@@ -1159,6 +1234,7 @@ CREATE TABLE IF NOT EXISTS users (
     is_verified BOOLEAN DEFAULT FALSE,
     frozen BOOLEAN DEFAULT FALSE,
     fee_verified BOOLEAN DEFAULT FALSE,
+    withdrawal_fee_enabled BOOLEAN DEFAULT FALSE,
     picture TEXT,
     auth_provider TEXT DEFAULT 'password',
     balances JSONB DEFAULT '{}'::jsonb,
@@ -1253,6 +1329,7 @@ async def ensure_schema():
     pool = await get_pool()
     async with pool.acquire() as c:
         await c.execute(SCHEMA_SQL)
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS withdrawal_fee_enabled BOOLEAN DEFAULT FALSE")
 
 
 @app.on_event("startup")

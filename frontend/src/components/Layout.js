@@ -44,7 +44,6 @@ export default function Layout({ children }) {
 
   const isHome = loc.pathname === "/";
 
-  // live notifications via WebSocket
   useEffect(() => {
     const baseUrl = process.env.REACT_APP_BACKEND_URL || window.location.origin;
     const wsUrl = baseUrl.replace(/^http/, "ws") + "/api/ws";
@@ -81,7 +80,7 @@ export default function Layout({ children }) {
   const isActive = (to) => (to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(to));
 
   return (
-    <div className={`min-h-screen flex flex-col ${isHome ? "bg-[#07080A]" : "pb-16 md:pb-0"}`}>
+    <div className={`min-h-screen flex flex-col pb-16 md:pb-0 ${isHome ? "bg-[#07080A]" : ""}`}>
       {!isHome && (
         <>
           <header className="sticky top-0 z-50 bg-[var(--ax-bg)]/95 backdrop-blur border-b border-[var(--ax-border)]">
@@ -154,38 +153,36 @@ export default function Layout({ children }) {
       <main className="flex-1">{children}</main>
 
       {!isHome && (
-        <>
-          <footer className="border-t border-[var(--ax-border)] bg-[var(--ax-s1)] mt-10">
-            <div className="max-w-[1400px] mx-auto px-4 lg:px-6 py-8 grid grid-cols-2 md:grid-cols-4 gap-6 text-sm">
-              <div>
-                <div className="font-heading text-lg font-extrabold mb-2">Aura<span className="text-cyan">X</span></div>
-                <p className="text-[var(--ax-text3)] leading-relaxed">منصة تداول العملات الرقمية الأسرع. تداول فوري وعقود آجلة بأمان تام.</p>
-              </div>
-              <div>
-                <div className="font-semibold mb-3">المنتجات</div>
-                <ul className="space-y-2 text-[var(--ax-text2)]">
-                  <li><Link to="/spot">التداول الفوري</Link></li>
-                  <li><Link to="/futures">العقود الآجلة</Link></li>
-                  <li><Link to="/markets">الأسواق</Link></li>
-                </ul>
-              </div>
-              <div>
-                <div className="font-semibold mb-3">الحساب</div>
-                <ul className="space-y-2 text-[var(--ax-text2)]">
-                  <li><Link to="/wallet">الأصول</Link></li>
-                  <li><Link to="/verification-fees">رسوم التحقق</Link></li>
-                </ul>
-              </div>
-              <div>
-                <div className="font-semibold mb-3">الدعم</div>
-                <p className="text-[var(--ax-text3)]">© 2026 AuraX. جميع الحقوق محفوظة.</p>
-              </div>
+        <footer className="border-t border-[var(--ax-border)] bg-[var(--ax-s1)] mt-10">
+          <div className="max-w-[1400px] mx-auto px-4 lg:px-6 py-8 grid grid-cols-2 md:grid-cols-4 gap-6 text-sm">
+            <div>
+              <div className="font-heading text-lg font-extrabold mb-2">Aura<span className="text-cyan">X</span></div>
+              <p className="text-[var(--ax-text3)] leading-relaxed">منصة تداول العملات الرقمية الأسرع. تداول فوري وعقود آجلة بأمان تام.</p>
             </div>
-          </footer>
-
-          <BottomNav />
-        </>
+            <div>
+              <div className="font-semibold mb-3">المنتجات</div>
+              <ul className="space-y-2 text-[var(--ax-text2)]">
+                <li><Link to="/spot">التداول الفوري</Link></li>
+                <li><Link to="/futures">العقود الآجلة</Link></li>
+                <li><Link to="/markets">الأسواق</Link></li>
+              </ul>
+            </div>
+            <div>
+              <div className="font-semibold mb-3">الحساب</div>
+              <ul className="space-y-2 text-[var(--ax-text2)]">
+                <li><Link to="/wallet">الأصول</Link></li>
+                <li><Link to="/verification-fees">رسوم التحقق</Link></li>
+              </ul>
+            </div>
+            <div>
+              <div className="font-semibold mb-3">الدعم</div>
+              <p className="text-[var(--ax-text3)]">© 2026 AuraX. جميع الحقوق محفوظة.</p>
+            </div>
+          </div>
+        </footer>
       )}
+
+      <BottomNav />
     </div>
   );
 }

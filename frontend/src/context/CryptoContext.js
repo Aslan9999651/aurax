@@ -13,6 +13,15 @@ export const fmtPrice = (v) => {
   return n.toLocaleString("en-US", { minimumFractionDigits: 6, maximumFractionDigits: 8 });
 };
 
+export const fmtNum = (v, digits = 2) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "0.00";
+  if (Math.abs(n) >= 1e9) return `${(n / 1e9).toFixed(digits)}B`;
+  if (Math.abs(n) >= 1e6) return `${(n / 1e6).toFixed(digits)}M`;
+  if (Math.abs(n) >= 1e3) return `${(n / 1e3).toFixed(digits)}K`;
+  return fmtPrice(n);
+};
+
 const INITIAL_MARKETS = [
   { id: "bitcoin", symbol: "btc", name: "Bitcoin", current_price: 67250.0, price_change_percentage_24h: 1.85, high_24h: 68100, low_24h: 66200, total_volume: 28000000000, image: "https://assets.coingecko.com/coins/images/1/large/bitcoin.png" },
   { id: "ethereum", symbol: "eth", name: "Ethereum", current_price: 3480.0, price_change_percentage_24h: 2.4, high_24h: 3550, low_24h: 3390, total_volume: 15000000000, image: "https://assets.coingecko.com/coins/images/279/large/ethereum.png" },
@@ -101,7 +110,6 @@ export function CryptoProvider({ children }) {
     }
   }, []);
 
-  // Direct Binance 24hr mini-ticker WebSocket for real-time lightning speed
   useEffect(() => {
     let closedByCleanup = false;
 

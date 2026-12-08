@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, Star } from "lucide-react";
+import { Search } from "lucide-react";
 import { useCrypto, fmtPrice, fmtNum } from "../context/CryptoContext";
 
 const TABS = ["الكل", "USDT", "Layer 1", "Meme", "DeFi"];
@@ -32,6 +32,11 @@ export default function Markets() {
   let list = markets;
   if (CATS[tab]) list = markets.filter((m) => CATS[tab].includes(m.id));
   if (q) list = list.filter((m) => m.symbol.toLowerCase().includes(q.toLowerCase()) || m.name.toLowerCase().includes(q.toLowerCase()));
+
+  const openChart = (m) => {
+    const sym = (m.symbol || "").toUpperCase();
+    nav(`/chart?symbol=${sym}&coin=${m.id}`);
+  };
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 lg:px-6 py-8">
@@ -70,7 +75,12 @@ export default function Markets() {
               {list.map((m, i) => {
                 const chg = m.price_change_percentage_24h || 0;
                 return (
-                  <tr key={m.id} className="border-b border-[var(--ax-border)] hover:bg-[var(--ax-s2)] transition-colors" data-testid={`market-row-${m.id}`}>
+                  <tr
+                    key={m.id}
+                    onClick={() => openChart(m)}
+                    className="border-b border-[var(--ax-border)] hover:bg-[var(--ax-s2)] transition-colors cursor-pointer"
+                    data-testid={`market-row-${m.id}`}
+                  >
                     <td className="px-4 py-3 text-[var(--ax-text3)]">{i + 1}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2.5">
@@ -87,8 +97,16 @@ export default function Markets() {
                     <td className="px-4 py-3 text-left mono text-[var(--ax-text2)] hidden lg:table-cell">${fmtNum(m.total_volume)}</td>
                     <td className="px-4 py-3 hidden sm:table-cell"><div className="flex justify-center"><Spark data={m.sparkline_in_7d?.price} /></div></td>
                     <td className="px-4 py-3 text-center">
-                      <button onClick={() => nav(`/spot?coin=${m.id}`)} data-testid={`trade-btn-${m.id}`}
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold btn-cyan">تداول</button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          nav(`/spot?coin=${m.id}`);
+                        }}
+                        data-testid={`trade-btn-${m.id}`}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold btn-cyan"
+                      >
+                        تداول
+                      </button>
                     </td>
                   </tr>
                 );

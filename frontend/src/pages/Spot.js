@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useCrypto, fmtPrice } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
 import { toast } from "sonner";
@@ -16,63 +16,35 @@ import {
   ChevronUp,
 } from "lucide-react";
 
-const TIMEFRAMES = ["الخط", "15m", "1h", "4h", "1D", "أسبوع"];
-const INDICATORS = ["OBV", "WR", "RSI", "KDJ", "MACD", "VOL", "SAR", "BOLL", "EMA", "MA"];
-
-function buildCandles(basePrice, timeframe) {
-  const safeBase = Number(basePrice) > 0 ? Number(basePrice) : 46490.47;
-  const mult =
-    timeframe === "15m"
-      ? 0.005
-      : timeframe === "1h"
-      ? 0.01
-      : timeframe === "4h"
-      ? 0.018
-      : timeframe === "1D"
-      ? 0.032
-      : timeframe === "أسبوع"
-      ? 0.06
-      : 0.003;
-
-  let cur = safeBase * (1 + mult * 3);
-  return Array.from({ length: 48 }, (_, i) => {
-    const wave = Math.sin(i * 0.45) * 0.6 + Math.cos(i * 0.22) * 0.4;
-    const open = cur;
-    const close = Math.max(0.0001, open * (1 + (wave - 0.08) * mult));
-    const high = Math.max(open, close) * (1 + Math.abs(Math.sin(i)) * mult * 0.5);
-    const low = Math.min(open, close) * (1 - Math.abs(Math.cos(i)) * mult * 0.5);
-    cur = close;
-    return { index: i, open, close, high, low };
-  });
-}
-
 export default function Spot() {
   const { markets } = useCrypto();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
-  const [selectedCoin, setSelectedCoin] = useState(
-    markets?.[0] || {
-      id: "bitcoin",
-      symbol: "btc",
-      name: "Bitcoin",
-      live_price: 46490.47,
-      price_change_percentage_24h: -2.21,
-    }
-  );
+  const initialSymbol = (searchParams.get("symbol") || "SOL").toUpperCase();
+  const initialSide = searchParams.get("side") === "sell" ? "sell" : "buy";
 
-  const [side, setSide] = useState("buy"); // buy | sell
+  const [selectedCoin, setSelectedCoin] = useState(() => {
+    const found = (markets || []).find((m) => (m.symbol || "").toUpperCase() === initialSymbol);
+    return (
+      found || {
+        id: "solana",
+        symbol: "sol",
+        name: "Solana",
+        live_price: 59.09,
+        price_change_percentage_24h: 0.52,
+      }
+    );
+  });
+
+  const [side, setSide] = useState(initialSide); // buy | sell
   const [orderType, setOrderType] = useState("Limit"); // Limit | Market
-  const [priceInput, setPriceInput] = useState("46490.47");
+  const [priceInput, setPriceInput] = useState("59.08");
   const [amount, setAmount] = useState("");
   const [totalUsdt, setTotalUsdt] = useState("");
   const [sliderPct, setSliderPct] = useState(0);
   const [tpSlEnabled, setTpSlEnabled] = useState(false);
-
-  const [chartExpanded, setChartExpanded] = useState(false);
-  const [chartMode, setChartMode] = useState("candles"); // candles | depth
-  const [timeframe, setTimeframe] = useState("15m");
-  const [activeIndicator, setActiveIndicator] = useState("MA");
 
   const [showCoinModal, setShowCoinModal] = useState(false);
   const [showOrderTypeModal, setShowOrderTypeModal] = useState(false);
@@ -84,23 +56,22 @@ export default function Spot() {
   const [hideOtherPairs, setHideOtherPairs] = useState(false);
 
   useEffect(() => {
-    if (markets?.length) {
-      setSelectedCoin((prev) => {
-        const updated = markets.find((m) => m.id === prev?.id || m.symbol === prev?.symbol);
-        return updated || markets[0];
-      });
-    }
+    if (!markets?.length) return;
+    setSelectedCoin((prev) => {
+      const updated = markets.find((m) => m.id === prev?.id || m.symbol === prev?.symbol);
+      return updated || prev || markets[0];
+    });
   }, [markets]);
 
-  const currentPrice = Number(selectedCoin?.live_price || 46490.47);
-  const chg = Number(selectedCoin?.price_change_percentage_24h || -2.21);
-  const symbolUpper = (selectedCoin?.symbol || "BTC").toUpperCase();
-  const availableUsdt = Number(user?.balances?.USDT ?? 1000000);
+  const currentPrice = Number(selectedCoin?.live_price || 59.09);
+  const chg = Number(selectedCoin?.price_change_percentage_24h || 0.52);
+  const symbolUpper = (selectedCoin?.symbol || "SOL").toUpperCase();
+  const availableUsdt = Number(user?.balances?.USDT ?? 0);
   const availableCoin = Number(user?.balances?.[symbolUpper] ?? 0);
 
   useEffect(() => {
     if (currentPrice > 0) {
-      setPriceInput(currentPrice.toFixed(2));
+      setPriceInput(currentPrice.toFixed(currentPrice >= 100 ? 2 : 2));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbolUpper]);
@@ -119,24 +90,19 @@ export default function Spot() {
 
   const asks = useMemo(
     () => [
-      { price: currentPrice * 1.00032, amount: 326.682 },
-      { price: currentPrice * 1.00012, amount: 186.478 },
+      { price: currentPrice * 1.0005, amount: 326.682 },
+      { price: currentPrice * 1.0002, amount: 186.478 },
     ],
     [currentPrice]
   );
 
   const bids = useMemo(
     () => [
-      { price: currentPrice * 0.99985, amount: 412.190 },
-      { price: currentPrice * 0.99962, amount: 785.410 },
+      { price: currentPrice * 0.9998, amount: 412.190 },
+      { price: currentPrice * 0.9995, amount: 785.410 },
     ],
     [currentPrice]
   );
-
-  const candles = useMemo(() => buildCandles(currentPrice, timeframe), [currentPrice, timeframe]);
-  const maxHigh = useMemo(() => Math.max(...candles.map((c) => c.high), currentPrice * 1.01), [candles, currentPrice]);
-  const minLow = useMemo(() => Math.min(...candles.map((c) => c.low), currentPrice * 0.99), [candles, currentPrice]);
-  const span = Math.max(maxHigh - minLow, 0.0001);
 
   const handlePercent = (pct) => {
     setSliderPct(pct);
@@ -185,7 +151,7 @@ export default function Spot() {
 
   const stepPrice = (dir) => {
     const cur = parseFloat(priceInput) || currentPrice;
-    const step = cur >= 100 ? 1 : 0.05;
+    const step = cur >= 100 ? 1 : 0.02;
     setPriceInput(Math.max(0.01, cur + dir * step).toFixed(2));
   };
 
@@ -236,16 +202,16 @@ export default function Spot() {
   };
 
   return (
-    <div dir="rtl" className="min-h-screen bg-[#07090c] text-[#eef2f6] pb-24 text-right select-none">
+    <div dir="rtl" className="min-h-screen bg-[#06080b] text-[#eef2f6] pb-24 text-right select-none">
       <div className="max-w-[540px] mx-auto px-3 pt-2.5 space-y-2.5">
-        {/* Top Market Tabs */}
+        {/* Top Tabs */}
         <div className="flex items-center gap-4 overflow-x-auto no-scrollbar border-b border-[#141b24] pb-1.5 text-xs">
           <button type="button" className="text-white font-bold border-b-2 border-[#16c784] pb-1 whitespace-nowrap">
             العقود الفورية
           </button>
           <button
             type="button"
-            onClick={() => navigate("/futures")}
+            onClick={() => navigate(`/futures?symbol=${symbolUpper}`)}
             className="text-[#8e99a8] hover:text-white pb-1 whitespace-nowrap"
           >
             العقود الآجلة
@@ -274,7 +240,7 @@ export default function Spot() {
           </button>
         </div>
 
-        {/* Pair Header: BTC/USDT + Change + 200X + Chart + More */}
+        {/* Pair Header */}
         <div className="flex items-center justify-between gap-2 py-0.5">
           <div className="flex items-center gap-2">
             <button
@@ -286,14 +252,15 @@ export default function Spot() {
               <ChevronDown size={16} className="text-[#8e99a8]" />
             </button>
             <span className={`text-xs font-bold mono ${chg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"}`}>
-              {chg.toFixed(2)}%{chg < 0 ? "-" : "+"}
+              {chg >= 0 ? "+" : ""}
+              {chg.toFixed(2)}%
             </span>
           </div>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => navigate("/futures")}
+              onClick={() => navigate(`/futures?symbol=${symbolUpper}`)}
               className="px-2.5 py-1 rounded-md bg-[#121720] border border-[#1d2635] text-xs font-extrabold text-white mono flex items-center gap-1"
             >
               <span>200X</span>
@@ -301,130 +268,23 @@ export default function Spot() {
             </button>
             <button
               type="button"
-              onClick={() => setChartExpanded((v) => !v)}
-              className={`p-1.5 rounded-lg border ${
-                chartExpanded
-                  ? "bg-[#16c784]/15 border-[#16c784] text-[#16c784]"
-                  : "bg-[#11161f] border-[#1d2635] text-[#a7b2c0]"
-              }`}
-              title="الشارت والشموع"
+              onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
+              className="p-1.5 rounded-lg bg-[#11161f] border border-[#1d2635] text-[#cfd7e3] hover:text-[#16c784]"
+              title="فتح صفحة الشارت والشموع"
             >
               <CandlestickChart size={16} />
             </button>
             <button
               type="button"
-              onClick={() => setShowCoinModal(true)}
-              className="p-1.5 rounded-lg bg-[#11161f] border border-[#1d2635] text-[#a7b2c0]"
+              onClick={() => navigate(`/chart?symbol=${symbolUpper}&mode=depth`)}
+              className="p-1.5 rounded-lg bg-[#11161f] border border-[#1d2635] text-[#cfd7e3]"
             >
               <MoreHorizontal size={16} />
             </button>
           </div>
         </div>
 
-        {/* Expandable Candlestick / Depth Chart */}
-        {chartExpanded && (
-          <div className="bg-[#0b0e13] border border-[#1a222d] rounded-xl p-3 space-y-2">
-            <div className="flex items-center justify-between text-xs border-b border-[#161d27] pb-1.5">
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-                {TIMEFRAMES.map((tf) => (
-                  <button
-                    type="button"
-                    key={tf}
-                    onClick={() => setTimeframe(tf)}
-                    className={`px-1.5 py-0.5 rounded font-semibold ${
-                      timeframe === tf ? "bg-[#18202c] text-white" : "text-[#7d8794]"
-                    }`}
-                  >
-                    {tf}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-2 text-[11px] shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setChartMode("candles")}
-                  className={chartMode === "candles" ? "text-[#16c784] font-bold" : "text-[#8e99a8]"}
-                >
-                  شموع
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChartMode("depth")}
-                  className={chartMode === "depth" ? "text-[#16c784] font-bold" : "text-[#8e99a8]"}
-                >
-                  عمق
-                </button>
-                <button type="button" onClick={() => setChartExpanded(false)} className="text-[#8e99a8]">
-                  <X size={14} />
-                </button>
-              </div>
-            </div>
-
-            {chartMode === "candles" ? (
-              <div className="h-48 w-full bg-[#080b0f] rounded-lg border border-[#141b24] p-1">
-                <svg viewBox="0 0 440 175" className="w-full h-full">
-                  {[30, 70, 110, 150].map((y) => (
-                    <line key={y} x1="0" y1={y} x2="440" y2={y} stroke="#141c26" strokeDasharray="3 3" />
-                  ))}
-                  {candles.map((c, i) => {
-                    const x = 6 + i * 8.8;
-                    const yH = 12 + ((maxHigh - c.high) / span) * 150;
-                    const yL = 12 + ((maxHigh - c.low) / span) * 150;
-                    const yO = 12 + ((maxHigh - c.open) / span) * 150;
-                    const yC = 12 + ((maxHigh - c.close) / span) * 150;
-                    const bull = c.close >= c.open;
-                    const col = bull ? "#16c784" : "#f6465d";
-                    return (
-                      <g key={c.index}>
-                        <line x1={x + 2.5} y1={yH} x2={x + 2.5} y2={yL} stroke={col} strokeWidth="1.2" />
-                        <rect
-                          x={x}
-                          y={Math.min(yO, yC)}
-                          width="5"
-                          height={Math.max(2, Math.abs(yC - yO))}
-                          fill={col}
-                          rx="0.6"
-                        />
-                      </g>
-                    );
-                  })}
-                </svg>
-              </div>
-            ) : (
-              <div className="h-44 w-full bg-[#080b0f] rounded-lg border border-[#141b24] p-2">
-                <svg viewBox="0 0 400 120" className="w-full h-full">
-                  <polygon
-                    points="10,105 60,80 115,86 165,60 198,105 10,105"
-                    fill="rgba(22,199,132,0.22)"
-                    stroke="#16c784"
-                    strokeWidth="1.5"
-                  />
-                  <polygon
-                    points="202,105 245,74 300,62 355,38 390,32 390,105 202,105"
-                    fill="rgba(246,70,93,0.22)"
-                    stroke="#f6465d"
-                    strokeWidth="1.5"
-                  />
-                </svg>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar text-[10px] mono">
-              {INDICATORS.map((ind) => (
-                <button
-                  type="button"
-                  key={ind}
-                  onClick={() => setActiveIndicator(ind)}
-                  className={activeIndicator === ind ? "text-[#16c784] font-bold" : "text-[#7d8794]"}
-                >
-                  {ind}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Buy / Sell Full-Width Switch */}
+        {/* Buy / Sell Switch */}
         <div className="grid grid-cols-2 bg-[#11151d] p-0.5 rounded-lg border border-[#1c2430]">
           <button
             type="button"
@@ -447,7 +307,7 @@ export default function Spot() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-2.5">
-          {/* Order Type Dropdown ("الحد") */}
+          {/* Order Type */}
           <button
             type="button"
             onClick={() => setShowOrderTypeModal(true)}
@@ -460,7 +320,7 @@ export default function Spot() {
             <span className="text-white">{orderType === "Limit" ? "الحد" : "السوق"}</span>
           </button>
 
-          {/* Price Input (- / Price / +) + Dollar Equivalent */}
+          {/* Price Input */}
           {orderType === "Limit" ? (
             <div>
               <div className="w-full bg-[#12161f] border border-[#1e2736] focus-within:border-[#16c784] rounded-lg px-3 py-2.5 flex items-center justify-between gap-2">
@@ -489,7 +349,7 @@ export default function Spot() {
             </div>
           )}
 
-          {/* Amount Input (- / مقدار(BTC) / +) */}
+          {/* Amount Input */}
           <div className="w-full bg-[#12161f] border border-[#1e2736] focus-within:border-[#16c784] rounded-lg px-3 py-2.5 flex items-center justify-between gap-2">
             <button type="button" onClick={() => stepAmount(-1)} className="p-0.5 text-[#9aa5b4] hover:text-white">
               <Minus size={15} />
@@ -507,7 +367,7 @@ export default function Spot() {
             </button>
           </div>
 
-          {/* Slider & Percentage Markers (100% -> 0% RTL) */}
+          {/* Slider & Percentages */}
           <div className="space-y-1 px-0.5">
             <input
               type="range"
@@ -532,7 +392,7 @@ export default function Spot() {
             </div>
           </div>
 
-          {/* Total USDT Input ("المجموع(USDT)") */}
+          {/* Total USDT Input */}
           <div className="w-full bg-[#12161f] border border-[#1e2736] focus-within:border-[#16c784] rounded-lg px-3.5 py-2.5">
             <input
               type="number"
@@ -544,18 +404,18 @@ export default function Spot() {
             />
           </div>
 
-          {/* TP/SL Checkbox */}
+          {/* TP/SL */}
           <label className="flex items-center gap-2 text-xs text-[#d7dee8] cursor-pointer pt-0.5">
             <input
               type="checkbox"
               checked={tpSlEnabled}
               onChange={(e) => setTpSlEnabled(e.target.checked)}
-              className="w-4 h-4 rounded bg-[#12161f] border-[#2a3446] accent-[#16c784]"
+              className="w-4 h-4 rounded bg-[#12161f] border-[#2a3446]"
             />
             <span className="border-b border-dotted border-[#556173]">TP/SL</span>
           </label>
 
-          {/* Available & Best Offer Row */}
+          {/* Available & Best Offer */}
           <div className="flex items-start justify-between text-xs pt-0.5">
             <div className="space-y-1 mono">
               <button
@@ -567,7 +427,7 @@ export default function Spot() {
                   ⊕
                 </span>
                 <span>
-                  USDT {side === "buy" ? availableUsdt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : availableCoin.toFixed(4)}
+                  USDT {side === "buy" ? fmtPrice(availableUsdt) : fmtPrice(availableCoin)}
                 </span>
               </button>
               <button
@@ -587,7 +447,7 @@ export default function Spot() {
             </div>
           </div>
 
-          {/* Main Buy / Sell CTA Button */}
+          {/* Submit CTA */}
           <button
             type="submit"
             className={`w-full py-3 rounded-full font-extrabold text-sm transition-all ${
@@ -600,8 +460,8 @@ export default function Spot() {
           </button>
         </form>
 
-        {/* Order Book Below Button (المبلغ / السعر) */}
-        <div className="bg-[#0b0e13] border border-[#161d27] rounded-xl p-3 space-y-1.5">
+        {/* Orderbook */}
+        <div className="bg-[#080b0f] border border-[#161d27] rounded-xl p-3 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-[#8e99a8] pb-1.5 border-b border-[#141b24]">
             <div>
               <div>السعر</div>
@@ -613,22 +473,20 @@ export default function Spot() {
             </div>
           </div>
 
-          <div className="space-y-1">
-            {asks.map((ask, idx) => (
-              <button
-                type="button"
-                key={idx}
-                onClick={() => {
-                  setOrderType("Limit");
-                  setPriceInput(ask.price.toFixed(2));
-                }}
-                className="w-full flex items-center justify-between text-xs mono py-1 px-1 rounded hover:bg-[#131923]"
-              >
-                <span className="text-[#f6465d] font-bold">{ask.price.toFixed(2)}</span>
-                <span className="text-[#eef2f6] font-semibold">{ask.amount.toFixed(3)}</span>
-              </button>
-            ))}
-          </div>
+          {asks.map((ask, idx) => (
+            <button
+              type="button"
+              key={idx}
+              onClick={() => {
+                setOrderType("Limit");
+                setPriceInput(ask.price.toFixed(2));
+              }}
+              className="w-full flex items-center justify-between text-xs mono py-1 px-1 rounded hover:bg-[#131923]"
+            >
+              <span className="text-[#f6465d] font-bold">{ask.price.toFixed(2)}</span>
+              <span className="text-[#eef2f6] font-semibold">{ask.amount.toFixed(3)}</span>
+            </button>
+          ))}
 
           <div className="py-1.5 my-1 border-y border-[#141b24] flex items-center justify-between px-1 text-xs mono">
             <span className={`font-extrabold text-sm ${chg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"}`}>
@@ -637,26 +495,24 @@ export default function Spot() {
             <span className="text-[#8e99a8]">≈ ${fmtPrice(currentPrice)}</span>
           </div>
 
-          <div className="space-y-1">
-            {bids.map((bid, idx) => (
-              <button
-                type="button"
-                key={idx}
-                onClick={() => {
-                  setOrderType("Limit");
-                  setPriceInput(bid.price.toFixed(2));
-                }}
-                className="w-full flex items-center justify-between text-xs mono py-1 px-1 rounded hover:bg-[#131923]"
-              >
-                <span className="text-[#16c784] font-bold">{bid.price.toFixed(2)}</span>
-                <span className="text-[#eef2f6] font-semibold">{bid.amount.toFixed(3)}</span>
-              </button>
-            ))}
-          </div>
+          {bids.map((bid, idx) => (
+            <button
+              type="button"
+              key={idx}
+              onClick={() => {
+                setOrderType("Limit");
+                setPriceInput(bid.price.toFixed(2));
+              }}
+              className="w-full flex items-center justify-between text-xs mono py-1 px-1 rounded hover:bg-[#131923]"
+            >
+              <span className="text-[#16c784] font-bold">{bid.price.toFixed(2)}</span>
+              <span className="text-[#eef2f6] font-semibold">{bid.amount.toFixed(3)}</span>
+            </button>
+          ))}
         </div>
 
-        {/* Orders / Trades Drawer */}
-        <div className="bg-[#0b0e13] border border-[#161d27] rounded-xl p-3 space-y-2.5">
+        {/* Orders Drawer */}
+        <div className="bg-[#080b0f] border border-[#161d27] rounded-xl p-3 space-y-2.5">
           <div className="flex items-center justify-between border-b border-[#141b24] pb-2 text-xs font-bold">
             <div className="flex items-center gap-4">
               <button
@@ -669,18 +525,14 @@ export default function Spot() {
               <button
                 type="button"
                 onClick={() => setActiveTab("positions")}
-                className={
-                  activeTab === "positions" ? "text-white border-b-2 border-white pb-1" : "text-[#7d8794] pb-1"
-                }
+                className={activeTab === "positions" ? "text-white border-b-2 border-white pb-1" : "text-[#7d8794] pb-1"}
               >
                 الصفقات ({executedOrders.length})
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("strategies")}
-                className={
-                  activeTab === "strategies" ? "text-white border-b-2 border-white pb-1" : "text-[#7d8794] pb-1"
-                }
+                className={activeTab === "strategies" ? "text-white border-b-2 border-white pb-1" : "text-[#7d8794] pb-1"}
               >
                 الاستراتيجيات (0)
               </button>
@@ -749,15 +601,15 @@ export default function Spot() {
           )}
         </div>
 
-        {/* Bottom Chart Drawer Bar */}
+        {/* Bottom Chart Link Bar */}
         <button
           type="button"
-          onClick={() => setChartExpanded((v) => !v)}
-          className="w-full bg-[#0e1219] border border-[#19212e] rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs"
+          onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
+          className="w-full bg-[#0e1219] border border-[#19212e] rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs hover:border-[#253145]"
         >
           <span className="flex items-center gap-1 text-[#a7b2c0] font-semibold">
-            {chartExpanded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-            <span>{chartExpanded ? "إخفاء" : "عرض"}</span>
+            <ChevronUp size={14} />
+            <span>عرض</span>
           </span>
           <span className="flex items-center gap-2 font-bold text-white mono">
             <span>رسم بياني {symbolUpper}/USDT</span>
@@ -766,14 +618,14 @@ export default function Spot() {
         </button>
       </div>
 
-      {/* Bottom Navigation Bar */}
+      {/* Bottom Nav */}
       <div className="fixed bottom-0 inset-x-0 z-40 bg-[#0b0e14]/95 backdrop-blur border-t border-[#171f2b]">
         <div className="max-w-[540px] mx-auto grid grid-cols-5 py-2 text-[10px] font-semibold text-[#7d8794]">
           <button type="button" onClick={() => navigate("/")} className="flex flex-col items-center gap-1">
             <span>🏠</span>
             <span>الرئيسية</span>
           </button>
-          <button type="button" onClick={() => setShowCoinModal(true)} className="flex flex-col items-center gap-1">
+          <button type="button" onClick={() => navigate(`/chart?symbol=${symbolUpper}`)} className="flex flex-col items-center gap-1">
             <span>📈</span>
             <span>الأسواق</span>
           </button>
@@ -781,7 +633,7 @@ export default function Spot() {
             <span>↻</span>
             <span>تداول</span>
           </button>
-          <button type="button" onClick={() => navigate("/futures")} className="flex flex-col items-center gap-1">
+          <button type="button" onClick={() => navigate(`/futures?symbol=${symbolUpper}`)} className="flex flex-col items-center gap-1">
             <span>📄</span>
             <span>العقود</span>
           </button>

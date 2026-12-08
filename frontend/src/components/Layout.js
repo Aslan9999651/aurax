@@ -80,7 +80,7 @@ export default function Layout({ children }) {
   const isActive = (to) => (to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(to));
 
   return (
-    <div className={`min-h-screen flex flex-col pb-16 md:pb-0 ${isHome ? "bg-[#07080A]" : ""}`}>
+    <div className="min-h-screen flex flex-col bg-[var(--ax-bg)] text-[var(--ax-text)] pb-16 md:pb-0">
       {!isHome && (
         <>
           <header className="sticky top-0 z-50 bg-[var(--ax-bg)]/95 backdrop-blur border-b border-[var(--ax-border)]">

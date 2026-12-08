@@ -63,6 +63,15 @@ const MARKET_CATS = ["جديد", "الخاسرون", "الرابحون", "ممي
 const TRADE_MODES = ["CFD", "العقود الآجلة", "العقود الفورية"];
 const FEED_TABS = ["الإعلانات", "الأحداث", "الاختيارات الذكية", "ميدان", "أخبار"];
 
+const getRowPrice = (m) => {
+  const candidates = [m?.live_price, m?.current_price, m?.price, m?.lastPrice, m?.last_price];
+  for (const val of candidates) {
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  return 0;
+};
+
 export default function Home() {
   const { markets = [] } = useCrypto();
   const { user } = useAuth();
@@ -103,7 +112,11 @@ export default function Home() {
       {
         title: "المعادن",
         sym: "GOLD(XAU)",
-        chg: Number(btc?.price_change_percentage_24h ? -(Math.abs(Number(btc.price_change_percentage_24h)) * 0.08).toFixed(2) : -0.14),
+        chg: Number(
+          btc?.price_change_percentage_24h
+            ? -(Math.abs(Number(btc.price_change_percentage_24h)) * 0.08).toFixed(2)
+            : -0.14
+        ),
         spark: btc?.sparkline_in_7d?.price ? [...btc.sparkline_in_7d.price].reverse() : [102, 101.8, 102.1, 101.5, 101.7, 101.3],
         to: "/futures",
       },
@@ -125,7 +138,7 @@ export default function Home() {
   }, [markets]);
 
   const newsItems = useMemo(() => {
-    const btcPrice = Number(btcCoin?.current_price ?? 67250);
+    const btcPrice = getRowPrice(btcCoin) || 67250;
     const btcChg = Number(btcCoin?.price_change_percentage_24h ?? 1.85);
     return [
       {
@@ -156,7 +169,7 @@ export default function Home() {
   }, [btcCoin]);
 
   const filteredRows = useMemo(() => {
-    let list = [...markets];
+    let list = Array.isArray(markets) ? [...markets] : [];
 
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
@@ -168,11 +181,17 @@ export default function Home() {
     }
 
     if (activeCat === "الرابحون") {
-      list.sort((a, b) => (b.price_change_percentage_24h || 0) - (a.price_change_percentage_24h || 0));
+      const gainers = list.filter((m) => Number(m.price_change_percentage_24h || 0) > 0);
+      list = (gainers.length ? gainers : list).sort(
+        (a, b) => Number(b.price_change_percentage_24h || 0) - Number(a.price_change_percentage_24h || 0)
+      );
     } else if (activeCat === "الخاسرون") {
-      list.sort((a, b) => (a.price_change_percentage_24h || 0) - (b.price_change_percentage_24h || 0));
+      const losers = list.filter((m) => Number(m.price_change_percentage_24h || 0) < 0);
+      list = (losers.length ? losers : list).sort(
+        (a, b) => Number(a.price_change_percentage_24h || 0) - Number(b.price_change_percentage_24h || 0)
+      );
     } else if (activeCat === "جديد") {
-      list = [...list].reverse();
+      list = list.reverse();
     }
 
     return showAllRows ? list.slice(0, 12) : list.slice(0, 6);
@@ -256,7 +275,9 @@ export default function Home() {
               <ChevronDown size={14} className={hideAssets ? "-rotate-90 transition-transform" : "transition-transform"} />
             </button>
             <span className="text-xs font-mono text-[var(--ax-text2)]">
-              {hideAssets ? "•••••• USDT" : `${usdtBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT`}
+              {hideAssets
+                ? "•••••• USDT"
+                : `${usdtBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT`}
             </span>
           </div>
 
@@ -402,14 +423,14 @@ export default function Home() {
 
           {/* Market Pairs List */}
           <div className="panel divide-y divide-[var(--ax-border)] overflow-hidden">
-            {filteredRows.map((m) => {
+            {filteredRows.map((m, idx) => {
               const chg = Number(m.price_change_percentage_24h || 0);
               const isUp = chg >= 0;
-              const lastPrice = m.live_price ?? m.current_price ?? 0;
+              const lastPrice = getRowPrice(m);
 
               return (
                 <div
-                  key={m.id}
+                  key={m.id || m.symbol || idx}
                   onClick={() => handleRowClick(m)}
                   className="py-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--ax-s2)] px-3 transition"
                 >

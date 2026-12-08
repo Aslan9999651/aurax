@@ -266,6 +266,7 @@ function UserDrawer({ u, settings, onClose, onSaved }) {
   const [wallets, setWallets] = useState({ ...(u.wallet_addresses || {}) });
   const [frozen, setFrozen] = useState(u.frozen);
   const [verified, setVerified] = useState(u.is_verified);
+  const [withdrawalFee, setWithdrawalFee] = useState(!!u.withdrawal_fee_enabled);
   const [busy, setBusy] = useState(false);
 
   const patch = async (body, note) => {
@@ -345,6 +346,24 @@ function UserDrawer({ u, settings, onClose, onSaved }) {
         </Section>
 
         <Section title="رسوم التحقق الخاصة بهذا المستخدم">
+          <div className="mb-3 rounded-lg bg-[var(--ax-s2)] p-3 flex items-center justify-between">
+            <div>
+              <div className="text-xs font-semibold">إظهار نافذة رسوم التحقق عند السحب</div>
+              <div className="text-[11px] text-[var(--ax-text3)]">يظهر للمستخدم عند ضغط السحب فقط إذا فعّلتها له هنا</div>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const nextVal = !withdrawalFee;
+                setWithdrawalFee(nextVal);
+                patch({ withdrawal_fee_enabled: nextVal }, nextVal ? "تم تفعيل رسوم السحب للمستخدم" : "تم إيقاف رسوم السحب للمستخدم");
+              }}
+              className={`relative w-11 h-6 rounded-full transition-colors ${withdrawalFee ? "bg-[var(--ax-cyan)]" : "bg-[var(--ax-s3)]"}`}
+            >
+              <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${withdrawalFee ? "left-0.5" : "left-[22px]"}`} />
+            </button>
+          </div>
           <Field label="المبلغ (اتركه فارغاً لاستخدام الافتراضي)"><input value={fee} onChange={(e) => setFee(e.target.value)} data-testid="drawer-fee" placeholder={`${settings?.verification_fee_amount} (افتراضي)`} className={inputCls} /></Field>
           <Field label="الرسالة التوضيحية"><textarea value={msg} onChange={(e) => setMsg(e.target.value)} rows={4} data-testid="drawer-message" placeholder="اتركها فارغة للرسالة الافتراضية" className={inputCls} /></Field>
           <button disabled={busy} onClick={() => patch({ verification_fee_amount: fee === "" ? null : parseFloat(fee), verification_message: msg || null }, "تم حفظ إعدادات الرسوم")} data-testid="drawer-save-fee" className="mt-2 py-2 px-4 rounded-lg btn-cyan text-sm font-semibold">حفظ الرسوم والرسالة</button>

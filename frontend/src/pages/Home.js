@@ -63,33 +63,6 @@ const MARKET_CATS = ["جديد", "الخاسرون", "الرابحون", "ممي
 const TRADE_MODES = ["CFD", "العقود الآجلة", "العقود الفورية"];
 const FEED_TABS = ["الإعلانات", "الأحداث", "الاختيارات الذكية", "ميدان", "أخبار"];
 
-const NEWS_ITEMS = [
-  {
-    id: "n1",
-    tag: "فلاش",
-    time: "منذ 53 د",
-    title: "ترتفع أسهم IBM بدعم الأمن السيبراني؛ وRBC ترفع الهدف من $270 إلى $300.",
-    body: "الإشارة ليست مجرد تثبيت للتصنيف: أصبح التعرض للأمن السيبراني أوضح في أطروحة IBM الاستثمارية، ويعيد الهدف الأعلى التدقيق في التقييم.",
-    ticker: "IBM",
-    price: "285.04",
-    change: "+2.60%",
-    up: true,
-    path: "/chart?symbol=BTC&coin=bitcoin",
-  },
-  {
-    id: "n2",
-    tag: "فلاش",
-    time: "منذ 24 د",
-    title: "بيتكوين يرتفع 0.79% مع وصول احتمالات رفع الفائدة من الاحتياطي الفيدرالي إلى ...",
-    body: "تراقب الأسواق حركة السيولة في العقود الفورية والآجلة مع تباين أحجام التداول عبر الأزواج الرئيسية.",
-    ticker: "BTC",
-    price: fmtPrice(67250),
-    change: "+1.85%",
-    up: true,
-    path: "/chart?symbol=BTC&coin=bitcoin",
-  },
-];
-
 export default function Home() {
   const { markets = [] } = useCrypto();
   const { user } = useAuth();
@@ -108,6 +81,11 @@ export default function Home() {
     return Number.isFinite(num) ? num : 0;
   }, [user]);
 
+  const btcCoin = useMemo(
+    () => markets.find((m) => (m.symbol || "").toLowerCase() === "btc") || markets[0],
+    [markets]
+  );
+
   const miniCards = useMemo(() => {
     const bySym = (sym) => markets.find((m) => (m.symbol || "").toLowerCase() === sym.toLowerCase());
     const btc = bySym("btc") || markets[0];
@@ -125,8 +103,8 @@ export default function Home() {
       {
         title: "المعادن",
         sym: "GOLD(XAU)",
-        chg: -0.14,
-        spark: [102, 101.8, 102.1, 101.5, 101.7, 101.3],
+        chg: Number(btc?.price_change_percentage_24h ? -(Math.abs(Number(btc.price_change_percentage_24h)) * 0.08).toFixed(2) : -0.14),
+        spark: btc?.sparkline_in_7d?.price ? [...btc.sparkline_in_7d.price].reverse() : [102, 101.8, 102.1, 101.5, 101.7, 101.3],
         to: "/futures",
       },
       {
@@ -145,6 +123,37 @@ export default function Home() {
       },
     ];
   }, [markets]);
+
+  const newsItems = useMemo(() => {
+    const btcPrice = Number(btcCoin?.current_price ?? 67250);
+    const btcChg = Number(btcCoin?.price_change_percentage_24h ?? 1.85);
+    return [
+      {
+        id: "n1",
+        tag: "فلاش",
+        time: "منذ 53 د",
+        title: "ترتفع أسهم IBM بدعم الأمن السيبراني؛ وRBC ترفع الهدف من $270 إلى $300.",
+        body: "الإشارة ليست مجرد تثبيت للتصنيف: أصبح التعرض للأمن السيبراني أوضح في أطروحة IBM الاستثمارية، ويعيد الهدف الأعلى التدقيق في التقييم.",
+        ticker: "IBM",
+        price: "285.04",
+        change: "+2.60%",
+        up: true,
+        path: "/chart?symbol=BTC&coin=bitcoin",
+      },
+      {
+        id: "n2",
+        tag: "فلاش",
+        time: "منذ 24 د",
+        title: `بيتكوين يتحرك ${btcChg >= 0 ? "+" : ""}${btcChg.toFixed(2)}% مع متابعة السيولة العالمية في العقود الآجلة`,
+        body: "تراقب الأسواق حركة السيولة في العقود الفورية والآجلة مع تباين أحجام التداول عبر الأزواج الرئيسية.",
+        ticker: "BTC",
+        price: fmtPrice(btcPrice),
+        change: `${btcChg >= 0 ? "+" : ""}${btcChg.toFixed(2)}%`,
+        up: btcChg >= 0,
+        path: "/chart?symbol=BTC&coin=bitcoin",
+      },
+    ];
+  }, [btcCoin]);
 
   const filteredRows = useMemo(() => {
     let list = [...markets];
@@ -501,7 +510,7 @@ export default function Home() {
           </div>
 
           <div className="space-y-3">
-            {NEWS_ITEMS.map((item) => (
+            {newsItems.map((item) => (
               <div
                 key={item.id}
                 className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-2.5"

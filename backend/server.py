@@ -416,85 +416,49 @@ async def get_settings() -> dict:
 _CACHE: dict = {}
 CG_BASE = "https://api.coingecko.com/api/v3"
 
-BINANCE_META = {
-    "BTCUSDT": ("bitcoin", "btc", "Bitcoin", 1, "https://assets.coingecko.com/coins/images/1/large/bitcoin.png"),
-    "ETHUSDT": ("ethereum", "eth", "Ethereum", 2, "https://assets.coingecko.com/coins/images/279/large/ethereum.png"),
-    "BNBUSDT": ("binancecoin", "bnb", "BNB", 3, "https://assets.coingecko.com/coins/images/825/large/bnb-icon2_2x.png"),
-    "SOLUSDT": ("solana", "sol", "Solana", 4, "https://assets.coingecko.com/coins/images/4128/large/solana.png"),
-    "XRPUSDT": ("ripple", "xrp", "XRP", 5, "https://assets.coingecko.com/coins/images/44/large/xrp-symbol-white-128.png"),
-    "DOGEUSDT": ("dogecoin", "doge", "Dogecoin", 6, "https://assets.coingecko.com/coins/images/5/large/dogecoin.png"),
-    "ADAUSDT": ("cardano", "ada", "Cardano", 7, "https://assets.coingecko.com/coins/images/975/large/cardano.png"),
-    "TRXUSDT": ("tron", "trx", "TRON", 8, "https://assets.coingecko.com/coins/images/1094/large/tron-logo.png"),
-    "AVAXUSDT": ("avalanche-2", "avax", "Avalanche", 9, "https://assets.coingecko.com/coins/images/12559/large/Avalanche_Circle_RedWhite_Trans.png"),
-    "LINKUSDT": ("chainlink", "link", "Chainlink", 10, "https://assets.coingecko.com/coins/images/877/large/chainlink-new-logo.png"),
-    "DOTUSDT": ("polkadot", "dot", "Polkadot", 11, "https://assets.coingecko.com/coins/images/12171/large/polkadot.png"),
-    "SHIBUSDT": ("shiba-inu", "shib", "Shiba Inu", 12, "https://assets.coingecko.com/coins/images/11939/large/shiba.png"),
-    "LTCUSDT": ("litecoin", "ltc", "Litecoin", 13, "https://assets.coingecko.com/coins/images/2/large/litecoin.png"),
-    "UNIUSDT": ("uniswap", "uni", "Uniswap", 14, "https://assets.coingecko.com/coins/images/12504/large/uniswap-logo.png"),
-    "PEPEUSDT": ("pepe", "pepe", "Pepe", 15, "https://assets.coingecko.com/coins/images/29850/large/pepe-token.jpeg"),
-    "APTUSDT": ("aptos", "apt", "Aptos", 16, "https://assets.coingecko.com/coins/images/26455/large/aptos_round.png"),
-    "NEARUSDT": ("near", "near", "NEAR Protocol", 17, "https://assets.coingecko.com/coins/images/10365/large/near.jpg"),
-}
-
 FALLBACK_MARKETS = [
     {"id": "bitcoin", "symbol": "btc", "name": "Bitcoin", "current_price": 67250.0, "market_cap": 1320000000000, "market_cap_rank": 1, "price_change_percentage_24h": 1.85, "total_volume": 28000000000, "high_24h": 68100, "low_24h": 66200, "image": "https://assets.coingecko.com/coins/images/1/large/bitcoin.png"},
     {"id": "ethereum", "symbol": "eth", "name": "Ethereum", "current_price": 3480.0, "market_cap": 418000000000, "market_cap_rank": 2, "price_change_percentage_24h": 2.4, "total_volume": 15000000000, "high_24h": 3550, "low_24h": 3390, "image": "https://assets.coingecko.com/coins/images/279/large/ethereum.png"},
     {"id": "tether", "symbol": "usdt", "name": "Tether", "current_price": 1.0, "market_cap": 112000000000, "market_cap_rank": 3, "price_change_percentage_24h": 0.01, "total_volume": 45000000000, "high_24h": 1.001, "low_24h": 0.999, "image": "https://assets.coingecko.com/coins/images/325/large/Tether.png"},
     {"id": "binancecoin", "symbol": "bnb", "name": "BNB", "current_price": 605.0, "market_cap": 89000000000, "market_cap_rank": 4, "price_change_percentage_24h": -0.75, "total_volume": 1800000000, "high_24h": 615, "low_24h": 598, "image": "https://assets.coingecko.com/coins/images/825/large/bnb-icon2_2x.png"},
     {"id": "solana", "symbol": "sol", "name": "Solana", "current_price": 168.5, "market_cap": 78000000000, "market_cap_rank": 5, "price_change_percentage_24h": 4.2, "total_volume": 3200000000, "high_24h": 172, "low_24h": 160, "image": "https://assets.coingecko.com/coins/images/4128/large/solana.png"},
+    {"id": "ripple", "symbol": "xrp", "name": "XRP", "current_price": 0.612, "market_cap": 34000000000, "market_cap_rank": 6, "price_change_percentage_24h": 1.1, "total_volume": 1100000000, "high_24h": 0.62, "low_24h": 0.6, "image": "https://assets.coingecko.com/coins/images/44/large/xrp-symbol-white-128.png"},
+    {"id": "usd-coin", "symbol": "usdc", "name": "USD Coin", "current_price": 1.0, "market_cap": 33000000000, "market_cap_rank": 7, "price_change_percentage_24h": 0.0, "total_volume": 5000000000, "high_24h": 1.001, "low_24h": 0.999, "image": "https://assets.coingecko.com/coins/images/6319/large/USD_Coin_icon.png"},
+    {"id": "dogecoin", "symbol": "doge", "name": "Dogecoin", "current_price": 0.158, "market_cap": 22000000000, "market_cap_rank": 8, "price_change_percentage_24h": 5.6, "total_volume": 1400000000, "high_24h": 0.164, "low_24h": 0.149, "image": "https://assets.coingecko.com/coins/images/5/large/dogecoin.png"},
+    {"id": "cardano", "symbol": "ada", "name": "Cardano", "current_price": 0.452, "market_cap": 16000000000, "market_cap_rank": 9, "price_change_percentage_24h": -1.3, "total_volume": 420000000, "high_24h": 0.46, "low_24h": 0.445, "image": "https://assets.coingecko.com/coins/images/975/large/cardano.png"},
+    {"id": "tron", "symbol": "trx", "name": "TRON", "current_price": 0.128, "market_cap": 11000000000, "market_cap_rank": 10, "price_change_percentage_24h": 0.9, "total_volume": 320000000, "high_24h": 0.13, "low_24h": 0.126, "image": "https://assets.coingecko.com/coins/images/1094/large/tron-logo.png"},
+    {"id": "avalanche-2", "symbol": "avax", "name": "Avalanche", "current_price": 36.2, "market_cap": 14000000000, "market_cap_rank": 11, "price_change_percentage_24h": 3.1, "total_volume": 480000000, "high_24h": 37, "low_24h": 35, "image": "https://assets.coingecko.com/coins/images/12559/large/Avalanche_Circle_RedWhite_Trans.png"},
+    {"id": "chainlink", "symbol": "link", "name": "Chainlink", "current_price": 14.8, "market_cap": 9000000000, "market_cap_rank": 12, "price_change_percentage_24h": 2.2, "total_volume": 380000000, "high_24h": 15.1, "low_24h": 14.3, "image": "https://assets.coingecko.com/coins/images/877/large/chainlink-new-logo.png"},
+    {"id": "polkadot", "symbol": "dot", "name": "Polkadot", "current_price": 6.05, "market_cap": 8600000000, "market_cap_rank": 13, "price_change_percentage_24h": -0.6, "total_volume": 210000000, "high_24h": 6.2, "low_24h": 5.95, "image": "https://assets.coingecko.com/coins/images/12171/large/polkadot.png"},
+    {"id": "matic-network", "symbol": "matic", "name": "Polygon", "current_price": 0.545, "market_cap": 5400000000, "market_cap_rank": 14, "price_change_percentage_24h": 1.7, "total_volume": 190000000, "high_24h": 0.56, "low_24h": 0.53, "image": "https://assets.coingecko.com/coins/images/4713/large/polygon.png"},
+    {"id": "shiba-inu", "symbol": "shib", "name": "Shiba Inu", "current_price": 0.0000172, "market_cap": 10000000000, "market_cap_rank": 15, "price_change_percentage_24h": 6.8, "total_volume": 520000000, "high_24h": 0.0000181, "low_24h": 0.0000161, "image": "https://assets.coingecko.com/coins/images/11939/large/shiba.png"},
+    {"id": "litecoin", "symbol": "ltc", "name": "Litecoin", "current_price": 72.4, "market_cap": 5400000000, "market_cap_rank": 16, "price_change_percentage_24h": 0.4, "total_volume": 340000000, "high_24h": 74, "low_24h": 71, "image": "https://assets.coingecko.com/coins/images/2/large/litecoin.png"},
+    {"id": "uniswap", "symbol": "uni", "name": "Uniswap", "current_price": 7.85, "market_cap": 4700000000, "market_cap_rank": 17, "price_change_percentage_24h": 2.9, "total_volume": 160000000, "high_24h": 8.1, "low_24h": 7.6, "image": "https://assets.coingecko.com/coins/images/12504/large/uniswap-logo.png"},
+    {"id": "pepe", "symbol": "pepe", "name": "Pepe", "current_price": 0.0000098, "market_cap": 4100000000, "market_cap_rank": 18, "price_change_percentage_24h": 8.4, "total_volume": 900000000, "high_24h": 0.0000105, "low_24h": 0.0000089, "image": "https://assets.coingecko.com/coins/images/29850/large/pepe-token.jpeg"},
+    {"id": "aptos", "symbol": "apt", "name": "Aptos", "current_price": 8.9, "market_cap": 4000000000, "market_cap_rank": 19, "price_change_percentage_24h": -2.1, "total_volume": 140000000, "high_24h": 9.2, "low_24h": 8.6, "image": "https://assets.coingecko.com/coins/images/26455/large/aptos_round.png"},
+    {"id": "near", "symbol": "near", "name": "NEAR Protocol", "current_price": 5.2, "market_cap": 5600000000, "market_cap_rank": 20, "price_change_percentage_24h": 3.4, "total_volume": 230000000, "high_24h": 5.4, "low_24h": 5.0, "image": "https://assets.coingecko.com/coins/images/10365/large/near.jpg"},
+]
+
+BINANCE_SYMBOLS = [
+    "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "USDCUSDT",
+    "DOGEUSDT", "ADAUSDT", "TRXUSDT", "AVAXUSDT", "LINKUSDT", "DOTUSDT",
+    "MATICUSDT", "SHIBUSDT", "LTCUSDT", "UNIUSDT", "PEPEUSDT", "APTUSDT", "NEARUSDT",
 ]
 
 
-async def _fetch_binance_markets() -> Optional[List[dict]]:
-    symbols = list(BINANCE_META.keys())
+async def _fetch_binance_prices() -> dict:
     try:
         async with httpx.AsyncClient(timeout=5) as c:
             r = await c.get(
                 "https://api.binance.com/api/v3/ticker/24hr",
-                params={"symbols": json.dumps(symbols)},
+                params={"symbols": json.dumps(BINANCE_SYMBOLS)},
             )
         if r.status_code != 200:
-            return None
-        raw_list = r.json()
-        by_sym = {item.get("symbol"): item for item in (raw_list or [])}
-        out = []
-        for pair_sym, (coin_id, sym, name, rank, img) in BINANCE_META.items():
-            t = by_sym.get(pair_sym)
-            if not t:
-                continue
-            price = float(t.get("lastPrice") or 0)
-            if price <= 0:
-                continue
-            out.append({
-                "id": coin_id,
-                "symbol": sym,
-                "name": name,
-                "current_price": price,
-                "market_cap": 0,
-                "market_cap_rank": rank,
-                "price_change_percentage_24h": round(float(t.get("priceChangePercent") or 0), 2),
-                "total_volume": float(t.get("quoteVolume") or 0),
-                "high_24h": float(t.get("highPrice") or price),
-                "low_24h": float(t.get("lowPrice") or price),
-                "image": img,
-            })
-        out.append({
-            "id": "tether",
-            "symbol": "usdt",
-            "name": "Tether",
-            "current_price": 1.0,
-            "market_cap": 112000000000,
-            "market_cap_rank": 99,
-            "price_change_percentage_24h": 0.0,
-            "total_volume": 45000000000,
-            "high_24h": 1.001,
-            "low_24h": 0.999,
-            "image": "https://assets.coingecko.com/coins/images/325/large/Tether.png",
-        })
-        return out if len(out) > 1 else None
+            return {}
+        return {item.get("symbol"): item for item in (r.json() or []) if item.get("symbol")}
     except Exception as e:
         logger.warning(f"Binance markets error {e}")
-        return None
+        return {}
 
 
 async def fetch_markets(allow_network: bool = True) -> List[dict]:
@@ -505,11 +469,7 @@ async def fetch_markets(allow_network: bool = True) -> List[dict]:
     if not allow_network:
         return cached["data"] if cached else FALLBACK_MARKETS
 
-    binance_data = await _fetch_binance_markets()
-    if binance_data:
-        _CACHE["markets"] = {"ts": now, "data": binance_data}
-        return binance_data
-
+    base_list = [dict(m) for m in FALLBACK_MARKETS]
     try:
         params = {
             "vs_currency": "usd",
@@ -525,16 +485,28 @@ async def fetch_markets(allow_network: bool = True) -> List[dict]:
             headers["x-cg-demo-api-key"] = key
         async with httpx.AsyncClient(timeout=6) as c:
             r = await c.get(f"{CG_BASE}/coins/markets", params=params, headers=headers)
-        if r.status_code == 200:
-            data = r.json()
-            _CACHE["markets"] = {"ts": now, "data": data}
-            return data
+        if r.status_code == 200 and r.json():
+            base_list = r.json()
     except Exception as e:
         logger.warning(f"CoinGecko markets error {e}")
 
-    if cached:
-        return cached["data"]
-    return FALLBACK_MARKETS
+    binance_map = await _fetch_binance_prices()
+    if binance_map:
+        for m in base_list:
+            pair_key = f"{m.get('symbol', '').upper()}USDT"
+            t = binance_map.get(pair_key)
+            if t and float(t.get("lastPrice") or 0) > 0:
+                m["current_price"] = float(t["lastPrice"])
+                m["price_change_percentage_24h"] = round(float(t.get("priceChangePercent") or m.get("price_change_percentage_24h") or 0), 2)
+                if float(t.get("highPrice") or 0) > 0:
+                    m["high_24h"] = float(t["highPrice"])
+                if float(t.get("lowPrice") or 0) > 0:
+                    m["low_24h"] = float(t["lowPrice"])
+                if float(t.get("quoteVolume") or 0) > 0:
+                    m["total_volume"] = float(t["quoteVolume"])
+
+    _CACHE["markets"] = {"ts": now, "data": base_list}
+    return base_list
 
 
 def gen_ohlc(base: float, days: int) -> List[list]:

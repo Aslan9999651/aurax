@@ -5,17 +5,12 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
 import os
-import re
 import json
 import uuid
 import random
 import asyncio
 import logging
-import ipaddress
 from datetime import datetime, timezone, timedelta
-from html import escape
-from html.parser import HTMLParser
-from urllib.parse import urlparse
 from typing import Optional, List
 
 import bcrypt
@@ -25,7 +20,7 @@ import asyncpg
 from fastapi import FastAPI, APIRouter, Request, HTTPException, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from starlette.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr
 
 # ------------------------------------------------------------------ DB (Supabase / PostgreSQL)
 DATABASE_URL = os.environ.get("DATABASE_URL") or os.environ.get("SUPABASE_DB_URL")
@@ -115,57 +110,6 @@ SIM_SAMPLES = [
     {"ntype": "deposit", "message": "إيداع 0.45 BTC تم تأكيده بنجاح"},
     {"ntype": "market", "message": "إدراج جديد متاح الآن على منصة AuraX"},
     {"ntype": "system", "message": "مرحباً بك في منصة AuraX للتداول الرقمي."},
-    {"ntype": "deposit", "message": "إيداع ناجح بقيمة 10,000 USDT عبر شبكة TRC20."},
-    {"ntype": "market", "message": "إدراج جديد: تم إضافة زوج تداول SOL/USDT."},
-    {"ntype": "withdraw", "message": "تمت الموافقة على سحب 5,500 USDT عبر شبكة BEP20."},
-    {"ntype": "deposit", "message": "قام مستخدم بإيداع 0.5 BTC في المحفظة الفورية."},
-    {"ntype": "market", "message": "ارتفاع قوي في حجم التداول على العقود الآجلة لزوج ETH/USDT."},
-    {"ntype": "system", "message": "تم ترقية محرك مطابقة الصفقات في AuraX بنجاح."},
-    {"ntype": "deposit", "message": "تأكيد إيداع 50,000 USDT في حساب التداول."},
-    {"ntype": "withdraw", "message": "طلب سحب 2.1 ETH قيد المعالجة الآن."},
-    {"ntype": "market", "message": "تقلبات عالية في أسعار السوق، يرجى تفعيل أوامر وقف الخسارة."},
-    {"ntype": "deposit", "message": "اكتمل إيداع 3,200 USDC بنجاح."},
-    {"ntype": "market", "message": "تجاوز البيتكوين حاجز المقاومة الأسبوعي."},
-    {"ntype": "system", "message": "خوادم AuraX تعمل الآن بكفاءة عالية 100%."},
-    {"ntype": "deposit", "message": "تم شحن حسابك بمبلغ 15,000 USDT."},
-    {"ntype": "market", "message": "أزواج تداول جديدة متاحة الآن في سوق Spot."},
-    {"ntype": "withdraw", "message": "تم تنفيذ سحب 12,000 USDT بنجاح."},
-    {"ntype": "deposit", "message": "إيداع 100 SOL عبر شبكة Solana الرئيسية."},
-    {"ntype": "market", "message": "انخفاض في رسوم تمويل العقود الآجلة (Funding Rate)."},
-    {"ntype": "system", "message": "تذكير: يرجى إكمال توثيق الحساب لرفع حدود السحب."},
-    {"ntype": "deposit", "message": "اكتمل إيداع 25,000 USDT بنجاح."},
-    {"ntype": "market", "message": "سيولة عالية تتدفق الآن لزوج BNB/USDT."},
-    {"ntype": "withdraw", "message": "سحب 0.25 BTC تم إرساله لشبكة البلوكتشين."},
-    {"ntype": "deposit", "message": "إيداع جديد بقيمة 8,500 USDT عبر ERC20."},
-    {"ntype": "market", "message": "تحديث بيانات السوق المباشرة يعمل بشكل ممتاز."},
-    {"ntype": "system", "message": "تم تفعيل ميزة التداول بنقرة واحدة."},
-    {"ntype": "deposit", "message": "استلام إيداع بقيمة 100,000 USDT في منصة AuraX."},
-    {"ntype": "withdraw", "message": "معالجة سحب 4,000 USDT عبر شبكة Polygon."},
-    {"ntype": "market", "message": "ارتفاع نسبة الهيمنة للبيتكوين في السوق اليوم."},
-    {"ntype": "deposit", "message": "تم تأكيد إيداع 500 AVAX."},
-    {"ntype": "system", "message": "حماية الحسابات مفعّلة بأحدث أنظمة الأمان المتطورة."},
-    {"ntype": "withdraw", "message": "سحب 10 ETH اكتمل بنجاح."},
-    {"ntype": "deposit", "message": "إيداع بقيمة 7,700 USDT متاح الآن في رصيدك."},
-    {"ntype": "market", "message": "إدراج زوج تداول PEPE/USDT في المنصة."},
-    {"ntype": "deposit", "message": "تم استلام إيداع بقيمة 1.5 BTC."},
-    {"ntype": "withdraw", "message": "معالجة طلب سحب 20,000 USDT قيد التنفيذ."},
-    {"ntype": "market", "message": "انطلاق مسابقة التداول الأسبوعية على AuraX."},
-    {"ntype": "system", "message": "تم إضافة خيارات دفع وسحب جديدة."},
-    {"ntype": "deposit", "message": "إيداع ناجح بقيمة 45,000 USDT."},
-    {"ntype": "market", "message": "سوق العملات البديلة يشهد انتعاشاً ملحوظاً."},
-    {"ntype": "withdraw", "message": "تمت الموافقة على سحب 3,500 USDT."},
-    {"ntype": "deposit", "message": "تأكيد إيداع 2,000 LINK."},
-    {"ntype": "market", "message": "زيادة ملحوظة في صفقات الشراء على زوج ADA/USDT."},
-    {"ntype": "system", "message": "شكراً لاختيارك AuraX كمنصتك المفضلة للتداول."},
-    {"ntype": "deposit", "message": "إيداع 33,000 USDT عبر شبكة TRC20."},
-    {"ntype": "withdraw", "message": "اكتمال سحب 8,800 USDT بنجاح."},
-    {"ntype": "market", "message": "تحركات سريعة في سوق الكريبتو، راقب صفقاتك المفتوحة."},
-    {"ntype": "deposit", "message": "استلام 120 BNB في محفظتك."},
-    {"ntype": "system", "message": "صيانة مجدولة للنظام انتهت بنجاح وبدون توقف."},
-    {"ntype": "deposit", "message": "إيداع استثماري بقيمة 250,000 USDT تم تأكيده."},
-    {"ntype": "market", "message": "سيولة إضافية تمت إضافتها لسوق العقود الآجلة."},
-    {"ntype": "withdraw", "message": "طلب سحب 50,000 USDT قيد المراجعة الأمنية."},
-    {"ntype": "deposit", "message": "اكتمل إيداع 9,200 USDT بنجاح."}
 ]
 
 
@@ -197,7 +141,6 @@ SUPABASE_PUBLISHABLE_KEY = os.environ.get(
     "SUPABASE_PUBLISHABLE_KEY",
     os.environ.get("SUPABASE_ANON_KEY", "sb_publishable_E7bbkcNhvU0Wd1xpMthbg_eYJETwu")
 )
-EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "AuraX")
 
 
 # ================================================================== SUPABASE AUTH EMAIL
@@ -212,7 +155,7 @@ async def supabase_auth_request(method: str, path: str, payload: Optional[dict] 
     if access_token:
         headers["Authorization"] = f"Bearer {access_token}"
     try:
-        async with httpx.AsyncClient(timeout=25) as c:
+        async with httpx.AsyncClient(timeout=12) as c:
             r = await c.request(method, f"{SUPABASE_URL}/auth/v1/{path.lstrip('/')}",
                                 headers=headers, json=payload or {})
         data = r.json() if r.content else {}
@@ -231,7 +174,7 @@ async def supabase_current_user(access_token: str) -> Optional[dict]:
     if not SUPABASE_URL or not SUPABASE_PUBLISHABLE_KEY:
         return None
     try:
-        async with httpx.AsyncClient(timeout=15) as c:
+        async with httpx.AsyncClient(timeout=6) as c:
             r = await c.get(
                 f"{SUPABASE_URL}/auth/v1/user",
                 headers={
@@ -388,6 +331,10 @@ class OrderIn(BaseModel):
     leverage: int = 1
 
 
+class ClosePositionIn(BaseModel):
+    close_price: Optional[float] = None
+
+
 class SubmitFeeIn(BaseModel):
     network: str
     txid: str
@@ -475,29 +422,16 @@ FALLBACK_MARKETS = [
     {"id": "tether", "symbol": "usdt", "name": "Tether", "current_price": 1.0, "market_cap": 112000000000, "market_cap_rank": 3, "price_change_percentage_24h": 0.01, "total_volume": 45000000000, "high_24h": 1.001, "low_24h": 0.999, "image": "https://assets.coingecko.com/coins/images/325/large/Tether.png"},
     {"id": "binancecoin", "symbol": "bnb", "name": "BNB", "current_price": 605.0, "market_cap": 89000000000, "market_cap_rank": 4, "price_change_percentage_24h": -0.75, "total_volume": 1800000000, "high_24h": 615, "low_24h": 598, "image": "https://assets.coingecko.com/coins/images/825/large/bnb-icon2_2x.png"},
     {"id": "solana", "symbol": "sol", "name": "Solana", "current_price": 168.5, "market_cap": 78000000000, "market_cap_rank": 5, "price_change_percentage_24h": 4.2, "total_volume": 3200000000, "high_24h": 172, "low_24h": 160, "image": "https://assets.coingecko.com/coins/images/4128/large/solana.png"},
-    {"id": "ripple", "symbol": "xrp", "name": "XRP", "current_price": 0.612, "market_cap": 34000000000, "market_cap_rank": 6, "price_change_percentage_24h": 1.1, "total_volume": 1100000000, "high_24h": 0.62, "low_24h": 0.6, "image": "https://assets.coingecko.com/coins/images/44/large/xrp-symbol-white-128.png"},
-    {"id": "usd-coin", "symbol": "usdc", "name": "USD Coin", "current_price": 1.0, "market_cap": 33000000000, "market_cap_rank": 7, "price_change_percentage_24h": 0.0, "total_volume": 5000000000, "high_24h": 1.001, "low_24h": 0.999, "image": "https://assets.coingecko.com/coins/images/6319/large/USD_Coin_icon.png"},
-    {"id": "dogecoin", "symbol": "doge", "name": "Dogecoin", "current_price": 0.158, "market_cap": 22000000000, "market_cap_rank": 8, "price_change_percentage_24h": 5.6, "total_volume": 1400000000, "high_24h": 0.164, "low_24h": 0.149, "image": "https://assets.coingecko.com/coins/images/5/large/dogecoin.png"},
-    {"id": "cardano", "symbol": "ada", "name": "Cardano", "current_price": 0.452, "market_cap": 16000000000, "market_cap_rank": 9, "price_change_percentage_24h": -1.3, "total_volume": 420000000, "high_24h": 0.46, "low_24h": 0.445, "image": "https://assets.coingecko.com/coins/images/975/large/cardano.png"},
-    {"id": "tron", "symbol": "trx", "name": "TRON", "current_price": 0.128, "market_cap": 11000000000, "market_cap_rank": 10, "price_change_percentage_24h": 0.9, "total_volume": 320000000, "high_24h": 0.13, "low_24h": 0.126, "image": "https://assets.coingecko.com/coins/images/1094/large/tron-logo.png"},
-    {"id": "avalanche-2", "symbol": "avax", "name": "Avalanche", "current_price": 36.2, "market_cap": 14000000000, "market_cap_rank": 11, "price_change_percentage_24h": 3.1, "total_volume": 480000000, "high_24h": 37, "low_24h": 35, "image": "https://assets.coingecko.com/coins/images/12559/large/Avalanche_Circle_RedWhite_Trans.png"},
-    {"id": "chainlink", "symbol": "link", "name": "Chainlink", "current_price": 14.8, "market_cap": 9000000000, "market_cap_rank": 12, "price_change_percentage_24h": 2.2, "total_volume": 380000000, "high_24h": 15.1, "low_24h": 14.3, "image": "https://assets.coingecko.com/coins/images/877/large/chainlink-new-logo.png"},
-    {"id": "polkadot", "symbol": "dot", "name": "Polkadot", "current_price": 6.05, "market_cap": 8600000000, "market_cap_rank": 13, "price_change_percentage_24h": -0.6, "total_volume": 210000000, "high_24h": 6.2, "low_24h": 5.95, "image": "https://assets.coingecko.com/coins/images/12171/large/polkadot.png"},
-    {"id": "matic-network", "symbol": "matic", "name": "Polygon", "current_price": 0.545, "market_cap": 5400000000, "market_cap_rank": 14, "price_change_percentage_24h": 1.7, "total_volume": 190000000, "high_24h": 0.56, "low_24h": 0.53, "image": "https://assets.coingecko.com/coins/images/4713/large/polygon.png"},
-    {"id": "shiba-inu", "symbol": "shib", "name": "Shiba Inu", "current_price": 0.0000172, "market_cap": 10000000000, "market_cap_rank": 15, "price_change_percentage_24h": 6.8, "total_volume": 520000000, "high_24h": 0.0000181, "low_24h": 0.0000161, "image": "https://assets.coingecko.com/coins/images/11939/large/shiba.png"},
-    {"id": "litecoin", "symbol": "ltc", "name": "Litecoin", "current_price": 72.4, "market_cap": 5400000000, "market_cap_rank": 16, "price_change_percentage_24h": 0.4, "total_volume": 340000000, "high_24h": 74, "low_24h": 71, "image": "https://assets.coingecko.com/coins/images/2/large/litecoin.png"},
-    {"id": "uniswap", "symbol": "uni", "name": "Uniswap", "current_price": 7.85, "market_cap": 4700000000, "market_cap_rank": 17, "price_change_percentage_24h": 2.9, "total_volume": 160000000, "high_24h": 8.1, "low_24h": 7.6, "image": "https://assets.coingecko.com/coins/images/12504/large/uniswap-logo.png"},
-    {"id": "pepe", "symbol": "pepe", "name": "Pepe", "current_price": 0.0000098, "market_cap": 4100000000, "market_cap_rank": 18, "price_change_percentage_24h": 8.4, "total_volume": 900000000, "high_24h": 0.0000105, "low_24h": 0.0000089, "image": "https://assets.coingecko.com/coins/images/29850/large/pepe-token.jpeg"},
-    {"id": "aptos", "symbol": "apt", "name": "Aptos", "current_price": 8.9, "market_cap": 4000000000, "market_cap_rank": 19, "price_change_percentage_24h": -2.1, "total_volume": 140000000, "high_24h": 9.2, "low_24h": 8.6, "image": "https://assets.coingecko.com/coins/images/26455/large/aptos_round.png"},
-    {"id": "near", "symbol": "near", "name": "NEAR Protocol", "current_price": 5.2, "market_cap": 5600000000, "market_cap_rank": 20, "price_change_percentage_24h": 3.4, "total_volume": 230000000, "high_24h": 5.4, "low_24h": 5.0, "image": "https://assets.coingecko.com/coins/images/10365/large/near.jpg"},
 ]
 
 
-async def fetch_markets() -> List[dict]:
+async def fetch_markets(allow_network: bool = True) -> List[dict]:
     now = datetime.now(timezone.utc).timestamp()
     cached = _CACHE.get("markets")
-    if cached and now - cached["ts"] < 45:
+    if cached and now - cached["ts"] < 90:
         return cached["data"]
+    if not allow_network:
+        return cached["data"] if cached else FALLBACK_MARKETS
     try:
         params = {"vs_currency": "usd", "order": "market_cap_desc", "per_page": 100,
                   "page": 1, "sparkline": "true", "price_change_percentage": "1h,24h,7d"}
@@ -505,13 +439,12 @@ async def fetch_markets() -> List[dict]:
         key = os.environ.get("COINGECKO_API_KEY")
         if key:
             headers["x-cg-demo-api-key"] = key
-        async with httpx.AsyncClient(timeout=15) as c:
+        async with httpx.AsyncClient(timeout=6) as c:
             r = await c.get(f"{CG_BASE}/coins/markets", params=params, headers=headers)
         if r.status_code == 200:
             data = r.json()
             _CACHE["markets"] = {"ts": now, "data": data}
             return data
-        logger.warning(f"CoinGecko markets status {r.status_code}, using fallback/cache")
     except Exception as e:
         logger.warning(f"CoinGecko markets error {e}")
     if cached:
@@ -549,7 +482,7 @@ async def fetch_ohlc(coin_id: str, days: int) -> List[list]:
         key = os.environ.get("COINGECKO_API_KEY")
         if key:
             headers["x-cg-demo-api-key"] = key
-        async with httpx.AsyncClient(timeout=15) as c:
+        async with httpx.AsyncClient(timeout=6) as c:
             r = await c.get(f"{CG_BASE}/coins/{coin_id}/ohlc",
                             params={"vs_currency": "usd", "days": days}, headers=headers)
         if r.status_code == 200:
@@ -580,15 +513,9 @@ async def register(body: RegisterIn):
     data = await supabase_auth_request(
         "POST",
         "/signup",
-        {
-            "email": email,
-            "password": body.password,
-            "data": {"name": body.name},
-        },
+        {"email": email, "password": body.password, "data": {"name": body.name}},
     )
     su = data.get("user") or {}
-    supabase_user_id = su.get("id")
-
     if not existing:
         user_id = f"user_{uuid.uuid4().hex[:12]}"
         await db_execute(
@@ -602,7 +529,6 @@ async def register(body: RegisterIn):
             {"name": body.name, "password_hash": None, "auth_provider": "supabase",
              "is_verified": bool(su.get("email_confirmed_at"))},
         )
-
     if data.get("session"):
         u = await get_user_by_email(email)
         if u:
@@ -612,8 +538,7 @@ async def register(body: RegisterIn):
                 "token": data["session"].get("access_token"),
                 "user": public_user(await get_user_by_email(email)),
             }
-
-    return {"status": "code_sent", "email": email, "supabase_user_id": supabase_user_id}
+    return {"status": "code_sent", "email": email, "supabase_user_id": su.get("id")}
 
 
 @api_router.post("/auth/verify")
@@ -627,13 +552,9 @@ async def verify(body: VerifyIn):
     u = await get_user_by_email(email)
     if not u:
         raise HTTPException(status_code=404, detail="الحساب المحلي غير موجود")
-
     await update_user_fields(u["user_id"], {"is_verified": True, "auth_provider": "supabase", "password_hash": None})
     u = await get_user_by_email(email)
-
-    token = (data.get("session") or {}).get("access_token")
-    if not token:
-        token = create_access_token(u["user_id"], u["email"])
+    token = (data.get("session") or {}).get("access_token") or create_access_token(u["user_id"], u["email"])
     return {"token": token, "user": public_user(u)}
 
 
@@ -651,14 +572,12 @@ async def resend_code(body: ResendIn):
 async def login(body: LoginIn):
     email = body.email.lower()
     u = await get_user_by_email(email)
-
     if u and u.get("role") == "admin":
         if not u.get("password_hash") or not verify_password(body.password, u["password_hash"]):
             raise HTTPException(status_code=401, detail="بيانات الدخول غير صحيحة")
         if u.get("frozen"):
             raise HTTPException(status_code=403, detail="تم تجميد الحساب، تواصل مع الدعم")
-        token = create_access_token(u["user_id"], u["email"])
-        return {"token": token, "user": public_user(u)}
+        return {"token": create_access_token(u["user_id"], u["email"]), "user": public_user(u)}
 
     data = await supabase_auth_request(
         "POST",
@@ -669,12 +588,9 @@ async def login(body: LoginIn):
     token = session.get("access_token")
     if not token:
         raise HTTPException(status_code=401, detail="تعذر إنشاء جلسة الدخول")
-
     su = await supabase_current_user(token)
-    confirmed = bool((su or {}).get("email_confirmed_at"))
-    if not confirmed:
+    if not bool((su or {}).get("email_confirmed_at")):
         raise HTTPException(status_code=403, detail="الحساب غير مفعّل، فعّل بريدك أولاً")
-
     if not u:
         user_id = f"user_{uuid.uuid4().hex[:12]}"
         await db_execute(
@@ -688,7 +604,6 @@ async def login(body: LoginIn):
             raise HTTPException(status_code=403, detail="تم تجميد الحساب، تواصل مع الدعم")
         await update_user_fields(u["user_id"], {"is_verified": True, "auth_provider": "supabase", "password_hash": None})
         u = await get_user_by_email(email)
-
     return {"token": token, "user": public_user(u)}
 
 
@@ -697,14 +612,11 @@ async def google_session(body: GoogleSessionIn):
     su = await supabase_current_user(body.session_token)
     if not su:
         raise HTTPException(status_code=401, detail="فشل تسجيل الدخول عبر Google")
-
     email = su.get("email", "").lower()
     if not email:
         raise HTTPException(status_code=400, detail="البريد الإلكتروني غير متوفر")
-
     u = await get_user_by_email(email)
     meta = su.get("user_metadata", {})
-
     if not u:
         user_id = f"user_{uuid.uuid4().hex[:12]}"
         await db_execute(
@@ -713,18 +625,14 @@ async def google_session(body: GoogleSessionIn):
             user_id, email, meta.get("full_name", meta.get("name", "")), meta.get("avatar_url", ""), "user", True, False,
             {}, "google", datetime.now(timezone.utc).isoformat())
         u = await get_user_by_email(email)
-    else:
-        if u.get("auth_provider") != "google":
-            await update_user_fields(u["user_id"], {"auth_provider": "google"})
-
+    elif u.get("auth_provider") != "google":
+        await update_user_fields(u["user_id"], {"auth_provider": "google"})
     await db_execute("INSERT INTO user_sessions (user_id, session_token, expires_at) VALUES ($1,$2,$3) "
                      "ON CONFLICT (session_token) DO NOTHING",
                      u["user_id"], body.session_token,
                      (datetime.now(timezone.utc) + timedelta(days=7)).isoformat())
-
     if u.get("frozen"):
         raise HTTPException(status_code=403, detail="تم تجميد الحساب")
-
     return {"token": body.session_token, "user": public_user(u)}
 
 
@@ -744,19 +652,19 @@ async def logout(request: Request):
 # ================================================================== CRYPTO ROUTES
 @api_router.get("/crypto/markets")
 async def crypto_markets():
-    return await fetch_markets()
+    return await fetch_markets(allow_network=True)
 
 
 @api_router.get("/crypto/ticker")
 async def crypto_ticker():
-    data = await fetch_markets()
+    data = await fetch_markets(allow_network=True)
     return [{"symbol": m["symbol"].upper(), "id": m["id"], "price": m["current_price"],
              "change": m.get("price_change_percentage_24h") or 0} for m in data[:30]]
 
 
 @api_router.get("/crypto/coin/{coin_id}")
 async def crypto_coin(coin_id: str):
-    data = await fetch_markets()
+    data = await fetch_markets(allow_network=True)
     for m in data:
         if m["id"] == coin_id:
             return m
@@ -772,14 +680,14 @@ async def crypto_ohlc(coin_id: str, days: int = 1):
 @api_router.get("/wallet")
 async def wallet(user: dict = Depends(get_current_user)):
     balances = user.get("balances") or {}
-    markets = await fetch_markets()
+    markets = await fetch_markets(allow_network=False)
     price_map = {m["symbol"].upper(): m["current_price"] for m in markets}
     price_map["USDT"] = 1.0
     total = 0.0
     assets = []
     for cur, amt in balances.items():
         price = price_map.get(cur.upper(), 0)
-        value = amt * price
+        value = float(amt or 0) * float(price or 0)
         total += value
         assets.append({"currency": cur.upper(), "amount": amt, "value_usdt": round(value, 2)})
     assets.sort(key=lambda x: x["value_usdt"], reverse=True)
@@ -791,68 +699,122 @@ async def demo_refill(user: dict = Depends(get_current_user)):
     if user.get("frozen"):
         raise HTTPException(status_code=403, detail="الحساب مجمّد")
     balances = dict(user.get("balances") or {})
-    balances["USDT"] = balances.get("USDT", 0) + 10000
+    balances["USDT"] = round(float(balances.get("USDT", 0) or 0) + 10000, 8)
     await update_user_fields(user["user_id"], {"balances": balances})
-    return {"status": "ok", "usdt": balances["USDT"]}
+    return {"status": "ok", "usdt": balances["USDT"], "balances": balances}
+
+
+def _normalize_side(side: str) -> str:
+    s = (side or "").strip().lower()
+    if s in ("long", "buy"):
+        return "long"
+    if s in ("short", "sell"):
+        return "short"
+    return s
 
 
 @api_router.post("/orders")
 async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     if user.get("frozen"):
         raise HTTPException(status_code=403, detail="الحساب مجمّد")
-    markets = await fetch_markets()
+    if body.amount <= 0:
+        raise HTTPException(status_code=400, detail="المبلغ يجب أن يكون أكبر من صفر")
+
     base_sym = body.pair.split("/")[0].upper()
+    markets = await fetch_markets(allow_network=False)
     coin = next((m for m in markets if m["symbol"].upper() == base_sym), None)
-    price = body.price if (body.order_type == "limit" and body.price) else (coin["current_price"] if coin else 0)
+
+    if body.order_type == "limit" and body.price and body.price > 0:
+        price = float(body.price)
+    elif body.price and body.price > 0:
+        price = float(body.price)
+    elif coin and float(coin.get("current_price") or 0) > 0:
+        price = float(coin["current_price"])
+    else:
+        markets_net = await fetch_markets(allow_network=True)
+        coin_net = next((m for m in markets_net if m["symbol"].upper() == base_sym), None)
+        price = float(coin_net["current_price"]) if coin_net else 0.0
+
     if price <= 0:
         raise HTTPException(status_code=400, detail="سعر غير صالح")
+
     balances = dict(user.get("balances") or {})
-    usdt = balances.get("USDT", 0)
-    coin_bal = balances.get(base_sym, 0)
-    cost = price * body.amount
+    usdt = float(balances.get("USDT", 0) or 0)
+    coin_bal = float(balances.get(base_sym, 0) or 0)
+    cost = price * float(body.amount)
+    norm_side = _normalize_side(body.side)
+    lev = max(1, int(body.leverage or 1))
+
     if body.market == "spot":
-        if body.side == "buy":
+        if norm_side == "long":
             if usdt < cost:
                 raise HTTPException(status_code=400, detail="رصيد USDT غير كافٍ")
             balances["USDT"] = round(usdt - cost, 8)
-            balances[base_sym] = round(coin_bal + body.amount, 8)
+            balances[base_sym] = round(coin_bal + float(body.amount), 8)
         else:
-            if coin_bal < body.amount:
+            if coin_bal < float(body.amount):
                 raise HTTPException(status_code=400, detail=f"رصيد {base_sym} غير كافٍ")
-            balances[base_sym] = round(coin_bal - body.amount, 8)
+            balances[base_sym] = round(coin_bal - float(body.amount), 8)
             balances["USDT"] = round(usdt + cost, 8)
     else:
-        margin = cost / max(1, body.leverage)
+        margin = cost / lev
         if usdt < margin:
             raise HTTPException(status_code=400, detail="هامش USDT غير كافٍ")
         balances["USDT"] = round(usdt - margin, 8)
+
     await update_user_fields(user["user_id"], {"balances": balances})
-    order = {"id": f"ord_{uuid.uuid4().hex[:10]}", "user_id": user["user_id"],
-             "pair": body.pair, "market": body.market, "side": body.side,
-             "order_type": body.order_type, "price": price, "amount": body.amount,
-             "leverage": body.leverage, "status": "filled",
-             "created_at": datetime.now(timezone.utc).isoformat()}
+
+    order = {
+        "id": f"ord_{uuid.uuid4().hex[:10]}",
+        "user_id": user["user_id"],
+        "pair": body.pair,
+        "market": body.market,
+        "side": norm_side,
+        "order_type": body.order_type,
+        "price": price,
+        "amount": float(body.amount),
+        "leverage": lev,
+        "status": "filled",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
     await db_execute(
         "INSERT INTO orders (id, user_id, pair, market, side, order_type, price, amount, "
         "leverage, status, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
         order["id"], order["user_id"], order["pair"], order["market"], order["side"],
         order["order_type"], order["price"], order["amount"], order["leverage"],
         order["status"], order["created_at"])
+
     position = None
     if body.market == "futures":
-        pmargin = (price * body.amount) / max(1, body.leverage)
-        position = {"id": f"pos_{uuid.uuid4().hex[:10]}", "user_id": user["user_id"],
-                    "pair": body.pair, "symbol": base_sym, "side": body.side,
-                    "entry_price": price, "amount": body.amount, "leverage": body.leverage,
-                    "margin": round(pmargin, 8), "status": "open", "pnl": 0.0,
-                    "opened_at": datetime.now(timezone.utc).isoformat()}
+        pmargin = (price * float(body.amount)) / lev
+        position = {
+            "id": f"pos_{uuid.uuid4().hex[:10]}",
+            "user_id": user["user_id"],
+            "pair": body.pair,
+            "symbol": base_sym,
+            "side": norm_side,
+            "entry_price": price,
+            "amount": float(body.amount),
+            "leverage": lev,
+            "margin": round(pmargin, 8),
+            "status": "open",
+            "pnl": 0.0,
+            "opened_at": datetime.now(timezone.utc).isoformat(),
+        }
         await db_execute(
             "INSERT INTO positions (id, user_id, pair, symbol, side, entry_price, amount, "
             "leverage, margin, status, pnl, opened_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
             position["id"], position["user_id"], position["pair"], position["symbol"],
             position["side"], position["entry_price"], position["amount"], position["leverage"],
             position["margin"], position["status"], position["pnl"], position["opened_at"])
-    return {"status": "filled", "order": order, "position": position}
+
+    return {
+        "status": "filled",
+        "order": order,
+        "position": position,
+        "balances": balances,
+        "usdt_balance": balances.get("USDT", 0),
+    }
 
 
 @api_router.get("/positions")
@@ -868,27 +830,57 @@ async def positions_history(user: dict = Depends(get_current_user)):
 
 
 @api_router.post("/positions/{position_id}/close")
-async def close_position(position_id: str, user: dict = Depends(get_current_user)):
+async def close_position(
+    position_id: str,
+    body: Optional[ClosePositionIn] = None,
+    user: dict = Depends(get_current_user),
+):
     pos = await db_fetchrow("SELECT * FROM positions WHERE id = $1 AND user_id = $2 AND status = 'open'",
                             position_id, user["user_id"])
     if not pos:
         raise HTTPException(status_code=404, detail="المركز غير موجود")
-    markets = await fetch_markets()
-    coin = next((m for m in markets if m["symbol"].upper() == pos["symbol"]), None)
-    close_price = coin["current_price"] if coin else pos["entry_price"]
-    if pos["side"] == "long":
-        pnl = (close_price - pos["entry_price"]) * pos["amount"]
+
+    markets = await fetch_markets(allow_network=False)
+    coin = next((m for m in markets if m["symbol"].upper() == (pos["symbol"] or "").upper()), None)
+
+    if body and body.close_price and float(body.close_price) > 0:
+        close_price = float(body.close_price)
+    elif coin and float(coin.get("current_price") or 0) > 0:
+        close_price = float(coin["current_price"])
     else:
-        pnl = (pos["entry_price"] - close_price) * pos["amount"]
-    returned = max(0.0, pos["margin"] + pnl)
+        close_price = float(pos["entry_price"])
+
+    entry = float(pos["entry_price"] or 0)
+    qty = float(pos["amount"] or 0)
+    margin = float(pos["margin"] or 0)
+    side = _normalize_side(pos["side"])
+
+    if side == "long":
+        pnl = (close_price - entry) * qty
+    else:
+        pnl = (entry - close_price) * qty
+
+    returned = max(0.0, margin + pnl)
+
     u = await get_user_by_id(user["user_id"])
-    balances = dict(u.get("balances") or {})
-    balances["USDT"] = round(balances.get("USDT", 0) + returned, 8)
+    balances = dict((u or user).get("balances") or {})
+    prev_usdt = float(balances.get("USDT", 0) or 0)
+    new_usdt = round(prev_usdt + returned, 8)
+    balances["USDT"] = new_usdt
+
     await update_user_fields(user["user_id"], {"balances": balances})
     await db_execute("UPDATE positions SET status = 'closed', close_price = $1, pnl = $2, "
                      "closed_at = $3 WHERE id = $4",
                      close_price, round(pnl, 8), datetime.now(timezone.utc).isoformat(), position_id)
-    return {"status": "closed", "pnl": round(pnl, 8), "returned": round(returned, 8), "close_price": close_price}
+
+    return {
+        "status": "closed",
+        "pnl": round(pnl, 8),
+        "returned": round(returned, 8),
+        "close_price": close_price,
+        "balances": balances,
+        "usdt_balance": new_usdt,
+    }
 
 
 @api_router.get("/orders")
@@ -1233,54 +1225,6 @@ async def startup():
                 {"ntype": "deposit", "message": "إيداع ناجح بقيمة 10,000 USDT عبر شبكة TRC20."},
                 {"ntype": "market", "message": "إدراج جديد: تم إضافة زوج تداول SOL/USDT."},
                 {"ntype": "withdraw", "message": "تمت الموافقة على سحب 5,500 USDT عبر شبكة BEP20."},
-                {"ntype": "deposit", "message": "قام مستخدم بإيداع 0.5 BTC في المحفظة الفورية."},
-                {"ntype": "market", "message": "ارتفاع قوي في حجم التداول على العقود الآجلة لزوج ETH/USDT."},
-                {"ntype": "system", "message": "تم ترقية محرك مطابقة الصفقات في AuraX بنجاح."},
-                {"ntype": "deposit", "message": "تأكيد إيداع 50,000 USDT في حساب التداول."},
-                {"ntype": "withdraw", "message": "طلب سحب 2.1 ETH قيد المعالجة الآن."},
-                {"ntype": "market", "message": "تقلبات عالية في أسعار السوق، يرجى تفعيل أوامر وقف الخسارة."},
-                {"ntype": "deposit", "message": "اكتمل إيداع 3,200 USDC بنجاح."},
-                {"ntype": "market", "message": "تجاوز البيتكوين حاجز المقاومة الأسبوعي."},
-                {"ntype": "system", "message": "خوادم AuraX تعمل الآن بكفاءة عالية 100%."},
-                {"ntype": "deposit", "message": "تم شحن حسابك بمبلغ 15,000 USDT."},
-                {"ntype": "market", "message": "أزواج تداول جديدة متاحة الآن في سوق Spot."},
-                {"ntype": "withdraw", "message": "تم تنفيذ سحب 12,000 USDT بنجاح."},
-                {"ntype": "deposit", "message": "إيداع 100 SOL عبر شبكة Solana الرئيسية."},
-                {"ntype": "market", "message": "انخفاض في رسوم تمويل العقود الآجلة (Funding Rate)."},
-                {"ntype": "system", "message": "تذكير: يرجى إكمال توثيق الحساب لرفع حدود السحب."},
-                {"ntype": "deposit", "message": "اكتمل إيداع 25,000 USDT بنجاح."},
-                {"ntype": "market", "message": "سيولة عالية تتدفق الآن لزوج BNB/USDT."},
-                {"ntype": "withdraw", "message": "سحب 0.25 BTC تم إرساله لشبكة البلوكتشين."},
-                {"ntype": "deposit", "message": "إيداع جديد بقيمة 8,500 USDT عبر ERC20."},
-                {"ntype": "market", "message": "تحديث بيانات السوق المباشرة يعمل بشكل ممتاز."},
-                {"ntype": "system", "message": "تم تفعيل ميزة التداول بنقرة واحدة."},
-                {"ntype": "deposit", "message": "استلام إيداع بقيمة 100,000 USDT في منصة AuraX."},
-                {"ntype": "withdraw", "message": "معالجة سحب 4,000 USDT عبر شبكة Polygon."},
-                {"ntype": "market", "message": "ارتفاع نسبة الهيمنة للبيتكوين في السوق اليوم."},
-                {"ntype": "deposit", "message": "تم تأكيد إيداع 500 AVAX."},
-                {"ntype": "system", "message": "حماية الحسابات مفعّلة بأحدث أنظمة الأمان المتطورة."},
-                {"ntype": "withdraw", "message": "سحب 10 ETH اكتمل بنجاح."},
-                {"ntype": "deposit", "message": "إيداع بقيمة 7,700 USDT متاح الآن في رصيدك."},
-                {"ntype": "market", "message": "إدراج زوج تداول PEPE/USDT في المنصة."},
-                {"ntype": "deposit", "message": "تم استلام إيداع بقيمة 1.5 BTC."},
-                {"ntype": "withdraw", "message": "معالجة طلب سحب 20,000 USDT قيد التنفيذ."},
-                {"ntype": "market", "message": "انطلاق مسابقة التداول الأسبوعية على AuraX."},
-                {"ntype": "system", "message": "تم إضافة خيارات دفع وسحب جديدة."},
-                {"ntype": "deposit", "message": "إيداع ناجح بقيمة 45,000 USDT."},
-                {"ntype": "market", "message": "سوق العملات البديلة يشهد انتعاشاً ملحوظاً."},
-                {"ntype": "withdraw", "message": "تمت الموافقة على سحب 3,500 USDT."},
-                {"ntype": "deposit", "message": "تأكيد إيداع 2,000 LINK."},
-                {"ntype": "market", "message": "زيادة ملحوظة في صفقات الشراء على زوج ADA/USDT."},
-                {"ntype": "system", "message": "شكراً لاختيارك AuraX كمنصتك المفضلة للتداول."},
-                {"ntype": "deposit", "message": "إيداع 33,000 USDT عبر شبكة TRC20."},
-                {"ntype": "withdraw", "message": "اكتمال سحب 8,800 USDT بنجاح."},
-                {"ntype": "market", "message": "تحركات سريعة في سوق الكريبتو، راقب صفقاتك المفتوحة."},
-                {"ntype": "deposit", "message": "استلام 120 BNB في محفظتك."},
-                {"ntype": "system", "message": "صيانة مجدولة للنظام انتهت بنجاح وبدون توقف."},
-                {"ntype": "deposit", "message": "إيداع استثماري بقيمة 250,000 USDT تم تأكيده."},
-                {"ntype": "market", "message": "سيولة إضافية تمت إضافتها لسوق العقود الآجلة."},
-                {"ntype": "withdraw", "message": "طلب سحب 50,000 USDT قيد المراجعة الأمنية."},
-                {"ntype": "deposit", "message": "اكتمل إيداع 9,200 USDT بنجاح."}
             ]
             for s in seeds:
                 await db_execute("INSERT INTO notifications (id, ntype, message, created_at) VALUES ($1,$2,$3,$4)",

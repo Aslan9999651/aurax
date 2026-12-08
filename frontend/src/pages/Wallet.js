@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
   ArrowDownToLine,
@@ -33,7 +33,6 @@ const FALLBACK_NETWORKS = [
 export default function Wallet() {
   const { user, refresh } = useAuth();
   const { markets } = useCrypto();
-  const navigate = useNavigate();
 
   const [data, setData] = useState(null);
   const [orders, setOrders] = useState([]);
@@ -86,7 +85,7 @@ export default function Wallet() {
       const rawBalances = user?.balances || {};
       const entries = Object.entries(rawBalances);
       if (entries.length) {
-        const assets = entries.map(([currency, amount]) => {
+        const fallbackAssets = entries.map(([currency, amount]) => {
           const num = Number(amount) || 0;
           return {
             currency: currency.toUpperCase(),
@@ -94,8 +93,8 @@ export default function Wallet() {
             value_usdt: currency.toUpperCase() === "USDT" ? num : 0,
           };
         });
-        const totalUsdt = assets.reduce((sum, a) => sum + Number(a.value_usdt || 0), 0);
-        setData({ total_usdt: totalUsdt, assets });
+        const totalUsdt = fallbackAssets.reduce((sum, a) => sum + Number(a.value_usdt || 0), 0);
+        setData({ total_usdt: totalUsdt, assets: fallbackAssets });
       }
     } finally {
       setLoading(false);
@@ -106,22 +105,27 @@ export default function Wallet() {
     load(false);
   }, [load]);
 
-  const rawAssets = data?.assets?.length
-    ? data.assets
-    : user?.balances && typeof user.balances === "object"
-      ? Object.entries(user.balances).map(([currency, amount]) => ({
-          currency: currency.toUpperCase(),
-          amount: Number(amount) || 0,
-          value_usdt: currency.toUpperCase() === "USDT" ? Number(amount) || 0 : 0,
-        }))
-      : [];
+  const rawAssets = useMemo(() => {
+    if (data?.assets?.length) return data.assets;
+    if (user?.balances && typeof user.balances === "object") {
+      return Object.entries(user.balances).map(([currency, amount]) => ({
+        currency: currency.toUpperCase(),
+        amount: Number(amount) || 0,
+        value_usdt: currency.toUpperCase() === "USDT" ? Number(amount) || 0 : 0,
+      }));
+    }
+    return [];
+  }, [data?.assets, user?.balances]);
 
-  const totalUsdt =
-    data && typeof data.total_usdt === "number"
-      ? data.total_usdt
-      : rawAssets.reduce((sum, a) => sum + Number(a.value_usdt || 0), 0);
+  const totalUsdt = useMemo(() => {
+    if (data && typeof data.total_usdt === "number") return data.total_usdt;
+    return rawAssets.reduce((sum, a) => sum + Number(a.value_usdt || 0), 0);
+  }, [data, rawAssets]);
 
-  const assets = rawAssets.filter((a) => !hideZero || Number(a.amount) > 0);
+  const assets = useMemo(
+    () => rawAssets.filter((a) => !hideZero || Number(a.amount) > 0),
+    [rawAssets, hideZero]
+  );
 
   const priceBySymbol = useMemo(() => {
     const map = { USDT: 1 };

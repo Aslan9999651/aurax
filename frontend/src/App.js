@@ -8,6 +8,7 @@ import Layout from "./components/Layout";
 import AuthCallback from "./components/AuthCallback";
 import Home from "./pages/Home";
 import Markets from "./pages/Markets";
+import MarketChart from "./pages/MarketChart";
 import Spot from "./pages/Spot";
 import Futures from "./pages/Futures";
 import Wallet from "./pages/Wallet";
@@ -37,6 +38,7 @@ function AppRoutes() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/markets" element={<Markets />} />
+            <Route path="/chart" element={<MarketChart />} />
             <Route path="/spot" element={<Spot />} />
             <Route path="/futures" element={<Futures />} />
             <Route path="/wallet" element={<Protected><Wallet /></Protected>} />

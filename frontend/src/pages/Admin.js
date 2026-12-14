@@ -67,18 +67,20 @@ export default function Admin() {
         const reqs = [
           api.get("/admin/stats"),
           api.get("/admin/users"),
-          api.get("/admin/settings"),
           api.get("/admin/fee-submissions"),
         ];
-        if (isSuperAdmin) reqs.push(api.get("/admin/logs"));
+        if (isSuperAdmin) {
+          reqs.push(api.get("/admin/settings"));
+          reqs.push(api.get("/admin/logs"));
+        }
 
         const res = await Promise.all(reqs);
         const nextUsers = Array.isArray(res[1]?.data) ? res[1].data : [];
 
         setStats(res[0]?.data || null);
         setUsers(nextUsers);
-        setSettings(res[2]?.data || null);
-        setFees(Array.isArray(res[3]?.data) ? res[3].data : []);
+        setFees(Array.isArray(res[2]?.data) ? res[2].data : []);
+        setSettings(isSuperAdmin ? (res[3]?.data || null) : null);
         setLogs(isSuperAdmin && Array.isArray(res[4]?.data) ? res[4].data : []);
 
         if (selectedUserId) {

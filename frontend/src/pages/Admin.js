@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -46,7 +46,10 @@ export default function Admin() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
   const isSuperAdmin = user?.role === "admin";
-  const tabs = ALL_TABS.filter((t) => !t.superOnly || isSuperAdmin);
+  const tabs = useMemo(
+    () => ALL_TABS.filter((t) => !t.superOnly || isSuperAdmin),
+    [isSuperAdmin]
+  );
 
   const [tab, setTab] = useState("overview");
   const [stats, setStats] = useState(null);
@@ -57,34 +60,46 @@ export default function Admin() {
   const [sel, setSel] = useState(null);
   const [q, setQ] = useState("");
 
-  const loadAll = async () => {
-    try {
-      const reqs = [
-        api.get("/admin/stats"),
-        api.get("/admin/users"),
-        api.get("/admin/settings"),
-        api.get("/admin/fee-submissions"),
-      ];
-      if (isSuperAdmin) reqs.push(api.get("/admin/logs"));
+  const loadAll = useCallback(
+    async (selectedUserId = null) => {
+      try {
+        const reqs = [
+          api.get("/admin/stats"),
+          api.get("/admin/users"),
+          api.get("/admin/settings"),
+          api.get("/admin/fee-submissions"),
+        ];
+        if (isSuperAdmin) reqs.push(api.get("/admin/logs"));
 
-      const res = await Promise.all(reqs);
-      setStats(res[0].data);
-      setUsers(res[1].data || []);
-      setSettings(res[2].data);
-      setFees(res[3].data || []);
-      setLogs(isSuperAdmin ? res[4]?.data || [] : []);
-    } catch (e) {
-      toast.error(apiErr(e.response?.data?.detail));
-    }
-  };
+        const res = await Promise.all(reqs);
+        const nextUsers = res[1]?.data || [];
+
+        setStats(res[0]?.data || null);
+        setUsers(nextUsers);
+        setSettings(res[2]?.data || null);
+        setFees(res[3]?.data || []);
+        setLogs(isSuperAdmin ? res[4]?.data || [] : []);
+
+        if (selectedUserId) {
+          const updatedUser = nextUsers.find((item) => item.user_id === selectedUserId) || null;
+          setSel(updatedUser);
+        }
+      } catch (e) {
+        toast.error(apiErr(e?.response?.data?.detail || e?.message));
+      }
+    },
+    [isSuperAdmin]
+  );
 
   useEffect(() => {
-    if (!tabs.some((t) => t.id === tab)) setTab("overview");
-  }, [isSuperAdmin, tab, tabs]);
+    if (!tabs.some((t) => t.id === tab)) {
+      setTab("overview");
+    }
+  }, [tab, tabs]);
 
   useEffect(() => {
     loadAll();
-  }, [isSuperAdmin]);
+  }, [loadAll]);
 
   const copyReferralLink = async (refCode) => {
     if (!refCode) return;
@@ -97,12 +112,16 @@ export default function Admin() {
     }
   };
 
-  const filtered = users.filter(
-    (u) =>
-      (u.email || "").toLowerCase().includes(q.toLowerCase()) ||
-      (u.name || "").toLowerCase().includes(q.toLowerCase()) ||
-      (u.referral_code || "").toLowerCase().includes(q.toLowerCase())
-  );
+  const filtered = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    if (!query) return users;
+    return users.filter(
+      (u) =>
+        (u.email || "").toLowerCase().includes(query) ||
+        (u.name || "").toLowerCase().includes(query) ||
+        (u.referral_code || "").toLowerCase().includes(query)
+    );
+  }, [users, q]);
 
   const activeRefCode = user?.referral_code || stats?.referral_code;
 
@@ -130,6 +149,7 @@ export default function Admin() {
           {tabs.map((t) => (
             <button
               key={t.id}
+              type="button"
               onClick={() => setTab(t.id)}
               data-testid={`admin-tab-${t.id}`}
               className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm ${
@@ -159,12 +179,14 @@ export default function Admin() {
 
         <div className="p-2 border-t border-[var(--ax-border)]">
           <button
+            type="button"
             onClick={() => nav("/")}
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-[var(--ax-text2)] hover:bg-[var(--ax-s2)]"
           >
             → المنصة
           </button>
           <button
+            type="button"
             onClick={() => {
               logout();
               nav("/login");
@@ -265,6 +287,7 @@ export default function Admin() {
                         </td>
                         <td className="px-4 py-3 text-center">
                           <button
+                            type="button"
                             onClick={() => setSel(u)}
                             data-testid={`admin-edit-${u.user_id}`}
                             className="px-3 py-1.5 rounded-lg text-xs font-semibold btn-cyan"
@@ -323,6 +346,7 @@ export default function Admin() {
                     <td className="px-4 py-3 text-center">
                       <div className="flex gap-1 justify-center">
                         <button
+                          type="button"
                           onClick={async () => {
                             await api.patch(`/admin/fee-submissions/${f.id}?status=verified`);
                             toast.success("تم التحقق");
@@ -333,6 +357,7 @@ export default function Admin() {
                           قبول
                         </button>
                         <button
+                          type="button"
                           onClick={async () => {
                             await api.patch(`/admin/fee-submissions/${f.id}?status=rejected`);
                             toast("تم الرفض");
@@ -406,10 +431,7 @@ export default function Admin() {
           isSuperAdmin={isSuperAdmin}
           onCopyRef={copyReferralLink}
           onClose={() => setSel(null)}
-          onSaved={() => {
-            loadAll();
-            setSel(null);
-          }}
+          onSaved={() => loadAll(sel.user_id)}
         />
       )}
     </div>
@@ -417,28 +439,34 @@ export default function Admin() {
 }
 
 function SettingsPanel({ settings, onSaved }) {
-  const [fee, setFee] = useState(settings.verification_fee_amount);
-  const [cur, setCur] = useState(settings.verification_currency);
-  const [msg, setMsg] = useState(settings.verification_message);
-  const [wallets, setWallets] = useState({ ...settings.wallet_addresses });
+  const [fee, setFee] = useState(settings.verification_fee_amount ?? "");
+  const [cur, setCur] = useState(settings.verification_currency || "USDT");
+  const [msg, setMsg] = useState(settings.verification_message || "");
+  const [wallets, setWallets] = useState({ ...(settings.wallet_addresses || {}) });
   const [autoEnabled, setAutoEnabled] = useState(!!settings.auto_verify_enabled);
   const [autoDelay, setAutoDelay] = useState(settings.auto_verify_delay ?? 20);
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
+    const parsedFee = parseFloat(fee);
+    if (Number.isNaN(parsedFee) || parsedFee < 0) {
+      toast.error("أدخل مبلغ رسوم صحيحاً");
+      return;
+    }
+    const parsedDelay = parseInt(autoDelay, 10);
     setBusy(true);
     try {
       const { data } = await api.put("/admin/settings", {
-        verification_fee_amount: parseFloat(fee),
-        verification_currency: cur,
+        verification_fee_amount: parsedFee,
+        verification_currency: (cur || "USDT").trim().toUpperCase(),
         verification_message: msg,
         wallet_addresses: wallets,
         auto_verify_enabled: autoEnabled,
-        auto_verify_delay: parseInt(autoDelay) || 20,
+        auto_verify_delay: Number.isNaN(parsedDelay) || parsedDelay < 1 ? 20 : parsedDelay,
       });
       onSaved(data);
     } catch (e) {
-      toast.error(apiErr(e.response?.data?.detail));
+      toast.error(apiErr(e?.response?.data?.detail || e?.message));
     } finally {
       setBusy(false);
     }
@@ -526,6 +554,7 @@ function SettingsPanel({ settings, onSaved }) {
       </div>
       <div className="lg:col-span-2">
         <button
+          type="button"
           onClick={save}
           disabled={busy}
           data-testid="settings-save"
@@ -550,11 +579,11 @@ function BroadcastPanel() {
     }
     setBusy(true);
     try {
-      await api.post("/admin/notifications", { ntype, message });
+      await api.post("/admin/notifications", { ntype, message: message.trim() });
       toast.success("تم بث الإشعار");
       setMessage("");
     } catch (e) {
-      toast.error(apiErr(e.response?.data?.detail));
+      toast.error(apiErr(e?.response?.data?.detail || e?.message));
     } finally {
       setBusy(false);
     }
@@ -586,6 +615,7 @@ function BroadcastPanel() {
         />
       </Field>
       <button
+        type="button"
         onClick={send}
         disabled={busy}
         data-testid="broadcast-send"
@@ -603,20 +633,30 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
   const [fee, setFee] = useState(u.verification_fee_amount ?? "");
   const [msg, setMsg] = useState(u.verification_message ?? "");
   const [wallets, setWallets] = useState({ ...(u.wallet_addresses || {}) });
-  const [frozen, setFrozen] = useState(u.frozen);
-  const [verified, setVerified] = useState(u.is_verified);
+  const [frozen, setFrozen] = useState(!!u.frozen);
+  const [verified, setVerified] = useState(!!u.is_verified);
   const [withdrawalFee, setWithdrawalFee] = useState(!!u.withdrawal_fee_enabled);
   const [isSubAdmin, setIsSubAdmin] = useState(u.role === "sub_admin");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setFee(u.verification_fee_amount ?? "");
+    setMsg(u.verification_message ?? "");
+    setWallets({ ...(u.wallet_addresses || {}) });
+    setFrozen(!!u.frozen);
+    setVerified(!!u.is_verified);
+    setWithdrawalFee(!!u.withdrawal_fee_enabled);
+    setIsSubAdmin(u.role === "sub_admin");
+  }, [u]);
 
   const patch = async (body, note) => {
     setBusy(true);
     try {
       await api.patch(`/admin/users/${u.user_id}`, body);
       toast.success(note || "تم الحفظ");
-      onSaved();
+      await onSaved();
     } catch (e) {
-      toast.error(apiErr(e.response?.data?.detail));
+      toast.error(apiErr(e?.response?.data?.detail || e?.message));
     } finally {
       setBusy(false);
     }
@@ -624,7 +664,7 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
 
   const handleAddBalance = async () => {
     const amt = parseFloat(addAmt);
-    if (!addCur.trim() || isNaN(amt) || amt <= 0) {
+    if (!addCur.trim() || Number.isNaN(amt) || amt <= 0) {
       toast.error("أدخل عملة ومبلغاً صحيحاً أكبر من صفر");
       return;
     }
@@ -657,7 +697,7 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
             <div className="font-heading font-bold">{u.name || u.email}</div>
             <div className="text-xs text-[var(--ax-text3)]">{u.email}</div>
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-[var(--ax-s2)] rounded-lg">
+          <button type="button" onClick={onClose} className="p-2 hover:bg-[var(--ax-s2)] rounded-lg">
             <X size={18} />
           </button>
         </div>
@@ -740,6 +780,7 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
               />
             </Field>
             <button
+              type="button"
               disabled={busy}
               onClick={handleAddBalance}
               data-testid="drawer-add-balance-btn"
@@ -823,7 +864,7 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
               value={fee}
               onChange={(e) => setFee(e.target.value)}
               data-testid="drawer-fee"
-              placeholder={`${settings?.verification_fee_amount} (افتراضي)`}
+              placeholder={`${settings?.verification_fee_amount ?? 0} (افتراضي)`}
               className={inputCls}
             />
           </Field>
@@ -838,16 +879,22 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
             />
           </Field>
           <button
+            type="button"
             disabled={busy}
-            onClick={() =>
+            onClick={() => {
+              const parsed = fee === "" ? null : parseFloat(fee);
+              if (parsed !== null && Number.isNaN(parsed)) {
+                toast.error("أدخل مبلغاً صحيحاً");
+                return;
+              }
               patch(
                 {
-                  verification_fee_amount: fee === "" ? null : parseFloat(fee),
+                  verification_fee_amount: parsed,
                   verification_message: msg || null,
                 },
                 "تم حفظ إعدادات الرسوم"
-              )
-            }
+              );
+            }}
             data-testid="drawer-save-fee"
             className="mt-2 py-2 px-4 rounded-lg btn-cyan text-sm font-semibold"
           >
@@ -870,12 +917,13 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
             ))}
           </div>
           <button
+            type="button"
             disabled={busy}
             onClick={() =>
               patch(
                 {
                   wallet_addresses: Object.fromEntries(
-                    Object.entries(wallets).filter(([, v]) => v)
+                    Object.entries(wallets).filter(([, v]) => v && String(v).trim())
                   ),
                 },
                 "تم حفظ العناوين"
@@ -891,10 +939,12 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
         <Section title="حالة الحساب">
           <div className="flex gap-2 flex-wrap">
             <button
+              type="button"
               disabled={busy}
               onClick={() => {
-                setFrozen(!frozen);
-                patch({ frozen: !frozen }, "تم تحديث التجميد");
+                const nextVal = !frozen;
+                setFrozen(nextVal);
+                patch({ frozen: nextVal }, "تم تحديث التجميد");
               }}
               data-testid="drawer-freeze"
               className={`px-4 py-2 rounded-lg text-sm font-semibold ${
@@ -904,10 +954,12 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
               {frozen ? "إلغاء التجميد" : "تجميد الحساب"}
             </button>
             <button
+              type="button"
               disabled={busy}
               onClick={() => {
-                setVerified(!verified);
-                patch({ is_verified: !verified }, "تم تحديث التفعيل");
+                const nextVal = !verified;
+                setVerified(nextVal);
+                patch({ is_verified: nextVal }, "تم تحديث التفعيل");
               }}
               data-testid="drawer-verify"
               className="px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--ax-s2)]"

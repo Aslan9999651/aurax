@@ -1,4 +1,8 @@
-# أضف هذا الجزء داخل قسم AUTH HELPERS والموديلات والـ ADMIN في ملف السيرفر
+import uuid
+from typing import Optional
+from fastapi import Depends, HTTPException, Request
+from pydantic import BaseModel, EmailStr
+
 
 def generate_referral_code(seed: str = "") -> str:
     base = "".join(ch for ch in (seed or "").upper() if ch.isalnum())[:4]
@@ -9,17 +13,19 @@ def generate_referral_code(seed: str = "") -> str:
 async def ensure_user_referral_code(u: dict) -> dict:
     if not u:
         return u
-    code = (u.get("referral_code") or "").strip()
+    code = (u.get("referral_code") or "").strip().upper()
     if not code:
-        for _ in range(8):
+        for _ in range(10):
             candidate = generate_referral_code(u.get("name") or u.get("email") or "")
-            taken = await db_fetchrow("SELECT user_id FROM users WHERE referral_code = $1", candidate)
+            taken = await db_fetchrow("SELECT user_id FROM users WHERE UPPER(COALESCE(referral_code, '')) = $1", candidate)
             if not taken:
                 code = candidate
                 break
         if not code:
             code = f"AX{uuid.uuid4().hex[:7].upper()}"
         await update_user_fields(u["user_id"], {"referral_code": code})
+        u["referral_code"] = code
+    else:
         u["referral_code"] = code
     return u
 
@@ -35,27 +41,39 @@ def public_user(u: dict) -> dict:
         "is_super_admin": role == "admin",
         "referral_code": u.get("referral_code"),
         "referred_by": u.get("referred_by"),
-        "is_verified": u.get("is_verified", False),
-        "frozen": u.get("frozen", False),
+        "is_verified": bool(u.get("is_verified", False)),
+        "frozen": bool(u.get("frozen", False)),
         "balances": u.get("balances") or {},
         "picture": u.get("picture"),
-        "fee_verified": u.get("fee_verified", False),
+        "fee_verified": bool(u.get("fee_verified", False)),
         "withdrawal_fee_enabled": bool(u.get("withdrawal_fee_enabled", False)),
         "wallet_addresses": u.get("wallet_addresses") or {},
         "created_at": u.get("created_at"),
     }
 
 
-# حدّث USER_COLUMNS لتشمل referral_code و referred_by:
 USER_COLUMNS = {
-    "email", "name", "password_hash", "role", "referral_code", "referred_by",
-    "is_verified", "frozen", "fee_verified", "withdrawal_fee_enabled",
-    "picture", "auth_provider", "balances", "verification_fee_amount", "verification_currency",
-    "verification_message", "wallet_addresses", "created_at",
+    "email",
+    "name",
+    "password_hash",
+    "role",
+    "referral_code",
+    "referred_by",
+    "is_verified",
+    "frozen",
+    "fee_verified",
+    "withdrawal_fee_enabled",
+    "picture",
+    "auth_provider",
+    "balances",
+    "verification_fee_amount",
+    "verification_currency",
+    "verification_message",
+    "wallet_addresses",
+    "created_at",
 }
 
 
-# أضف ref_code إلى RegisterIn:
 class RegisterIn(BaseModel):
     name: str
     email: EmailStr
@@ -63,7 +81,6 @@ class RegisterIn(BaseModel):
     ref_code: Optional[str] = None
 
 
-# أضف sub_admin_enabled إلى AdminUserUpdate:
 class AdminUserUpdate(BaseModel):
     add_balance_currency: Optional[str] = None
     add_balance_amount: Optional[float] = None
@@ -81,9 +98,9 @@ class AdminUserUpdate(BaseModel):
     withdrawal_fee_enabled: Optional[bool] = None
     role: Optional[str] = None
     sub_admin_enabled: Optional[bool] = None
+    generate_referral: Optional[bool] = None
 
 
-# حدّث get_admin_user ليسمح للأدمن الرئيسي والأدمن الفرعي:
 async def get_admin_user(request: Request) -> dict:
     u = await get_current_user(request)
     if u.get("role") not in ("admin", "sub_admin"):
@@ -106,14 +123,6 @@ async def _user_in_sub_admin_scope(admin: dict, target_user: dict) -> bool:
     return (target_user.get("referred_by") or "").strip().upper() == ref_code
 
 
-# في مسار /auth/register: احفظ ref_code في referred_by وولّد referral_code للمستخدم:
-# عند إنشاء مستخدم جديد:
-# ref_clean = (body.ref_code or "").strip().upper() or None
-# own_ref = generate_referral_code(body.name or email)
-# واجعل INSERT يشمل referral_code و referred_by
-
-
-# مسارات الأدمن المحدّثة بالصلاحيات ونطاق الإحالة:
 @api_router.get("/admin/stats")
 async def admin_stats(admin: dict = Depends(get_admin_user)):
     s = await get_settings()
@@ -133,19 +142,30 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
         }
 
     ref_code = (admin.get("referral_code") or "").strip().upper()
-    scoped_users = await db_fetch("SELECT user_id, is_verified FROM users WHERE UPPER(COALESCE(referred_by, '')) = $1", ref_code)
+    scoped_users = await db_fetch(
+        "SELECT user_id, is_verified FROM users WHERE UPPER(COALESCE(referred_by, '')) = $1",
+        ref_code,
+    )
     ids = [r["user_id"] for r in scoped_users]
     total_users = len(scoped_users)
     verified = sum(1 for r in scoped_users if r.get("is_verified"))
     pending_fees = 0
     orders = 0
     if ids:
-        pending_fees = await db_scalar(
-            "SELECT count(*) FROM fee_submissions WHERE status = 'pending' AND user_id = ANY($1::text[])", ids
-        ) or 0
-        orders = await db_scalar(
-            "SELECT count(*) FROM orders WHERE user_id = ANY($1::text[])", ids
-        ) or 0
+        pending_fees = (
+            await db_scalar(
+                "SELECT count(*) FROM fee_submissions WHERE status = 'pending' AND user_id = ANY($1::text[])",
+                ids,
+            )
+            or 0
+        )
+        orders = (
+            await db_scalar(
+                "SELECT count(*) FROM orders WHERE user_id = ANY($1::text[])",
+                ids,
+            )
+            or 0
+        )
     return {
         "total_users": total_users,
         "verified_users": verified,
@@ -167,11 +187,13 @@ async def admin_users(admin: dict = Depends(get_admin_user)):
             "SELECT * FROM users WHERE UPPER(COALESCE(referred_by, '')) = $1 ORDER BY created_at DESC LIMIT 1000",
             ref_code,
         )
+    enriched = []
     for r in rows:
-        r.pop("password_hash", None)
-        if not r.get("referral_code"):
-            await ensure_user_referral_code(r)
-    return rows
+        item = dict(r)
+        item.pop("password_hash", None)
+        item = await ensure_user_referral_code(item)
+        enriched.append(item)
+    return enriched
 
 
 @api_router.patch("/admin/users/{user_id}")
@@ -204,11 +226,22 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
     if balances_changed:
         sets["balances"] = balances
 
-    for f in ["verification_fee_amount", "verification_currency", "verification_message",
-              "wallet_addresses", "frozen", "is_verified", "fee_verified", "withdrawal_fee_enabled"]:
+    for f in [
+        "verification_fee_amount",
+        "verification_currency",
+        "verification_message",
+        "wallet_addresses",
+        "frozen",
+        "is_verified",
+        "fee_verified",
+        "withdrawal_fee_enabled",
+    ]:
         val = getattr(body, f)
         if val is not None:
             sets[f] = val
+
+    if body.generate_referral:
+        sets["referral_code"] = generate_referral_code(u.get("name") or u.get("email") or "")
 
     if body.sub_admin_enabled is not None:
         await require_super_admin(admin)
@@ -216,7 +249,7 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
             raise HTTPException(status_code=400, detail="لا يمكن تعديل صلاحية الأدمن الرئيسي")
         new_role = "sub_admin" if body.sub_admin_enabled else "user"
         sets["role"] = new_role
-        if new_role == "sub_admin" and not u.get("referral_code"):
+        if new_role == "sub_admin" and not (u.get("referral_code") or sets.get("referral_code")):
             sets["referral_code"] = generate_referral_code(u.get("name") or u.get("email") or "")
 
     if body.role is not None:
@@ -224,14 +257,21 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         if body.role not in ("user", "sub_admin", "admin"):
             raise HTTPException(status_code=400, detail="صلاحية غير صالحة")
         sets["role"] = body.role
+        if body.role == "sub_admin" and not (u.get("referral_code") or sets.get("referral_code")):
+            sets["referral_code"] = generate_referral_code(u.get("name") or u.get("email") or "")
 
     if sets:
         await update_user_fields(user_id, sets)
 
     u2 = await ensure_user_referral_code(await get_user_by_id(user_id))
     u2.pop("password_hash", None)
-    await log_admin(admin, "update_user", user_id, u2.get("email"),
-                    {k: str(v)[:120] for k, v in sets.items()})
+    await log_admin(
+        admin,
+        "update_user",
+        user_id,
+        u2.get("email"),
+        {k: str(v)[:120] for k, v in sets.items()},
+    )
     return public_user(u2) | {
         "verification_fee_amount": u2.get("verification_fee_amount"),
         "verification_message": u2.get("verification_message"),
@@ -268,10 +308,3 @@ async def admin_update_fee(sub_id: str, status: str, admin: dict = Depends(get_a
         await update_user_fields(sub["user_id"], {"fee_verified": True})
     await log_admin(admin, f"fee_{status}", sub.get("user_id"), sub.get("email"), {"txid": sub.get("txid")})
     return {"status": "ok"}
-
-
-# وفي SCHEMA_SQL و ensure_schema أضف:
-# referral_code TEXT UNIQUE
-# referred_by TEXT
-# ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT
-# ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by TEXT

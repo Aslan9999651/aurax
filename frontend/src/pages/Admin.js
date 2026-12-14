@@ -16,6 +16,7 @@ import {
   PlusCircle,
   Copy,
   UserCog,
+  RefreshCw,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
@@ -72,13 +73,13 @@ export default function Admin() {
         if (isSuperAdmin) reqs.push(api.get("/admin/logs"));
 
         const res = await Promise.all(reqs);
-        const nextUsers = res[1]?.data || [];
+        const nextUsers = Array.isArray(res[1]?.data) ? res[1].data : [];
 
         setStats(res[0]?.data || null);
         setUsers(nextUsers);
         setSettings(res[2]?.data || null);
-        setFees(res[3]?.data || []);
-        setLogs(isSuperAdmin ? res[4]?.data || [] : []);
+        setFees(Array.isArray(res[3]?.data) ? res[3].data : []);
+        setLogs(isSuperAdmin && Array.isArray(res[4]?.data) ? res[4].data : []);
 
         if (selectedUserId) {
           const updatedUser = nextUsers.find((item) => item.user_id === selectedUserId) || null;
@@ -652,11 +653,13 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
   const patch = async (body, note) => {
     setBusy(true);
     try {
-      await api.patch(`/admin/users/${u.user_id}`, body);
+      const { data } = await api.patch(`/admin/users/${u.user_id}`, body);
       toast.success(note || "تم الحفظ");
       await onSaved();
+      return data;
     } catch (e) {
       toast.error(apiErr(e?.response?.data?.detail || e?.message));
+      return null;
     } finally {
       setBusy(false);
     }
@@ -684,6 +687,14 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
     await patch({ reset_all_balances: true }, "تم تصفير جميع أرصدة المستخدم");
   };
 
+  const handleGenerateRef = async () => {
+    await patch({ generate_referral: true }, "تم توليد كود ورابط الإحالة للمستخدم");
+  };
+
+  const referralUrl = u.referral_code
+    ? `${window.location.origin}/register?ref=${encodeURIComponent(u.referral_code)}`
+    : "";
+
   return (
     <div className="fixed inset-0 z-40 flex" onClick={onClose}>
       <div className="absolute inset-0 bg-black/60" />
@@ -708,21 +719,36 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
               <span className="text-[var(--ax-text3)]">كود الإحالة:</span>
               <span className="mono text-cyan font-semibold">{u.referral_code || "—"}</span>
             </div>
+            {referralUrl && (
+              <div className="mono text-[11px] text-[var(--ax-text2)] break-all bg-[var(--ax-s1)] rounded p-2">
+                {referralUrl}
+              </div>
+            )}
             {u.referred_by && (
               <div className="flex items-center justify-between">
                 <span className="text-[var(--ax-text3)]">مسجل عبر إحالة:</span>
                 <span className="mono text-[var(--ax-text2)]">{u.referred_by}</span>
               </div>
             )}
-            {u.referral_code && (
+            <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => onCopyRef(u.referral_code)}
-                className="w-full py-1.5 px-3 rounded-lg bg-[var(--ax-s3)] text-xs font-semibold flex items-center justify-center gap-1.5"
+                disabled={busy}
+                onClick={handleGenerateRef}
+                className="flex-1 py-1.5 px-3 rounded-lg bg-[var(--ax-s3)] text-cyan text-xs font-semibold flex items-center justify-center gap-1.5"
               >
-                <Copy size={13} /> نسخ رابط إحالة هذا المستخدم
+                <RefreshCw size={13} /> {u.referral_code ? "توليد كود جديد" : "توليد رابط إحالة"}
               </button>
-            )}
+              {u.referral_code && (
+                <button
+                  type="button"
+                  onClick={() => onCopyRef(u.referral_code)}
+                  className="flex-1 py-1.5 px-3 rounded-lg bg-[var(--ax-s3)] text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <Copy size={13} /> نسخ الرابط
+                </button>
+              )}
+            </div>
           </div>
 
           {isSuperAdmin && u.role !== "admin" && (
@@ -732,19 +758,23 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
                   <UserCog size={14} className="text-cyan" /> صلاحية الأدمن الفرعي
                 </div>
                 <div className="text-[11px] text-[var(--ax-text3)]">
-                  يتحكم فقط بالمستخدمين المسجلين تحت رابط إحالته ولا يرقّي غيره
+                  يعمل حتى لو لم يكن الحساب مفعّلاً ويقتصر على إحالاته فقط
                 </div>
               </div>
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => {
+                onClick={async () => {
                   const nextVal = !isSubAdmin;
-                  setIsSubAdmin(nextVal);
-                  patch(
+                  const updated = await patch(
                     { sub_admin_enabled: nextVal },
                     nextVal ? "تم تفعيل صلاحية الأدمن الفرعي للمستخدم" : "تم إلغاء صلاحية الأدمن الفرعي"
                   );
+                  if (updated) {
+                    setIsSubAdmin(updated.role === "sub_admin");
+                  } else {
+                    setIsSubAdmin(!nextVal);
+                  }
                 }}
                 className={`relative w-11 h-6 rounded-full transition-colors ${
                   isSubAdmin ? "bg-[var(--ax-cyan)]" : "bg-[var(--ax-s3)]"
@@ -840,13 +870,13 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
             <button
               type="button"
               disabled={busy}
-              onClick={() => {
+              onClick={async () => {
                 const nextVal = !withdrawalFee;
-                setWithdrawalFee(nextVal);
-                patch(
+                const updated = await patch(
                   { withdrawal_fee_enabled: nextVal },
                   nextVal ? "تم تفعيل رسوم السحب للمستخدم" : "تم إيقاف رسوم السحب للمستخدم"
                 );
+                setWithdrawalFee(updated ? !!updated.withdrawal_fee_enabled : !nextVal);
               }}
               className={`relative w-11 h-6 rounded-full transition-colors ${
                 withdrawalFee ? "bg-[var(--ax-cyan)]" : "bg-[var(--ax-s3)]"
@@ -941,10 +971,10 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
             <button
               type="button"
               disabled={busy}
-              onClick={() => {
+              onClick={async () => {
                 const nextVal = !frozen;
-                setFrozen(nextVal);
-                patch({ frozen: nextVal }, "تم تحديث التجميد");
+                const updated = await patch({ frozen: nextVal }, "تم تحديث التجميد");
+                setFrozen(updated ? !!updated.frozen : !nextVal);
               }}
               data-testid="drawer-freeze"
               className={`px-4 py-2 rounded-lg text-sm font-semibold ${
@@ -956,10 +986,10 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
             <button
               type="button"
               disabled={busy}
-              onClick={() => {
+              onClick={async () => {
                 const nextVal = !verified;
-                setVerified(nextVal);
-                patch({ is_verified: nextVal }, "تم تحديث التفعيل");
+                const updated = await patch({ is_verified: nextVal }, "تم تحديث التفعيل");
+                setVerified(updated ? !!updated.is_verified : !nextVal);
               }}
               data-testid="drawer-verify"
               className="px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--ax-s2)]"

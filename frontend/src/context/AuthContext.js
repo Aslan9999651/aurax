@@ -1,49 +1,73 @@
-import React, { useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import api from "../lib/api";
-import { useAuth } from "../context/AuthContext";
 
-const REF_STORAGE_KEY = "aurax_pending_ref_code";
+const AuthContext = createContext(null);
+export const useAuth = () => useContext(AuthContext);
 
-export default function AuthCallback() {
-  const nav = useNavigate();
-  const { applyAuth } = useAuth();
-  const done = useRef(false);
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(undefined); // undefined=loading, null=guest
+  const [loading, setLoading] = useState(true);
+
+  const loadMe = useCallback(async ({ silent = false } = {}) => {
+    const token = localStorage.getItem("aurax_token");
+    if (!token) {
+      setUser(null);
+      setLoading(false);
+      return null;
+    }
+    if (!silent) setLoading(true);
+    try {
+      const { data } = await api.get("/auth/me");
+      setUser(data);
+      return data;
+    } catch (err) {
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        localStorage.removeItem("aurax_token");
+        setUser(null);
+      }
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (done.current) return;
-    done.current = true;
+    if (window.location.hash?.includes("session_id=")) {
+      setLoading(false);
+      return;
+    }
+    loadMe({ silent: false });
+  }, [loadMe]);
 
-    const hash = window.location.hash || "";
-    const token = new URLSearchParams(hash.replace("#", "")).get("access_token");
-    const searchRef = (new URLSearchParams(window.location.search).get("ref") || "")
-      .trim()
-      .toUpperCase();
-    const pendingRef = searchRef || (localStorage.getItem(REF_STORAGE_KEY) || "").trim().toUpperCase() || null;
+  const applyAuth = (data) => {
+    if (data?.token) {
+      localStorage.setItem("aurax_token", data.token);
+    }
+    setUser(data?.user ?? null);
+    setLoading(false);
+  };
 
-    (async () => {
-      if (!token) {
-        nav("/login");
-        return;
-      }
-      try {
-        const { data } = await api.post("/auth/google/session", {
-          session_token: token,
-          ref_code: pendingRef,
-        });
-        localStorage.removeItem(REF_STORAGE_KEY);
-        applyAuth(data);
-        window.history.replaceState(null, "", "/wallet");
-        nav("/wallet");
-      } catch {
-        nav("/login");
-      }
-    })();
-  }, [nav, applyAuth]);
+  const updateBalances = useCallback((nextBalances) => {
+    if (!nextBalances || typeof nextBalances !== "object") return;
+    setUser((prev) => (prev ? { ...prev, balances: { ...(prev.balances || {}), ...nextBalances } } : prev));
+  }, []);
+
+  const logout = async () => {
+    try {
+      await api.post("/auth/logout");
+    } catch {}
+    localStorage.removeItem("aurax_token");
+    setUser(null);
+  };
+
+  const refresh = useCallback(() => loadMe({ silent: true }), [loadMe]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center text-[var(--ax-text2)]">
-      جاري تسجيل الدخول…
-    </div>
+    <AuthContext.Provider
+      value={{ user, loading, applyAuth, logout, refresh, setUser, updateBalances }}
+    >
+      {children}
+    </AuthContext.Provider>
   );
 }

@@ -15,6 +15,7 @@ import {
   X,
   ArrowRight,
   Trash2,
+  Share2,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
@@ -32,14 +33,13 @@ const FALLBACK_NETWORKS = [
 
 export default function Wallet() {
   const { user, refresh } = useAuth();
-  const { markets } = useCrypto();
+  const { markets = [] } = useCrypto();
 
   const [data, setData] = useState(null);
   const [orders, setOrders] = useState([]);
   const [hideZero, setHideZero] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // Deposit flow states: null | "coin" | "network" | "address"
   const [depositStep, setDepositStep] = useState(null);
   const [depositCfg, setDepositCfg] = useState(null);
   const [coinSearch, setCoinSearch] = useState("");
@@ -48,7 +48,6 @@ export default function Wallet() {
   const [selectedNetwork, setSelectedNetwork] = useState("");
   const [copiedAddr, setCopiedAddr] = useState(false);
 
-  // Withdraw flow states: null | "coin" | "form" | "fee"
   const [withdrawStep, setWithdrawStep] = useState(null);
   const [withdrawSearch, setWithdrawSearch] = useState("");
   const [withdrawRecent, setWithdrawRecent] = useState(["USDT", "BTC", "BNB", "ETH"]);
@@ -58,52 +57,69 @@ export default function Wallet() {
   const [withdrawAmt, setWithdrawAmt] = useState("");
   const [withdrawBusy, setWithdrawBusy] = useState(false);
 
-  // Verification fee modal data when enabled by admin for this user
   const [feeCfg, setFeeCfg] = useState(null);
   const [feeNet, setFeeNet] = useState("TRC20");
   const [feeTxid, setFeeTxid] = useState("");
   const [feeBusy, setFeeBusy] = useState(false);
   const [copiedFeeAddr, setCopiedFeeAddr] = useState(false);
 
-  const load = useCallback(async (showToast = false) => {
-    setLoading(true);
-    try {
-      if (typeof refresh === "function") {
-        await refresh();
+  const load = useCallback(
+    async (showToast = false) => {
+      setLoading(true);
+      try {
+        if (typeof refresh === "function") {
+          await refresh();
+        }
+        const [w, o] = await Promise.all([api.get("/wallet"), api.get("/orders")]);
+        setData(w.data);
+        setOrders(Array.isArray(o.data) ? o.data : []);
+        if (showToast) {
+          toast.success("تم تحديث رصيد المحفظة");
+        }
+      } catch (err) {
+        const msg = apiErr(err?.response?.data?.detail || err?.message);
+        if (showToast) {
+          toast.error(msg || "تعذر جلب بيانات المحفظة");
+        }
+        const rawBalances = user?.balances || {};
+        const entries = Object.entries(rawBalances);
+        if (entries.length) {
+          const fallbackAssets = entries.map(([currency, amount]) => {
+            const num = Number(amount) || 0;
+            return {
+              currency: currency.toUpperCase(),
+              amount: num,
+              value_usdt: currency.toUpperCase() === "USDT" ? num : 0,
+            };
+          });
+          const totalUsdt = fallbackAssets.reduce((sum, a) => sum + Number(a.value_usdt || 0), 0);
+          setData({ total_usdt: totalUsdt, assets: fallbackAssets });
+        }
+      } finally {
+        setLoading(false);
       }
-      const [w, o] = await Promise.all([api.get("/wallet"), api.get("/orders")]);
-      setData(w.data);
-      setOrders(Array.isArray(o.data) ? o.data : []);
-      if (showToast) {
-        toast.success("تم تحديث رصيد المحفظة");
-      }
-    } catch (err) {
-      const msg = apiErr(err?.response?.data?.detail || err?.message);
-      if (showToast) {
-        toast.error(msg || "تعذر جلب بيانات المحفظة");
-      }
-      const rawBalances = user?.balances || {};
-      const entries = Object.entries(rawBalances);
-      if (entries.length) {
-        const fallbackAssets = entries.map(([currency, amount]) => {
-          const num = Number(amount) || 0;
-          return {
-            currency: currency.toUpperCase(),
-            amount: num,
-            value_usdt: currency.toUpperCase() === "USDT" ? num : 0,
-          };
-        });
-        const totalUsdt = fallbackAssets.reduce((sum, a) => sum + Number(a.value_usdt || 0), 0);
-        setData({ total_usdt: totalUsdt, assets: fallbackAssets });
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [refresh, user?.balances]);
+    },
+    [refresh, user?.balances]
+  );
 
   useEffect(() => {
     load(false);
   }, [load]);
+
+  const referralLink = useMemo(() => {
+    if (!user?.referral_code) return "";
+    return `${window.location.origin}/register?ref=${encodeURIComponent(user.referral_code)}`;
+  }, [user?.referral_code]);
+
+  const handleCopyReferral = async () => {
+    if (!referralLink) return;
+    try {
+      await navigator.clipboard.writeText(referralLink);
+      toast.success("تم نسخ رابط الإحالة الخاص بك");
+    } catch {
+      toast.info(referralLink);
+    }
+  };
 
   const rawAssets = useMemo(() => {
     if (data?.assets?.length) return data.assets;
@@ -131,7 +147,8 @@ export default function Wallet() {
     const map = { USDT: 1 };
     (markets || []).forEach((m) => {
       if (m.symbol) {
-        map[m.symbol.toUpperCase()] = Number(m.current_price || 0);
+        const p = Number(m.live_price ?? m.current_price ?? m.price ?? 0);
+        map[m.symbol.toUpperCase()] = Number.isFinite(p) ? p : 0;
       }
     });
     return map;
@@ -147,7 +164,12 @@ export default function Wallet() {
 
   const availableCoins = useMemo(() => {
     const base = [
-      { id: "tether", symbol: "USDT", name: "Tether", image: "https://assets.coingecko.com/coins/images/325/large/Tether.png" },
+      {
+        id: "tether",
+        symbol: "USDT",
+        name: "Tether",
+        image: "https://assets.coingecko.com/coins/images/325/large/Tether.png",
+      },
       ...(markets || []).map((m) => ({
         id: m.id,
         symbol: (m.symbol || "").toUpperCase(),
@@ -405,6 +427,26 @@ export default function Wallet() {
           <Link to="/verification-fees" data-testid="wallet-verify-link" className="text-cyan text-sm font-semibold">
             اذهب إلى رسوم التحقق ←
           </Link>
+
+          {referralLink && (
+            <div className="pt-3 mt-1 border-t border-[var(--ax-border)] space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[var(--ax-text3)] flex items-center gap-1">
+                  <Share2 size={13} className="text-cyan" /> رابط إحالتك
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyReferral}
+                  className="text-cyan font-semibold flex items-center gap-1"
+                >
+                  <Copy size={12} /> نسخ
+                </button>
+              </div>
+              <div className="mono text-[11px] text-[var(--ax-text2)] break-all bg-[var(--ax-s2)] rounded-lg p-2">
+                {referralLink}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -492,7 +534,6 @@ export default function Wallet() {
         </div>
       </div>
 
-      {/* Deposit Screen: Coin Selection -> Network Selection -> Deposit Address */}
       {depositStep && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => setDepositStep(null)}>
           <div className="absolute inset-0 bg-black/70" />
@@ -528,7 +569,12 @@ export default function Wallet() {
                   <div className="text-xs text-[var(--ax-text3)] mb-2">السجل</div>
                   <div className="flex flex-wrap gap-2">
                     {recentCoins.map((sym) => {
-                      const found = availableCoins.find((c) => c.symbol === sym) || { id: sym.toLowerCase(), symbol: sym, name: sym, image: "" };
+                      const found = availableCoins.find((c) => c.symbol === sym) || {
+                        id: sym.toLowerCase(),
+                        symbol: sym,
+                        name: sym,
+                        image: "",
+                      };
                       return (
                         <button
                           key={sym}
@@ -619,9 +665,7 @@ export default function Wallet() {
                           <div className="font-semibold text-sm">{net.name}</div>
                           <div className="text-[11px] text-[var(--ax-text3)] mono">{net.id}</div>
                         </div>
-                        <span className="text-xs font-semibold">
-                          {active ? "محددة" : "اختيار"}
-                        </span>
+                        <span className="text-xs font-semibold">{active ? "محددة" : "اختيار"}</span>
                       </button>
                     );
                   })}
@@ -664,8 +708,12 @@ export default function Wallet() {
 
                 <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-4 mb-4">
                   <div className="flex items-center justify-between text-xs text-[var(--ax-text3)] mb-2">
-                    <span>الشبكة: <strong className="text-[var(--ax-text1)]">{selectedNetwork}</strong></span>
-                    <span>العملة: <strong className="text-[var(--ax-text1)]">{selectedCoin.symbol}</strong></span>
+                    <span>
+                      الشبكة: <strong className="text-[var(--ax-text1)]">{selectedNetwork}</strong>
+                    </span>
+                    <span>
+                      العملة: <strong className="text-[var(--ax-text1)]">{selectedCoin.symbol}</strong>
+                    </span>
                   </div>
 
                   {resolvedAddress ? (
@@ -704,7 +752,6 @@ export default function Wallet() {
         </div>
       )}
 
-      {/* Withdraw Flow: Coin Picker -> Withdraw Form -> Admin-Enabled Verification Fee Modal */}
       {withdrawStep && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => setWithdrawStep(null)}>
           <div className="absolute inset-0 bg-black/70" />

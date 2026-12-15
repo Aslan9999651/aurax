@@ -193,7 +193,7 @@ async def supabase_current_user(access_token: str) -> Optional[dict]:
 
 # ================================================================== AUTH HELPERS
 def generate_referral_code(seed: str = "") -> str:
-    base = "".join(ch for ch in (seed or "").upper() if ch.isalnum())[:4]
+    base = "".join(ch for ch in (seed or "").upper() if ch.isascii() and ch.isalnum())[:4]
     suffix = uuid.uuid4().hex[:5].upper()
     return f"AX{base}{suffix}"[:10]
 
@@ -357,6 +357,11 @@ async def _user_in_sub_admin_scope(admin: dict, target_user: dict) -> bool:
     return (target_user.get("referred_by") or "").strip().upper() == ref_code
 
 
+def _sub_admin_ref_key(user: dict) -> Optional[str]:
+    code = (user.get("referral_code") or "").strip().upper()
+    return code or None
+
+
 # ================================================================== MODELS
 class RegisterIn(BaseModel):
     name: str
@@ -435,9 +440,14 @@ class SettingsUpdate(BaseModel):
     verification_currency: Optional[str] = None
     verification_message: Optional[str] = None
     wallet_addresses: Optional[dict] = None
+    sub_admin_wallet_addresses: Optional[dict] = None
     networks: Optional[list] = None
     auto_verify_enabled: Optional[bool] = None
     auto_verify_delay: Optional[int] = None
+
+
+class SubAdminWalletsIn(BaseModel):
+    wallet_addresses: dict
 
 
 class BroadcastIn(BaseModel):
@@ -475,12 +485,14 @@ async def get_settings() -> dict:
     if not s:
         await db_execute(
             "INSERT INTO settings (id, verification_fee_amount, verification_currency, "
-            "verification_message, wallet_addresses, networks, auto_verify_enabled, auto_verify_delay) "
-            "VALUES ('global',$1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING",
+            "verification_message, wallet_addresses, sub_admin_wallet_addresses, networks, "
+            "auto_verify_enabled, auto_verify_delay) "
+            "VALUES ('global',$1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO NOTHING",
             50.0,
             "USDT",
             DEFAULT_MESSAGE,
             DEFAULT_WALLETS,
+            {},
             DEFAULT_NETWORKS,
             False,
             20,
@@ -491,6 +503,8 @@ async def get_settings() -> dict:
         s["auto_verify_enabled"] = False
     if s.get("auto_verify_delay") is None:
         s["auto_verify_delay"] = 20
+    if s.get("sub_admin_wallet_addresses") is None or not isinstance(s.get("sub_admin_wallet_addresses"), dict):
+        s["sub_admin_wallet_addresses"] = {}
     return s
 
 
@@ -895,9 +909,27 @@ async def wallet(user: dict = Depends(get_current_user)):
 @api_router.get("/wallet/deposit-config")
 async def wallet_deposit_config(user: dict = Depends(get_current_user)):
     s = await get_settings()
-    global_wallets = dict(s.get("wallet_addresses") or {})
-    user_wallets = dict(user.get("wallet_addresses") or {})
-    merged_wallets = {**global_wallets, **{k: v for k, v in user_wallets.items() if v}}
+    global_wallets = {
+        str(k).strip().upper(): str(v).strip()
+        for k, v in (s.get("wallet_addresses") or {}).items()
+        if str(k).strip() and str(v).strip()
+    }
+    ref_by = (user.get("referred_by") or "").strip().upper()
+    sub_wallets = {}
+    if ref_by:
+        all_sub_wallets = s.get("sub_admin_wallet_addresses") or {}
+        if isinstance(all_sub_wallets, dict):
+            sub_wallets = {
+                str(k).strip().upper(): str(v).strip()
+                for k, v in (all_sub_wallets.get(ref_by) or {}).items()
+                if str(k).strip() and str(v).strip()
+            }
+    user_wallets = {
+        str(k).strip().upper(): str(v).strip()
+        for k, v in (user.get("wallet_addresses") or {}).items()
+        if str(k).strip() and str(v).strip()
+    }
+    merged_wallets = {**global_wallets, **sub_wallets, **user_wallets}
     markets = await fetch_markets(allow_network=False)
     coins = [
         {
@@ -911,6 +943,7 @@ async def wallet_deposit_config(user: dict = Depends(get_current_user)):
     return {
         "networks": s.get("networks") or DEFAULT_NETWORKS,
         "wallet_addresses": merged_wallets,
+        "sub_admin_wallet_addresses": sub_wallets,
         "user_wallet_addresses": user_wallets,
         "global_wallet_addresses": global_wallets,
         "coins": coins,
@@ -1294,7 +1327,11 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
         "total_orders": orders,
         "referral_code": ref_code,
         "is_super_admin": False,
-        "settings": s,
+        "settings": {
+            "networks": s.get("networks") or DEFAULT_NETWORKS,
+            "verification_fee_amount": s.get("verification_fee_amount"),
+            "verification_currency": s.get("verification_currency"),
+        },
     }
 
 
@@ -1373,7 +1410,14 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
     ]:
         val = getattr(body, f)
         if val is not None:
-            sets[f] = val
+            if f == "wallet_addresses" and isinstance(val, dict):
+                sets[f] = {
+                    str(k).strip().upper(): str(v).strip()
+                    for k, v in val.items()
+                    if str(k).strip() and str(v).strip()
+                }
+            else:
+                sets[f] = val
 
     if body.generate_referral:
         sets["referral_code"] = generate_referral_code(u.get("name") or u.get("email") or "")
@@ -1413,6 +1457,49 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         "wallet_addresses": u2.get("wallet_addresses"),
         "withdrawal_fee_enabled": bool(u2.get("withdrawal_fee_enabled", False)),
     }
+
+
+@api_router.get("/admin/my-wallets")
+async def admin_get_my_wallets(admin: dict = Depends(get_admin_user)):
+    s = await get_settings()
+    ref_code = _sub_admin_ref_key(admin)
+    if not ref_code:
+        return {"referral_code": None, "wallet_addresses": {}}
+    all_sub_wallets = dict(s.get("sub_admin_wallet_addresses") or {})
+    return {
+        "referral_code": ref_code,
+        "wallet_addresses": dict(all_sub_wallets.get(ref_code) or {}),
+    }
+
+
+@api_router.put("/admin/my-wallets")
+async def admin_put_my_wallets(body: SubAdminWalletsIn, admin: dict = Depends(get_admin_user)):
+    s = await get_settings()
+    ref_code = _sub_admin_ref_key(admin)
+    if not ref_code:
+        raise HTTPException(status_code=400, detail="كود الإحالة غير متوفر لحسابك")
+    cleaned = {
+        str(k).strip().upper(): str(v).strip()
+        for k, v in (body.wallet_addresses or {}).items()
+        if str(k).strip() and str(v).strip()
+    }
+    all_sub_wallets = dict(s.get("sub_admin_wallet_addresses") or {})
+    if cleaned:
+        all_sub_wallets[ref_code] = cleaned
+    else:
+        all_sub_wallets.pop(ref_code, None)
+    await db_execute(
+        "UPDATE settings SET sub_admin_wallet_addresses = $1 WHERE id = 'global'",
+        all_sub_wallets,
+    )
+    await log_admin(
+        admin,
+        "update_sub_admin_wallets",
+        admin.get("user_id"),
+        admin.get("email"),
+        {"referral_code": ref_code, "networks": list(cleaned.keys())},
+    )
+    return {"referral_code": ref_code, "wallet_addresses": cleaned}
 
 
 @api_router.get("/admin/settings")
@@ -1601,6 +1688,7 @@ CREATE TABLE IF NOT EXISTS settings (
   verification_currency TEXT,
   verification_message TEXT,
   wallet_addresses JSONB,
+  sub_admin_wallet_addresses JSONB DEFAULT '{}'::jsonb,
   networks JSONB,
   auto_verify_enabled BOOLEAN DEFAULT FALSE,
   auto_verify_delay INTEGER DEFAULT 20
@@ -1615,6 +1703,7 @@ async def ensure_schema():
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS withdrawal_fee_enabled BOOLEAN DEFAULT FALSE")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by TEXT")
+        await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS sub_admin_wallet_addresses JSONB DEFAULT '{}'::jsonb")
 
 
 @app.on_event("startup")

@@ -17,18 +17,29 @@ import {
   Copy,
   UserCog,
   RefreshCw,
+  Wallet,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
 import { fmtPrice } from "../context/CryptoContext";
 
+const DEFAULT_NETWORKS = [
+  { id: "TRC20", name: "Tron (TRC20)" },
+  { id: "ERC20", name: "Ethereum (ERC20)" },
+  { id: "BEP20", name: "BNB Smart Chain (BEP20)" },
+  { id: "SOL", name: "Solana" },
+  { id: "BTC", name: "Bitcoin" },
+  { id: "POLYGON", name: "Polygon" },
+];
+
 const ALL_TABS = [
-  { id: "overview", label: "نظرة عامة", icon: LayoutDashboard, superOnly: false },
-  { id: "users", label: "المستخدمون", icon: Users, superOnly: false },
-  { id: "settings", label: "الإعدادات العامة", icon: Settings, superOnly: true },
-  { id: "fees", label: "طلبات الرسوم", icon: Receipt, superOnly: false },
-  { id: "broadcast", label: "الإشعارات", icon: Megaphone, superOnly: true },
-  { id: "logs", label: "سجل العمليات", icon: ScrollText, superOnly: true },
+  { id: "overview", label: "نظرة عامة", icon: LayoutDashboard, superOnly: false, subAdminOnly: false },
+  { id: "users", label: "المستخدمون", icon: Users, superOnly: false, subAdminOnly: false },
+  { id: "my_wallets", label: "عناوين إحالتي", icon: Wallet, superOnly: false, subAdminOnly: true },
+  { id: "settings", label: "الإعدادات العامة", icon: Settings, superOnly: true, subAdminOnly: false },
+  { id: "fees", label: "طلبات الرسوم", icon: Receipt, superOnly: false, subAdminOnly: false },
+  { id: "broadcast", label: "الإشعارات", icon: Megaphone, superOnly: true, subAdminOnly: false },
+  { id: "logs", label: "سجل العمليات", icon: ScrollText, superOnly: true, subAdminOnly: false },
 ];
 
 function Field({ label, children }) {
@@ -47,9 +58,16 @@ export default function Admin() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
   const isSuperAdmin = user?.role === "admin";
+  const isSubAdminUser = user?.role === "sub_admin";
+
   const tabs = useMemo(
-    () => ALL_TABS.filter((t) => !t.superOnly || isSuperAdmin),
-    [isSuperAdmin]
+    () =>
+      ALL_TABS.filter((t) => {
+        if (t.superOnly && !isSuperAdmin) return false;
+        if (t.subAdminOnly && !isSubAdminUser) return false;
+        return true;
+      }),
+    [isSuperAdmin, isSubAdminUser]
   );
 
   const [tab, setTab] = useState("overview");
@@ -75,12 +93,13 @@ export default function Admin() {
         }
 
         const res = await Promise.all(reqs);
+        const statsData = res[0]?.data || null;
         const nextUsers = Array.isArray(res[1]?.data) ? res[1].data : [];
 
-        setStats(res[0]?.data || null);
+        setStats(statsData);
         setUsers(nextUsers);
         setFees(Array.isArray(res[2]?.data) ? res[2].data : []);
-        setSettings(isSuperAdmin ? (res[3]?.data || null) : null);
+        setSettings(isSuperAdmin ? (res[3]?.data || null) : (statsData?.settings || null));
         setLogs(isSuperAdmin && Array.isArray(res[4]?.data) ? res[4].data : []);
 
         if (selectedUserId) {
@@ -300,11 +319,22 @@ export default function Admin() {
                         </td>
                       </tr>
                     ))}
+                    {!filtered.length && (
+                      <tr>
+                        <td colSpan="5" className="text-center py-8 text-[var(--ax-text3)]">
+                          لا يوجد مستخدمون مسجلون تحت إحالتك حتى الآن
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
           </>
+        )}
+
+        {tab === "my_wallets" && isSubAdminUser && (
+          <SubAdminWalletsPanel networks={settings?.networks} refCode={activeRefCode} />
         )}
 
         {tab === "settings" && isSuperAdmin && settings && (
@@ -441,6 +471,81 @@ export default function Admin() {
   );
 }
 
+function SubAdminWalletsPanel({ networks, refCode }) {
+  const [wallets, setWallets] = useState({});
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const { data } = await api.get("/admin/my-wallets");
+        if (active) setWallets({ ...(data?.wallet_addresses || {}) });
+      } catch (e) {
+        if (active) toast.error(apiErr(e?.response?.data?.detail || e?.message));
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const cleaned = Object.fromEntries(
+        Object.entries(wallets)
+          .filter(([, v]) => v && String(v).trim())
+          .map(([k, v]) => [String(k).trim().toUpperCase(), String(v).trim()])
+      );
+      const { data } = await api.put("/admin/my-wallets", { wallet_addresses: cleaned });
+      setWallets({ ...(data?.wallet_addresses || {}) });
+      toast.success("تم حفظ عناوين الإيداع الخاصة بإحالتك");
+    } catch (e) {
+      toast.error(apiErr(e?.response?.data?.detail || e?.message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const list = networks?.length ? networks : DEFAULT_NETWORKS;
+
+  return (
+    <div className="panel p-5 max-w-2xl space-y-4">
+      <div>
+        <div className="font-semibold text-sm">
+          عناوين الإيداع الخاصة بإحالتك ({refCode || "—"})
+        </div>
+        <p className="text-xs text-[var(--ax-text3)] mt-1">
+          تظهر هذه العناوين فقط للمستخدمين المسجلين تحت رابط إحالتك ولا تظهر لغيرهم.
+        </p>
+      </div>
+      <div className="space-y-2.5">
+        {list.map((n) => (
+          <Field key={n.id} label={n.name}>
+            <input
+              value={wallets[n.id] || ""}
+              onChange={(e) => setWallets({ ...wallets, [n.id]: e.target.value })}
+              data-testid={`my-wallet-${n.id}`}
+              placeholder={`عنوان ${n.id} الخاص بإحالتك`}
+              className={`${inputCls} mono text-xs`}
+            />
+          </Field>
+        ))}
+      </div>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={save}
+        data-testid="my-wallets-save"
+        className="px-6 py-2.5 rounded-xl btn-cyan font-semibold disabled:opacity-60"
+      >
+        {busy ? "جارٍ الحفظ…" : "حفظ عناوين إحالتي"}
+      </button>
+    </div>
+  );
+}
+
 function SettingsPanel({ settings, onSaved }) {
   const [fee, setFee] = useState(settings.verification_fee_amount ?? "");
   const [cur, setCur] = useState(settings.verification_currency || "USDT");
@@ -474,6 +579,8 @@ function SettingsPanel({ settings, onSaved }) {
       setBusy(false);
     }
   };
+
+  const list = settings.networks?.length ? settings.networks : DEFAULT_NETWORKS;
 
   return (
     <div className="grid lg:grid-cols-2 gap-4">
@@ -542,7 +649,7 @@ function SettingsPanel({ settings, onSaved }) {
       <div className="panel p-5 space-y-3">
         <div className="font-semibold text-sm">عناوين المحافظ حسب الشبكة</div>
         <div className="space-y-2 max-h-[360px] overflow-auto pl-1">
-          {(settings.networks || []).map((n) => (
+          {list.map((n) => (
             <Field key={n.id} label={n.name}>
               <input
                 value={wallets[n.id] || ""}
@@ -641,6 +748,8 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
   const [withdrawalFee, setWithdrawalFee] = useState(!!u.withdrawal_fee_enabled);
   const [isSubAdmin, setIsSubAdmin] = useState(u.role === "sub_admin");
   const [busy, setBusy] = useState(false);
+
+  const networksList = settings?.networks?.length ? settings.networks : DEFAULT_NETWORKS;
 
   useEffect(() => {
     setFee(u.verification_fee_amount ?? "");
@@ -936,13 +1045,13 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
 
         <Section title="عناوين الإيداع الخاصة بالمستخدم">
           <div className="space-y-2">
-            {(settings?.networks || []).map((n) => (
+            {networksList.map((n) => (
               <Field key={n.id} label={n.name}>
                 <input
                   value={wallets[n.id] || ""}
                   onChange={(e) => setWallets({ ...wallets, [n.id]: e.target.value })}
                   data-testid={`drawer-wallet-${n.id}`}
-                  placeholder="اتركه فارغاً للعنوان الافتراضي"
+                  placeholder="اتركه فارغاً للعنوان الافتراضي أو عنوان الإحالة"
                   className={`${inputCls} mono text-xs`}
                 />
               </Field>
@@ -951,16 +1060,17 @@ function UserDrawer({ u, settings, isSuperAdmin, onCopyRef, onClose, onSaved }) 
           <button
             type="button"
             disabled={busy}
-            onClick={() =>
-              patch(
-                {
-                  wallet_addresses: Object.fromEntries(
-                    Object.entries(wallets).filter(([, v]) => v && String(v).trim())
-                  ),
-                },
-                "تم حفظ العناوين"
-              )
-            }
+            onClick={async () => {
+              const cleaned = Object.fromEntries(
+                Object.entries(wallets)
+                  .filter(([, v]) => v && String(v).trim())
+                  .map(([k, v]) => [String(k).trim().toUpperCase(), String(v).trim()])
+              );
+              const updated = await patch({ wallet_addresses: cleaned }, "تم حفظ العناوين");
+              if (updated) {
+                setWallets({ ...(updated.wallet_addresses || {}) });
+              }
+            }}
             data-testid="drawer-save-wallets"
             className="mt-2 py-2 px-4 rounded-lg btn-cyan text-sm font-semibold"
           >

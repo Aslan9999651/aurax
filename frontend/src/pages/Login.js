@@ -7,9 +7,7 @@ import api, { apiErr } from "../lib/api";
 function googleLogin() {
   const supabaseUrl = "https://txfbymcnrccquwshxgxe.supabase.co";
   const redirectUrl = window.location.origin + "/wallet";
-  window.location.href = `${supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(
-    redirectUrl
-  )}`;
+  window.location.href = `${supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectUrl)}`;
 }
 
 export default function Login() {
@@ -30,8 +28,7 @@ export default function Login() {
     } catch (e) {
       const msg = apiErr(e.response?.data?.detail);
       toast.error(msg);
-      if (e.response?.status === 403 && msg.includes("مفعّل"))
-        nav(`/register?verify=${encodeURIComponent(email)}`);
+      if (e.response?.status === 403 && msg.includes("مفعّل")) nav(`/register?verify=${encodeURIComponent(email)}`);
     } finally {
       setBusy(false);
     }
@@ -40,26 +37,23 @@ export default function Login() {
   return (
     <div
       dir="rtl"
-      className="min-h-screen flex items-center justify-center px-4 bg-[#0B0E11] text-[#EAECEF]"
-      style={{
-        background:
-          "radial-gradient(circle at 30% 20%,rgba(240,185,11,0.08),transparent 40%), #0B0E11",
-      }}
+      className="min-h-screen flex items-center justify-center px-4 bg-[var(--ax-bg)] text-[var(--ax-text)]"
+      style={{ background: "radial-gradient(circle at 30% 20%,rgba(240,185,11,0.08),transparent 40%)" }}
     >
-      <div className="w-full max-w-md rounded-xl bg-[#181A20] border border-[#2B3139] p-8 fade-up">
+      <div className="w-full max-w-md panel p-8 fade-up">
         <Link to="/" className="flex items-center gap-2 justify-center mb-6">
           <div
-            className="w-8 h-8 rounded-md flex items-center justify-center font-heading font-black text-[#181A20]"
-            style={{ background: "linear-gradient(135deg,#F0B90B,#FCD535)" }}
+            className="w-9 h-9 rounded-lg flex items-center justify-center font-heading font-extrabold text-[#1E2329]"
+            style={{ background: "linear-gradient(135deg,#F0B90B,#F8C92A)" }}
           >
-            B
+            A
           </div>
-          <span className="font-heading text-xl font-extrabold text-[#F0B90B]">
-            BINANCE<span className="text-[#EAECEF]">X</span>
+          <span className="font-heading text-xl font-extrabold">
+            Aura<span className="text-[var(--ax-amber)]">X</span>
           </span>
         </Link>
         <h1 className="font-heading text-2xl font-bold text-center mb-1">تسجيل الدخول</h1>
-        <p className="text-sm text-[#848E9C] text-center mb-6">أهلاً بك مجدداً في BinanceX</p>
+        <p className="text-sm text-[var(--ax-text3)] text-center mb-6">أهلاً بك مجدداً في AuraX</p>
         <form onSubmit={submit} className="space-y-3">
           <input
             data-testid="login-email"
@@ -68,7 +62,7 @@ export default function Login() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="البريد الإلكتروني"
-            className="w-full bg-[#1E2329] border border-[#2B3139] rounded-md px-4 py-3 text-sm outline-none focus:border-[#F0B90B]"
+            className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[#F0B90B]"
           />
           <input
             data-testid="login-password"
@@ -77,37 +71,31 @@ export default function Login() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="كلمة المرور"
-            className="w-full bg-[#1E2329] border border-[#2B3139] rounded-md px-4 py-3 text-sm outline-none focus:border-[#F0B90B]"
+            className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[#F0B90B]"
           />
           <button
             type="submit"
             disabled={busy}
             data-testid="login-submit"
-            className="w-full py-3 rounded-md bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20] font-bold disabled:opacity-60"
+            className="w-full py-3 rounded-lg btn-cyan font-bold disabled:opacity-60"
           >
             {busy ? "جارٍ الدخول…" : "دخول"}
           </button>
         </form>
-        <div className="flex items-center gap-3 my-4 text-xs text-[#848E9C]">
-          <div className="flex-1 h-px bg-[#2B3139]" />
-          أو
-          <div className="flex-1 h-px bg-[#2B3139]" />
+        <div className="flex items-center gap-3 my-4 text-xs text-[var(--ax-text3)]">
+          <div className="flex-1 h-px bg-[var(--ax-border)]" />أو<div className="flex-1 h-px bg-[var(--ax-border)]" />
         </div>
         <button
+          type="button"
           onClick={googleLogin}
           data-testid="google-login-btn"
-          className="w-full py-3 rounded-md bg-[#1E2329] hover:bg-[#2B3139] border border-[#2B3139] text-[#EAECEF] font-semibold text-sm flex items-center justify-center gap-2"
+          className="w-full py-3 rounded-lg bg-white text-[#1E2329] border border-[var(--ax-border)] font-semibold text-sm flex items-center justify-center gap-2"
         >
-          <span className="w-5 h-5 rounded-full bg-[#F0B90B] text-[#181A20] font-extrabold text-xs flex items-center justify-center">
-            G
-          </span>
+          <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="" className="w-4 h-4" />{" "}
           المتابعة عبر Google
         </button>
-        <p className="text-center text-sm text-[#848E9C] mt-6">
-          ليس لديك حساب؟{" "}
-          <Link to="/register" className="text-[#F0B90B] font-semibold hover:underline">
-            أنشئ حساباً
-          </Link>
+        <p className="text-center text-sm text-[var(--ax-text3)] mt-6">
+          ليس لديك حساب؟ <Link to="/register" className="text-[var(--ax-amber)] font-bold">أنشئ حساباً</Link>
         </p>
       </div>
     </div>

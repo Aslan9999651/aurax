@@ -14,7 +14,7 @@ import {
   Moon,
   SlidersHorizontal,
 } from "lucide-react";
-import { useCrypto, fmtPrice } from "../context/CryptoContext";
+import { useCrypto } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
 import { applyAppTheme, getSavedAppTheme } from "../App";
 import BottomNav from "../components/BottomNav";
@@ -23,6 +23,7 @@ const TOP_TABS = ["منصة التداول", "المحفظة"];
 const MAIN_CATS = ["المفضلات", "رائج", "التمويل التقليدي", "Alpha", "جديدة"];
 const SUB_CATS = ["العملات الرقمية", "العقود الآجلة", "الأسهم الأمريكية"];
 const DISCOVERY_TABS = ["اكتشف", "المتابعات", "رائج", "الإعلانات", "الأخبار", "الأكاديمية"];
+const PRIORITY_ORDER = ["bnb", "btc", "eth", "sol", "mmt", "xrp", "doge", "ada"];
 
 const getRowPrice = (m) => {
   const candidates = [m?.live_price, m?.current_price, m?.price, m?.lastPrice, m?.last_price];
@@ -75,8 +76,6 @@ export default function Home() {
     return Number.isFinite(num) ? num : 0;
   }, [user]);
 
-  const priorityOrder = ["bnb", "btc", "eth", "sol", "mmt", "xrp", "doge", "ada"];
-
   const filteredRows = useMemo(() => {
     let list = Array.isArray(markets) ? [...markets] : [];
 
@@ -89,8 +88,8 @@ export default function Home() {
       );
     } else if (activeMainCat === "رائج") {
       list.sort((a, b) => {
-        const ia = priorityOrder.indexOf((a.symbol || "").toLowerCase());
-        const ib = priorityOrder.indexOf((b.symbol || "").toLowerCase());
+        const ia = PRIORITY_ORDER.indexOf((a.symbol || "").toLowerCase());
+        const ib = PRIORITY_ORDER.indexOf((b.symbol || "").toLowerCase());
         if (ia !== -1 && ib !== -1) return ia - ib;
         if (ia !== -1) return -1;
         if (ib !== -1) return 1;
@@ -120,7 +119,6 @@ export default function Home() {
 
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24">
-      {/* Top Bar matching reference screenshots */}
       <header className="sticky top-0 z-30 bg-[var(--ax-s1)]/95 backdrop-blur border-b border-[var(--ax-border)] px-3.5 py-2.5">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 shrink-0">
@@ -142,7 +140,6 @@ export default function Home() {
             </Link>
           </div>
 
-          {/* Center pill switcher: منصة التداول | المحفظة */}
           <div className="flex items-center bg-[var(--ax-s2)] rounded-full p-0.5 border border-[var(--ax-border)]">
             {TOP_TABS.map((t) => {
               const active = topTab === t;
@@ -197,7 +194,6 @@ export default function Home() {
       </header>
 
       <main className="max-w-3xl mx-auto px-3.5 pt-3 space-y-3.5">
-        {/* Search Bar: BTC رائج الآن */}
         <div className="relative flex items-center">
           <Search
             size={17}
@@ -225,7 +221,6 @@ export default function Home() {
           </button>
         </div>
 
-        {/* Estimated Total Value + Yellow Action Button (إضافة أموال) */}
         <section className="pt-1 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <button
@@ -269,7 +264,6 @@ export default function Home() {
           )}
         </section>
 
-        {/* Trading Countdown Card */}
         {showCountdownBanner && (
           <section className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-3.5 py-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -308,9 +302,7 @@ export default function Home() {
           </section>
         )}
 
-        {/* Main Market Card Container */}
         <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 space-y-3">
-          {/* Primary Category Tabs: المفضلات | رائج | التمويل التقليدي | Alpha | جديدة */}
           <div className="flex items-center justify-between gap-2 border-b border-[var(--ax-border)] pb-2">
             <div className="flex items-center gap-4 overflow-x-auto no-scrollbar text-sm">
               {MAIN_CATS.map((cat) => {
@@ -344,7 +336,6 @@ export default function Home() {
             </button>
           </div>
 
-          {/* Secondary Category Tabs: العملات الرقمية | العقود الآجلة | الأسهم الأمريكية */}
           <div className="flex items-center gap-4 text-xs">
             {SUB_CATS.map((sub) => {
               const active = activeSubCat === sub;
@@ -365,7 +356,6 @@ export default function Home() {
             })}
           </div>
 
-          {/* Table Column Headers matching screenshot */}
           <div className="flex items-center justify-between text-[11px] text-[var(--ax-text3)] pt-1 px-0.5">
             <span>% التغير 24س</span>
             <div className="flex items-center gap-10">
@@ -374,7 +364,6 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Coin Rows */}
           <div className="divide-y divide-[var(--ax-border)]">
             {filteredRows.map((m, idx) => {
               const chg = Number(m.price_change_percentage_24h || 0);
@@ -390,7 +379,6 @@ export default function Home() {
                   data-testid={`home-row-${sym}`}
                   className="py-2.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--ax-s2)]/70 rounded-lg px-1 transition"
                 >
-                  {/* Left: % Change Badge */}
                   <span
                     className={`min-w-[74px] h-7 px-2.5 rounded-md font-mono text-xs font-bold flex items-center justify-center shrink-0 ${
                       isUp
@@ -401,7 +389,6 @@ export default function Home() {
                     {isUp ? `+${chg.toFixed(2).replace(".", ",")}%` : `${chg.toFixed(2).replace(".", ",")}%`}
                   </span>
 
-                  {/* Middle: Last Price + USD sub-price */}
                   <div className="text-left mono">
                     <div className="font-bold text-sm text-[var(--ax-text)]">
                       {formatCommaPrice(price)}
@@ -411,7 +398,6 @@ export default function Home() {
                     </div>
                   </div>
 
-                  {/* Right: Icon + Symbol + Flame + Full Name */}
                   <div className="flex items-center gap-2.5 justify-end min-w-0">
                     <div className="text-right min-w-0">
                       <div className="flex items-center justify-end gap-1">
@@ -442,7 +428,6 @@ export default function Home() {
             })}
           </div>
 
-          {/* عرض المزيد */}
           <div className="pt-1 flex justify-center">
             <button
               type="button"
@@ -454,7 +439,6 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Bottom Discovery Bar matching screenshot */}
         <section className="pt-1">
           <div className="flex items-center justify-between gap-2 text-xs font-bold overflow-x-auto no-scrollbar pb-1">
             {DISCOVERY_TABS.map((tab) => {

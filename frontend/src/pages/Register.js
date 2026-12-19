@@ -12,7 +12,9 @@ function googleLogin() {
   const refCode = (localStorage.getItem(REF_STORAGE_KEY) || "").trim();
   const redirectUrl = new URL(window.location.origin + "/wallet");
   if (refCode) redirectUrl.searchParams.set("ref", refCode);
-  window.location.href = `${supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectUrl.toString())}`;
+  window.location.href = `${supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(
+    redirectUrl.toString()
+  )}`;
 }
 
 export default function Register() {
@@ -47,7 +49,8 @@ export default function Register() {
     e.preventDefault();
     setBusy(true);
     try {
-      const cleanRef = (refCode || localStorage.getItem(REF_STORAGE_KEY) || "").trim().toUpperCase() || null;
+      const cleanRef =
+        (refCode || localStorage.getItem(REF_STORAGE_KEY) || "").trim().toUpperCase() || null;
       const { data } = await api.post("/auth/register", {
         name,
         email,
@@ -114,26 +117,31 @@ export default function Register() {
   return (
     <div
       dir="rtl"
-      className="min-h-screen flex items-center justify-center px-4"
-      style={{ background: "radial-gradient(circle at 70% 20%,rgba(0,229,255,0.06),transparent 40%)" }}
+      className="min-h-screen flex items-center justify-center px-4 bg-[#0B0E11] text-[#EAECEF]"
+      style={{
+        background:
+          "radial-gradient(circle at 70% 20%,rgba(240,185,11,0.08),transparent 40%), #0B0E11",
+      }}
     >
-      <div className="w-full max-w-md panel p-8 fade-up">
+      <div className="w-full max-w-md rounded-xl bg-[#181A20] border border-[#2B3139] p-8 fade-up">
         <Link to="/" className="flex items-center gap-2 justify-center mb-6">
           <div
-            className="w-9 h-9 rounded-lg flex items-center justify-center font-heading font-extrabold text-[#041016]"
-            style={{ background: "linear-gradient(135deg,#00E5FF,#00B8CC)" }}
+            className="w-8 h-8 rounded-md flex items-center justify-center font-heading font-black text-[#181A20]"
+            style={{ background: "linear-gradient(135deg,#F0B90B,#FCD535)" }}
           >
-            A
+            B
           </div>
-          <span className="font-heading text-xl font-extrabold">
-            Aura<span className="text-cyan">X</span>
+          <span className="font-heading text-xl font-extrabold text-[#F0B90B]">
+            BINANCE<span className="text-[#EAECEF]">X</span>
           </span>
         </Link>
 
         {stage === "form" ? (
           <>
             <h1 className="font-heading text-2xl font-bold text-center mb-1">إنشاء حساب</h1>
-            <p className="text-sm text-[var(--ax-text3)] text-center mb-6">ابدأ التداول على AuraX خلال دقيقة</p>
+            <p className="text-sm text-[#848E9C] text-center mb-6">
+              ابدأ التداول على BinanceX خلال دقيقة
+            </p>
             <form onSubmit={doRegister} className="space-y-3">
               <input
                 data-testid="register-name"
@@ -141,7 +149,7 @@ export default function Register() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="الاسم"
-                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[var(--ax-cyan)]"
+                className="w-full bg-[#1E2329] border border-[#2B3139] rounded-md px-4 py-3 text-sm outline-none focus:border-[#F0B90B]"
               />
               <input
                 data-testid="register-email"
@@ -150,7 +158,7 @@ export default function Register() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="البريد الإلكتروني"
-                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[var(--ax-cyan)]"
+                className="w-full bg-[#1E2329] border border-[#2B3139] rounded-md px-4 py-3 text-sm outline-none focus:border-[#F0B90B]"
               />
               <input
                 data-testid="register-password"
@@ -159,7 +167,7 @@ export default function Register() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="كلمة المرور"
-                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[var(--ax-cyan)]"
+                className="w-full bg-[#1E2329] border border-[#2B3139] rounded-md px-4 py-3 text-sm outline-none focus:border-[#F0B90B]"
               />
               <input
                 data-testid="register-ref"
@@ -171,58 +179,72 @@ export default function Register() {
                   else localStorage.removeItem(REF_STORAGE_KEY);
                 }}
                 placeholder="كود الإحالة (اختياري)"
-                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm mono outline-none focus:border-[var(--ax-cyan)]"
+                className="w-full bg-[#1E2329] border border-[#2B3139] rounded-md px-4 py-3 text-sm mono outline-none focus:border-[#F0B90B]"
               />
               <button
                 type="submit"
                 disabled={busy}
                 data-testid="register-submit"
-                className="w-full py-3 rounded-lg btn-cyan font-semibold disabled:opacity-60"
+                className="w-full py-3 rounded-md bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20] font-bold disabled:opacity-60"
               >
                 {busy ? "جارٍ الإنشاء…" : "إنشاء الحساب"}
               </button>
             </form>
 
             {myRefLink && (
-              <div className="mt-4 p-3 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs space-y-1.5">
-                <div className="flex items-center justify-between text-[var(--ax-text2)] font-semibold">
-                  <span className="flex items-center gap-1"><Share2 size={13} className="text-cyan" /> رابط إحالتك الخاص</span>
-                  <button type="button" onClick={copyRefLink} className="text-cyan flex items-center gap-1">
+              <div className="mt-4 p-3 rounded-md bg-[#1E2329] border border-[#2B3139] text-xs space-y-1.5">
+                <div className="flex items-center justify-between text-[#B7BDC6] font-semibold">
+                  <span className="flex items-center gap-1">
+                    <Share2 size={13} className="text-[#F0B90B]" /> رابط إحالتك الخاص
+                  </span>
+                  <button
+                    type="button"
+                    onClick={copyRefLink}
+                    className="text-[#F0B90B] flex items-center gap-1"
+                  >
                     <Copy size={12} /> نسخ
                   </button>
                 </div>
-                <div className="mono text-[11px] text-[var(--ax-text3)] break-all">{myRefLink}</div>
+                <div className="mono text-[11px] text-[#848E9C] break-all">{myRefLink}</div>
               </div>
             )}
 
-            <div className="flex items-center gap-3 my-4 text-xs text-[var(--ax-text3)]">
-              <div className="flex-1 h-px bg-[var(--ax-border)]" />أو<div className="flex-1 h-px bg-[var(--ax-border)]" />
+            <div className="flex items-center gap-3 my-4 text-xs text-[#848E9C]">
+              <div className="flex-1 h-px bg-[#2B3139]" />
+              أو
+              <div className="flex-1 h-px bg-[#2B3139]" />
             </div>
             <button
               type="button"
               onClick={googleLogin}
               data-testid="google-register-btn"
-              className="w-full py-3 rounded-lg bg-white text-[#111] font-semibold text-sm flex items-center justify-center gap-2"
+              className="w-full py-3 rounded-md bg-[#1E2329] hover:bg-[#2B3139] border border-[#2B3139] text-[#EAECEF] font-semibold text-sm flex items-center justify-center gap-2"
             >
-              <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="" className="w-4 h-4" />{" "}
+              <span className="w-5 h-5 rounded-full bg-[#F0B90B] text-[#181A20] font-extrabold text-xs flex items-center justify-center">
+                G
+              </span>
               التسجيل عبر Google
             </button>
 
-            <p className="text-center text-sm text-[var(--ax-text3)] mt-6">
-              لديك حساب؟ <Link to="/login" className="text-cyan font-semibold">سجّل الدخول</Link>
+            <p className="text-center text-sm text-[#848E9C] mt-6">
+              لديك حساب؟{" "}
+              <Link to="/login" className="text-[#F0B90B] font-semibold hover:underline">
+                سجّل الدخول
+              </Link>
             </p>
           </>
         ) : (
           <>
             <div className="flex justify-center mb-3">
-              <div className="w-12 h-12 rounded-xl bg-[var(--ax-s2)] flex items-center justify-center text-cyan">
+              <div className="w-12 h-12 rounded-lg bg-[#1E2329] border border-[#2B3139] flex items-center justify-center text-[#F0B90B]">
                 <MailCheck />
               </div>
             </div>
             <h1 className="font-heading text-2xl font-bold text-center mb-1">تأكيد البريد</h1>
-            <p className="text-sm text-[var(--ax-text3)] text-center mb-6">
-              أدخل الرمز المكوّن من 6 أرقام المُرسل إلى<br />
-              <span className="text-[var(--ax-text2)]">{email}</span>
+            <p className="text-sm text-[#848E9C] text-center mb-6">
+              أدخل الرمز المكوّن من 6 أرقام المُرسل إلى
+              <br />
+              <span className="text-[#B7BDC6]">{email}</span>
             </p>
             <form onSubmit={doVerify} className="space-y-3">
               <input
@@ -232,18 +254,22 @@ export default function Register() {
                 onChange={(e) => setCode(e.target.value)}
                 placeholder="______"
                 maxLength={6}
-                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-center mono text-2xl tracking-[0.5em] outline-none focus:border-[var(--ax-cyan)]"
+                className="w-full bg-[#1E2329] border border-[#2B3139] rounded-md px-4 py-3 text-center mono text-2xl tracking-[0.5em] outline-none focus:border-[#F0B90B]"
               />
               <button
                 type="submit"
                 disabled={busy}
                 data-testid="verify-submit"
-                className="w-full py-3 rounded-lg btn-cyan font-semibold disabled:opacity-60"
+                className="w-full py-3 rounded-md bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20] font-bold disabled:opacity-60"
               >
                 {busy ? "جارٍ التأكيد…" : "تأكيد وتفعيل"}
               </button>
             </form>
-            <button onClick={resend} data-testid="resend-code" className="w-full text-center text-sm text-cyan mt-4">
+            <button
+              onClick={resend}
+              data-testid="resend-code"
+              className="w-full text-center text-sm text-[#F0B90B] mt-4 hover:underline"
+            >
               إعادة إرسال الرمز
             </button>
           </>

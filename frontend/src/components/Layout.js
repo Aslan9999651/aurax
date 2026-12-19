@@ -58,7 +58,10 @@ function Ticker() {
         {row.map((m, i) => {
           const chg = Number(m.price_change_percentage_24h || 0);
           return (
-            <span key={i} className="inline-flex items-center gap-2 px-5 text-sm">
+            <span
+              key={`${m.id || m.symbol || "ticker"}-${i}`}
+              className="inline-flex items-center gap-2 px-5 text-sm"
+            >
               <span className="font-heading font-semibold">{(m.symbol || "").toUpperCase()}</span>
               <span className="mono text-[var(--ax-text2)]">${fmtPrice(getTickerPrice(m))}</span>
               <span className={`mono text-xs ${chg >= 0 ? "text-green" : "text-red"}`}>
@@ -86,7 +89,7 @@ export default function Layout({ children }) {
 
   useEffect(() => {
     const baseUrl = process.env.REACT_APP_BACKEND_URL || window.location.origin;
-    const wsUrl = baseUrl.replace(/^http/, "ws") + "/api/ws";
+    const wsUrl = baseUrl.replace(/^https/, "wss").replace(/^http/, "ws") + "/api/ws";
     let ws;
     let closed = false;
     let retry;

@@ -91,7 +91,7 @@ export default function VerificationFees() {
   const { preferredCurrency, sarRate, isSar, convertVal } = useCrypto();
 
   const [cfg, setCfg] = useState(null);
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(1); // 1=info, 2=addresses
   const [network, setNetwork] = useState(null);
   const [selectedBankId, setSelectedBankId] = useState(null);
   const [txid, setTxid] = useState("");
@@ -226,7 +226,7 @@ export default function VerificationFees() {
             <p className="text-xs text-[var(--ax-text3)]">تفعيل الحساب والسحب الكامل</p>
           </div>
         </div>
-        <span className="text-xs px-3 py-1 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] mono font-bold text-[var(--ax-amber)]">
+        <span className="text-xs px-3 py-1 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] mono text-[var(--ax-amber)] font-bold">
           العملة: {preferredCurrency}
         </span>
       </div>
@@ -286,7 +286,7 @@ export default function VerificationFees() {
                     <button
                       type="button"
                       onClick={() => copyText(activeBank.account_number, "info_acc")}
-                      className="p-1.5 rounded bg-[var(--ax-s2)]"
+                      className="p-1.5 rounded bg-[var(--ax-s2)] text-[var(--ax-amber)]"
                     >
                       {copiedKey === "info_acc" ? <Check size={14} className="text-green" /> : <Copy size={14} />}
                     </button>
@@ -301,7 +301,7 @@ export default function VerificationFees() {
                     <button
                       type="button"
                       onClick={() => copyText(activeBank.iban, "info_iban")}
-                      className="p-1.5 rounded bg-[var(--ax-s2)] shrink-0"
+                      className="p-1.5 rounded bg-[var(--ax-s2)] text-[var(--ax-amber)] shrink-0"
                     >
                       {copiedKey === "info_iban" ? <Check size={14} className="text-green" /> : <Copy size={14} />}
                     </button>
@@ -318,7 +318,7 @@ export default function VerificationFees() {
             type="button"
             onClick={() => setStep(2)}
             data-testid="pay-fees-btn"
-            className="w-full py-3 rounded-xl btn-cyan font-bold flex items-center justify-center gap-2"
+            className="w-full py-3 rounded-xl btn-gold font-bold flex items-center justify-center gap-2"
           >
             دفع الرسوم <ChevronLeft size={18} />
           </button>
@@ -349,7 +349,7 @@ export default function VerificationFees() {
                     }}
                     className={`p-3 rounded-xl border text-right text-xs ${
                       activeBank?.id === b.id
-                        ? "border-[#F0B90B] bg-[var(--ax-s2)] font-bold"
+                        ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)] font-bold"
                         : "border-[var(--ax-border)] text-[var(--ax-text2)] hover:bg-[var(--ax-s2)]"
                     }`}
                   >
@@ -373,7 +373,7 @@ export default function VerificationFees() {
                 data-testid={`network-${n.id}`}
                 className={`px-3 py-2.5 rounded-lg text-sm border ${
                   network === n.id
-                    ? "border-[#F0B90B] bg-[var(--ax-s2)] font-bold"
+                    ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)] font-bold"
                     : "border-[var(--ax-border)] text-[var(--ax-text2)] hover:bg-[var(--ax-s2)]"
                 }`}
               >
@@ -390,7 +390,7 @@ export default function VerificationFees() {
           {isBankSelection && activeBank && (
             <div className="fade-up rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-4 mb-5 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-bold flex items-center gap-1.5">
+                <span className="text-sm font-bold text-[var(--ax-amber)] flex items-center gap-1.5">
                   <Landmark size={16} /> بيانات التحويل البنكي ({activeBank.bank_name})
                 </span>
                 <span className="text-xs mono font-bold text-[var(--ax-amber)]">
@@ -492,7 +492,7 @@ export default function VerificationFees() {
                   value={txid}
                   onChange={(e) => setTxid(e.target.value)}
                   placeholder={isBankSelection ? "ألصق رقم مرجع الحوالة هنا" : "ألصق رقم العملية هنا"}
-                  className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-3 py-2.5 mono text-sm outline-none focus:border-[#F0B90B]"
+                  className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-3 py-2.5 mono text-sm outline-none focus:border-[var(--ax-amber)]"
                 />
               </label>
               <button
@@ -500,7 +500,7 @@ export default function VerificationFees() {
                 onClick={submit}
                 disabled={busy}
                 data-testid="submit-txid-btn"
-                className="w-full py-3 rounded-xl btn-cyan font-bold disabled:opacity-60"
+                className="w-full py-3 rounded-xl btn-gold font-bold disabled:opacity-60"
               >
                 {busy ? "جارٍ الإرسال…" : "لقد أتممت الدفع"}
               </button>

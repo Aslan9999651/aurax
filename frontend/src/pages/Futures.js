@@ -10,84 +10,48 @@ import {
   Search,
   CandlestickChart,
   MoreHorizontal,
+  Plus,
+  Minus,
+  ShieldAlert,
   RefreshCw,
+  ChevronUp,
   SlidersHorizontal,
   Menu,
+  Sun,
+  Moon,
 } from "lucide-react";
-import BottomNav from "../components/BottomNav";
+import { useThemeMode } from "../components/Layout";
 
 const LEVERAGES = ["10x", "20x", "50x", "75x", "100x", "125x", "200x"];
-const EMPTY_MARKETS = [];
-
-const DEFAULT_COIN = {
-  id: "bitcoin",
-  symbol: "btc",
-  name: "Bitcoin",
-  live_price: 67250.0,
-  current_price: 67250.0,
-  price_change_percentage_24h: 1.85,
-};
-
-const safeNum = (v, fallback = 0) => {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
-};
 
 export default function Futures() {
-  const cryptoCtx = useCrypto();
-  const rawMarkets = cryptoCtx?.markets;
-  const markets = useMemo(
-    () => (Array.isArray(rawMarkets) ? rawMarkets : EMPTY_MARKETS),
-    [rawMarkets]
-  );
-  const preferredCurrency = cryptoCtx?.preferredCurrency || "USDT";
-  const sarRate = safeNum(cryptoCtx?.sarRate, 3.75) || 3.75;
-  const isSar = Boolean(cryptoCtx?.isSar);
-  const ctxConvertVal = cryptoCtx?.convertVal;
-  const ctxFmtVal = cryptoCtx?.fmtVal;
-
-  const convertVal = useCallback(
-    (val) => {
-      const num = safeNum(val, 0);
-      if (typeof ctxConvertVal === "function") {
-        const res = safeNum(ctxConvertVal(num), NaN);
-        if (Number.isFinite(res)) return res;
-      }
-      return isSar ? num * sarRate : num;
-    },
-    [ctxConvertVal, isSar, sarRate]
-  );
-
-  const fmtVal = useCallback(
-    (val) => {
-      const num = safeNum(val, 0);
-      if (typeof ctxFmtVal === "function") {
-        const out = ctxFmtVal(num);
-        if (typeof out === "string" && out.trim()) return out;
-      }
-      const converted = convertVal(num);
-      return `${fmtPrice(converted)} ${isSar ? "SAR" : "USDT"}`;
-    },
-    [ctxFmtVal, convertVal, isSar]
-  );
-
+  const { markets, preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
   const { user, refresh } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { isDark, toggleTheme } = useThemeMode();
 
   const initialSymbol = (searchParams.get("symbol") || "BTC").toUpperCase();
 
   const [selectedCoin, setSelectedCoin] = useState(() => {
-    const found = markets.find((m) => (m?.symbol || "").toUpperCase() === initialSymbol);
-    return found || DEFAULT_COIN;
+    const found = (markets || []).find((m) => (m.symbol || "").toUpperCase() === initialSymbol);
+    return (
+      found || {
+        id: "bitcoin",
+        symbol: "btc",
+        name: "Bitcoin",
+        live_price: 47198.3,
+        price_change_percentage_24h: 7.4,
+      }
+    );
   });
 
-  const [side, setSide] = useState("buy");
+  const [side, setSide] = useState("buy"); // buy | sell
   const [marginType, setMarginType] = useState("Cross");
   const [leverage, setLeverage] = useState("20x");
   const [orderType, setOrderType] = useState("Limit");
   const [amount, setAmount] = useState("");
-  const [priceInput, setPriceInput] = useState("67236.5");
+  const [priceInput, setPriceInput] = useState("47198.2");
   const [sliderPct, setSliderPct] = useState(0);
   const [reduceOnly, setReduceOnly] = useState(false);
   const [tpSlEnabled, setTpSlEnabled] = useState(false);
@@ -101,53 +65,38 @@ export default function Futures() {
   const [showStepModal, setShowStepModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const [activeTab, setActiveTab] = useState("positions");
+  const [activeTab, setActiveTab] = useState("positions"); // positions | open | bots
   const [positions, setPositions] = useState([]);
   const [openOrders, setOpenOrders] = useState([]);
+  const [hideOtherPairs, setHideOtherPairs] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [closingId, setClosingId] = useState(null);
   const [loadingPos, setLoadingPos] = useState(false);
 
   useEffect(() => {
-    if (!markets.length) return;
+    if (!markets?.length) return;
     setSelectedCoin((prev) => {
-      const targetByQuery = markets.find((m) => (m?.symbol || "").toUpperCase() === initialSymbol);
-      const updatedPrev = markets.find(
-        (m) =>
-          (prev?.id && m?.id === prev.id) ||
-          (prev?.symbol && (m?.symbol || "").toUpperCase() === (prev.symbol || "").toUpperCase())
-      );
-      const next = targetByQuery || updatedPrev || markets[0];
-      if (
-        prev &&
-        next &&
-        prev.id === next.id &&
-        safeNum(prev.live_price ?? prev.current_price) === safeNum(next.live_price ?? next.current_price) &&
-        safeNum(prev.price_change_percentage_24h) === safeNum(next.price_change_percentage_24h)
-      ) {
-        return prev;
-      }
-      return next || prev;
+      const updated = markets.find((m) => m.id === prev?.id || m.symbol === prev?.symbol);
+      return updated || prev || markets[0];
     });
-  }, [markets, initialSymbol]);
+  }, [markets]);
 
-  const rawPrice = safeNum(selectedCoin?.live_price ?? selectedCoin?.current_price, 67250.0);
-  const livePrice = rawPrice > 0 ? rawPrice : 67250.0;
-  const chg = safeNum(selectedCoin?.price_change_percentage_24h, 0);
+  const livePrice = Number(selectedCoin?.live_price || 47198.3);
+  const chg = Number(selectedCoin?.price_change_percentage_24h || 7.4);
   const symbolUpper = (selectedCoin?.symbol || "BTC").toUpperCase();
+  const pairLabel = `${symbolUpper}${isSar ? "SAR" : "USDT"}`;
   const quoteLabel = isSar ? "SAR" : "USDT";
-  const pairLabel = `${symbolUpper}${quoteLabel}`;
-  const availableUsdt = safeNum(user?.balances?.USDT, 0);
+  const availableUsdt = Number(user?.balances?.USDT ?? 0);
+  const availableDisplay = convertVal(availableUsdt);
   const levNum = Math.max(1, parseInt(String(leverage).replace(/x/i, ""), 10) || 20);
 
   useEffect(() => {
     if (livePrice > 0) {
-      const displayBase = convertVal(livePrice * 0.9998);
-      if (Number.isFinite(displayBase) && displayBase > 0) {
-        setPriceInput(displayBase.toFixed(displayBase >= 100 ? 1 : 2));
-      }
+      const displayBase = convertVal(livePrice);
+      setPriceInput(displayBase.toFixed(displayBase >= 100 ? 1 : 2));
     }
-  }, [symbolUpper, preferredCurrency, sarRate, livePrice, convertVal]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbolUpper, preferredCurrency, sarRate]);
 
   const loadPositions = useCallback(async () => {
     if (!user) {
@@ -159,7 +108,7 @@ export default function Futures() {
       const { data } = await api.get("/positions");
       setPositions(Array.isArray(data) ? data : []);
     } catch {
-      /* noop */
+      // Keep current state on transient network error
     } finally {
       setLoadingPos(false);
     }
@@ -169,25 +118,21 @@ export default function Futures() {
     loadPositions();
   }, [loadPositions]);
 
-  const getMarketPriceForSymbol = useCallback(
-    (sym) => {
-      const clean = (sym || "").replace(/(USDT|SAR)$/i, "").toUpperCase();
-      const found = markets.find((m) => (m?.symbol || "").toUpperCase() === clean);
-      const p = safeNum(found?.live_price ?? found?.current_price, 0);
-      if (p > 0) return p;
-      if (clean === symbolUpper && livePrice > 0) return livePrice;
-      return null;
-    },
-    [markets, symbolUpper, livePrice]
-  );
+  const getMarketPriceForSymbol = (sym) => {
+    const clean = (sym || "").replace(/(USDT|SAR)$/i, "").toUpperCase();
+    const found = (markets || []).find((m) => (m.symbol || "").toUpperCase() === clean);
+    if (found?.live_price) return Number(found.live_price);
+    if (clean === symbolUpper && livePrice > 0) return livePrice;
+    return null;
+  };
 
   const calcPositionPnl = (pos) => {
-    const entry = safeNum(pos?.entry_price, 0);
-    const qty = safeNum(pos?.amount, 0);
-    const lev = Math.max(1, safeNum(pos?.leverage, 1));
-    const margin = safeNum(pos?.margin, (entry * qty) / lev || 1);
-    const mktPrice = getMarketPriceForSymbol(pos?.symbol || pos?.pair) ?? entry;
-    const isLong = ["buy", "long"].includes((pos?.side || "").toLowerCase());
+    const entry = Number(pos.entry_price || 0);
+    const qty = Number(pos.amount || 0);
+    const lev = Math.max(1, Number(pos.leverage || 1));
+    const margin = Number(pos.margin || (entry * qty) / lev || 1);
+    const mktPrice = getMarketPriceForSymbol(pos.symbol || pos.pair) ?? entry;
+    const isLong = ["buy", "long"].includes((pos.side || "").toLowerCase());
     const rawPnl = isLong ? (mktPrice - entry) * qty : (entry - mktPrice) * qty;
     const pnl = Number.isFinite(rawPnl) ? rawPnl : 0;
     const roePct = margin > 0 ? (pnl / margin) * 100 : 0;
@@ -196,13 +141,21 @@ export default function Futures() {
 
   const filteredMarkets = useMemo(
     () =>
-      markets.filter(
+      (markets || []).filter(
         (m) =>
-          (m?.symbol || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (m?.name || "").toLowerCase().includes(searchQuery.toLowerCase())
+          (m.symbol || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (m.name || "").toLowerCase().includes(searchQuery.toLowerCase())
       ),
     [markets, searchQuery]
   );
+
+  const visiblePositions = useMemo(() => {
+    if (!hideOtherPairs) return positions;
+    return positions.filter((p) => {
+      const clean = (p.pair || p.symbol || "").replace(/[/_-]?(USDT|SAR)$/i, "").toUpperCase();
+      return clean === symbolUpper;
+    });
+  }, [positions, hideOtherPairs, symbolUpper]);
 
   const parsedInputPrice = parseFloat(priceInput);
   const execPriceUsdt =
@@ -213,28 +166,28 @@ export default function Futures() {
       : livePrice;
 
   const qtyNum = parseFloat(amount) || 0;
-  const maxQty = execPriceUsdt > 0 && availableUsdt > 0 ? (availableUsdt * levNum) / execPriceUsdt : 0;
-  const costUsdt = execPriceUsdt > 0 && qtyNum > 0 ? (execPriceUsdt * qtyNum) / levNum : 0;
+  const maxSideQty = execPriceUsdt > 0 && availableUsdt > 0 ? (availableUsdt * levNum) / execPriceUsdt : 0;
+  const marginRequiredUsdt = execPriceUsdt > 0 && qtyNum > 0 ? (execPriceUsdt * qtyNum) / levNum : 0;
 
   const asks = useMemo(
     () =>
       [
-        { price: convertVal(livePrice * 1.00008), amount: 0.004 },
-        { price: convertVal(livePrice * 1.00006), amount: 0.105 },
-        { price: convertVal(livePrice * 1.00004), amount: 0.004 },
-        { price: convertVal(livePrice * 1.00002), amount: 0.004 },
-        { price: convertVal(livePrice * 1.00001), amount: 5.996 },
+        { price: convertVal(livePrice * 1.000018), amount: 0.56 },
+        { price: convertVal(livePrice * 1.000015), amount: 0.017 },
+        { price: convertVal(livePrice * 1.000012), amount: 0.002 },
+        { price: convertVal(livePrice * 1.000008), amount: 0.019 },
+        { price: convertVal(livePrice * 1.000004), amount: 9.686 },
       ].reverse(),
     [livePrice, convertVal]
   );
 
   const bids = useMemo(
     () => [
-      { price: convertVal(livePrice * 0.99998), amount: 8.142 },
-      { price: convertVal(livePrice * 0.99996), amount: 0.191 },
-      { price: convertVal(livePrice * 0.99994), amount: 0.004 },
-      { price: convertVal(livePrice * 0.99991), amount: 0.005 },
-      { price: convertVal(livePrice * 0.99989), amount: 0.004 },
+      { price: convertVal(livePrice * 0.999996), amount: 3.849 },
+      { price: convertVal(livePrice * 0.999992), amount: 0.01 },
+      { price: convertVal(livePrice * 0.999988), amount: 0.03 },
+      { price: convertVal(livePrice * 0.999984), amount: 0.048 },
+      { price: convertVal(livePrice * 0.99998), amount: 0.004 },
     ],
     [livePrice, convertVal]
   );
@@ -248,7 +201,7 @@ export default function Futures() {
     if (execPriceUsdt > 0) {
       const usdtAlloc = (availableUsdt * pct) / 100;
       const coinQty = (usdtAlloc * levNum) / execPriceUsdt;
-      setAmount(coinQty.toFixed(3));
+      setAmount(coinQty.toFixed(4));
     }
   };
 
@@ -257,10 +210,13 @@ export default function Futures() {
     setClosingId(pos.id);
     try {
       const { data } = await api.post(`/positions/${pos.id}/close`);
-      const pnlVal = convertVal(safeNum(data?.pnl, 0));
-      if (typeof refresh === "function") await refresh();
+      const pnlVal = convertVal(Number(data?.pnl || 0));
+      if (typeof refresh === "function") {
+        await refresh();
+      }
       await loadPositions();
-      toast.success(`تم إغلاق الصفقة (${pnlVal >= 0 ? "+" : ""}${pnlVal.toFixed(2)} ${quoteLabel})`);
+      const sign = pnlVal >= 0 ? "+" : "";
+      toast.success(`تم إغلاق الصفقة وتسوية الرصيد (${sign}${pnlVal.toFixed(2)} ${quoteLabel})`);
     } catch (err) {
       toast.error(apiErr(err?.response?.data?.detail || "تعذر إغلاق الصفقة"));
     } finally {
@@ -268,13 +224,12 @@ export default function Futures() {
     }
   };
 
-  const handleSubmitOrder = async (e) => {
-    e.preventDefault();
+  const handleExecute = async () => {
     if (!user) {
-      toast.error("يرجى تسجيل الدخول أولاً");
       navigate("/login");
       return;
     }
+
     const qty = parseFloat(amount);
     if (!amount || isNaN(qty) || qty <= 0) {
       toast.error("يرجى إدخال المبلغ أولاً");
@@ -288,14 +243,14 @@ export default function Futures() {
         {
           id: Date.now(),
           symbol: pairLabel,
-          side: side === "buy" ? "شراء (Long)" : "بيع (Short)",
+          side: side === "buy" ? "شراء / طويل" : "بيع / قصير",
           leverage,
           priceUsdt: execPriceUsdt,
           amount: qty,
         },
         ...prev,
       ]);
-      toast.success("تم تسجيل الطلب الحدي بنجاح");
+      toast.success("تم تسجيل الطلب المعلق بنجاح");
       setAmount("");
       setSliderPct(0);
       return;
@@ -312,10 +267,12 @@ export default function Futures() {
         amount: qty,
         leverage: levNum,
       });
-      if (typeof refresh === "function") await refresh();
+      if (typeof refresh === "function") {
+        await refresh();
+      }
       await loadPositions();
       setActiveTab("positions");
-      toast.success(`تم فتح صفقة ${side === "buy" ? "شراء (Long)" : "بيع (Short)"}`);
+      toast.success(`تم فتح صفقة ${side === "buy" ? "شراء" : "بيع"} بنجاح`);
       setAmount("");
       setSliderPct(0);
     } catch (err) {
@@ -327,47 +284,58 @@ export default function Futures() {
 
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24 text-right select-none">
-      <div className="max-w-3xl mx-auto px-3 pt-2.5 space-y-2">
-        <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-[var(--ax-border)] pb-2 text-xs">
+      <div className="max-w-[540px] mx-auto px-2.5 pt-2 space-y-2">
+        {/* Top Futures Tabs matching reference */}
+        <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-[var(--ax-border)] pb-1.5 text-xs">
           <div className="flex items-center gap-4 whitespace-nowrap">
-            <button
-              type="button"
-              className="text-[var(--ax-text)] font-extrabold border-b-2 border-[#F0B90B] pb-1"
-            >
-              USDⓈ-M
+            <button type="button" className="text-[var(--ax-text)] font-extrabold pb-1">
+              USDⓢ-M
             </button>
             <button
               type="button"
-              onClick={() => toast.info("عقود COIN-M مفعّلة")}
-              className="text-[var(--ax-text2)] hover:text-[var(--ax-text)] pb-1"
+              onClick={() => navigate(`/spot?symbol=${symbolUpper}`)}
+              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] pb-1"
             >
               COIN-M
             </button>
             <button
               type="button"
-              onClick={() => toast.info("عقود الخيارات مفعّلة")}
-              className="text-[var(--ax-text2)] hover:text-[var(--ax-text)] pb-1"
+              onClick={() => toast.info("قسم الخيارات مفعّل")}
+              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] pb-1"
             >
               الخيارات
             </button>
             <button
               type="button"
-              onClick={() => toast.info("مؤشر Smart Money مفعّل")}
-              className="text-[var(--ax-text2)] hover:text-[var(--ax-text)] pb-1 mono"
+              onClick={() => navigate("/markets")}
+              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] pb-1 mono"
             >
               Smart Money
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowCoinModal(true)}
-            className="p-1 text-[var(--ax-text)] shrink-0"
-            aria-label="القائمة"
-          >
-            <Menu size={18} />
-          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              data-testid="futures-theme-toggle"
+              aria-label="تبديل الوضع الليلي والنهاري"
+              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-amber)]"
+            >
+              {isDark ? <Sun size={14} /> : <Moon size={14} />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCoinModal(true)}
+              aria-label="قائمة العقود"
+              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text2)]"
+            >
+              <Menu size={14} />
+            </button>
+          </div>
         </div>
 
+        {/* Pair Header & Chart Icons */}
         <div className="flex items-center justify-between gap-2 py-0.5">
           <div className="flex items-center gap-2">
             <button
@@ -375,15 +343,15 @@ export default function Futures() {
               onClick={() => setShowCoinModal(true)}
               className="flex items-center gap-1.5 font-heading font-extrabold text-lg text-[var(--ax-text)] mono"
             >
-              <ChevronDown size={15} className="text-[var(--ax-text2)]" />
               <span>{pairLabel}</span>
+              <span className="px-1.5 py-0.5 rounded bg-[var(--ax-s2)] text-[11px] font-bold">
+                دائم
+              </span>
+              <ChevronDown size={15} className="text-[var(--ax-text3)]" />
             </button>
-            <span className="px-1.5 py-0.5 rounded bg-[var(--ax-s2)] text-[11px] font-bold text-[var(--ax-text2)]">
-              دائم
-            </span>
-            <span className={`text-xs font-bold mono ${chg >= 0 ? "text-[#0ECB81]" : "text-[#F6465D]"}`}>
+            <span className={`text-xs font-bold mono ${chg >= 0 ? "text-green" : "text-red"}`}>
               {chg >= 0 ? "+" : ""}
-              {chg.toFixed(2).replace(".", ",")}%
+              {chg.toFixed(2)}%
             </span>
           </div>
 
@@ -391,30 +359,33 @@ export default function Futures() {
             <button
               type="button"
               onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
-              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text)] hover:border-[#F0B90B]"
-              title="الشارت"
+              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+              title="فتح صفحة الشارت والشموع"
             >
               <CandlestickChart size={16} />
             </button>
             <button
               type="button"
               onClick={() => navigate(`/chart?symbol=${symbolUpper}&mode=depth`)}
-              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text)]"
+              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
             >
               <MoreHorizontal size={16} />
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-12 gap-3 items-start">
-          <form onSubmit={handleSubmit} className="col-span-7 space-y-2">
-            <div className="grid grid-cols-2 bg-[var(--ax-s2)] p-0.5 rounded-lg border border-[var(--ax-border)]">
+        {/* Main 2-Column Grid: Right Controls (col-7) + Left OrderBook (col-5) */}
+        <div className="grid grid-cols-12 gap-2.5 items-start">
+          {/* Right Form */}
+          <div className="col-span-7 space-y-2">
+            {/* Buy / Sell Segmented Bar */}
+            <div className="grid grid-cols-2 bg-[var(--ax-s1)] p-0.5 rounded-lg border border-[var(--ax-border)]">
               <button
                 type="button"
                 onClick={() => setSide("sell")}
-                className={`py-2 rounded-md text-xs font-extrabold transition ${
+                className={`py-2 rounded-md text-xs font-extrabold transition-all ${
                   side === "sell"
-                    ? "bg-[#F6465D] text-white"
+                    ? "bg-[var(--ax-red)] text-white"
                     : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
                 }`}
               >
@@ -423,9 +394,9 @@ export default function Futures() {
               <button
                 type="button"
                 onClick={() => setSide("buy")}
-                className={`py-2 rounded-md text-xs font-extrabold transition ${
+                className={`py-2 rounded-md text-xs font-extrabold transition-all ${
                   side === "buy"
-                    ? "bg-[#0ECB81] text-white"
+                    ? "bg-[var(--ax-green)] text-white"
                     : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
                 }`}
               >
@@ -433,59 +404,75 @@ export default function Futures() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5">
+            {/* Margin Mode + Leverage + Order Type */}
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 onClick={() => setShowMarginModal(true)}
-                className="bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-md px-2.5 py-2 text-xs font-bold"
+                className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-md px-2 py-1.5 text-[11px] font-bold flex items-center justify-center"
               >
-                {marginType === "Cross" ? "المتبادل" : "معزول"}
+                <span>{marginType === "Cross" ? "المتبادل" : "المعزول"}</span>
               </button>
+
               <button
                 type="button"
                 onClick={() => setShowLeverageModal(true)}
-                className="bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-md px-2.5 py-2 text-xs font-extrabold mono"
+                className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-md px-2 py-1.5 text-[11px] font-extrabold mono flex items-center justify-center"
               >
-                {leverage}
+                <span>{leverage}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowStepModal(true)}
+                className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-md px-2 py-1.5 text-[11px] font-bold flex items-center justify-center"
+              >
+                <span>ثانية</span>
               </button>
             </div>
 
+            {/* Order Type Selector: طلب حدي / طلب السوق */}
             <button
               type="button"
               onClick={() => setShowOrderTypeModal(true)}
-              className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-md px-3 py-2 text-xs font-bold flex items-center justify-between"
+              className="w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-md px-2.5 py-2 text-xs font-bold flex items-center justify-between"
             >
-              <ChevronDown size={13} className="text-[var(--ax-text3)]" />
+              <div className="flex items-center gap-1 text-[var(--ax-text3)]">
+                <ChevronDown size={13} />
+                <span>ⓘ</span>
+              </div>
               <span>{orderType === "Limit" ? "طلب حدي" : "طلب السوق"}</span>
             </button>
 
+            {/* Price Input + BBO */}
             <div className="grid grid-cols-12 gap-1.5">
               <button
                 type="button"
                 onClick={() => setPriceInput(convertVal(livePrice).toFixed(1))}
-                className="col-span-4 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-md py-2 text-xs font-bold mono"
+                className="col-span-4 bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-md py-2 text-xs font-extrabold mono text-[var(--ax-text)]"
               >
                 BBO
               </button>
-              <div className="col-span-8 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-md px-2 py-1.5 flex items-center justify-between">
+              <div className="col-span-8 bg-[var(--ax-s1)] border border-[var(--ax-border)] focus-within:border-[var(--ax-amber)] rounded-md px-2.5 py-1.5 flex flex-col justify-center">
                 <span className="text-[10px] text-[var(--ax-text3)]">سعر ({quoteLabel})</span>
                 <input
                   type="number"
                   step="any"
                   value={priceInput}
                   onChange={(e) => setPriceInput(e.target.value)}
-                  className="w-20 bg-transparent text-left text-xs font-extrabold mono text-[var(--ax-text)] outline-none"
+                  className="w-full bg-transparent text-xs font-extrabold mono text-[var(--ax-text)] outline-none"
                 />
               </div>
             </div>
 
-            <div className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] focus-within:border-[#0ECB81] rounded-md px-2.5 py-2 flex items-center justify-between gap-1">
+            {/* Amount Input with Coin selector */}
+            <div className="w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] focus-within:border-[var(--ax-amber)] rounded-md px-2.5 py-2 flex items-center justify-between gap-1">
               <button
                 type="button"
                 onClick={() => setShowCoinModal(true)}
-                className="inline-flex items-center gap-1 text-xs font-extrabold text-[var(--ax-text)] mono"
+                className="text-xs font-bold text-[var(--ax-text2)] mono flex items-center gap-0.5 shrink-0"
               >
-                <ChevronDown size={12} className="text-[var(--ax-text3)]" />
+                <ChevronDown size={12} />
                 <span>{symbolUpper}</span>
               </button>
               <input
@@ -497,10 +484,11 @@ export default function Futures() {
                   setAmount(e.target.value);
                   setSliderPct(0);
                 }}
-                className="w-full bg-transparent text-left text-xs font-bold mono text-[var(--ax-text)] placeholder:text-[var(--ax-text3)] outline-none"
+                className="w-full bg-transparent text-right text-xs font-bold mono text-[var(--ax-text)] placeholder-[var(--ax-text3)] outline-none"
               />
             </div>
 
+            {/* 5-point Slider */}
             <div className="px-0.5 py-0.5">
               <input
                 type="range"
@@ -509,78 +497,98 @@ export default function Futures() {
                 step="25"
                 value={sliderPct}
                 onChange={(e) => handlePercent(Number(e.target.value))}
-                className="w-full accent-[#1E2329] h-1 bg-[var(--ax-s3)] rounded-lg cursor-pointer"
+                className="w-full accent-[var(--ax-text)] h-1 bg-[var(--ax-s3)] rounded-lg cursor-pointer"
               />
+              <div className="flex justify-between text-[10px] mono text-[var(--ax-text3)]">
+                {[0, 25, 50, 75, 100].map((pct) => (
+                  <span key={pct}>◇</span>
+                ))}
+              </div>
             </div>
 
-            <div className="space-y-1.5 text-xs">
-              <div className="flex items-center justify-between">
+            {/* Available + GTC */}
+            <div className="flex items-center justify-between text-xs pt-0.5">
+              <button
+                type="button"
+                onClick={() => toast.info("نوع التنفيذ: GTC")}
+                className="text-[var(--ax-text2)] font-bold mono flex items-center gap-0.5"
+              >
+                <span>▾ GTC</span>
+              </button>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[var(--ax-text3)]">متاح</span>
                 <button
                   type="button"
                   onClick={() => navigate("/wallet")}
-                  className="inline-flex items-center gap-1 font-bold mono text-[var(--ax-text)]"
+                  className="w-4 h-4 rounded-full bg-[var(--ax-amber)] text-[#1E2329] inline-flex items-center justify-center text-[10px] font-extrabold"
                 >
-                  <span className="w-4 h-4 rounded-full bg-[#F0B90B] text-[#1E2329] inline-flex items-center justify-center text-[10px] font-extrabold">
-                    +
-                  </span>
-                  <span>{availableUsdt > 0 ? fmtPrice(convertVal(availableUsdt)) : "--"}</span>
+                  +
                 </button>
-                <span className="text-[var(--ax-text3)]">متاح</span>
+                <span className="mono font-bold text-[var(--ax-text)]">
+                  {availableDisplay > 0 ? availableDisplay.toFixed(2) : "--"}
+                </span>
               </div>
+            </div>
 
-              <label className="flex items-center justify-end gap-2 text-xs text-[var(--ax-text2)] cursor-pointer">
-                <span>TP / SL</span>
+            {/* Checkboxes: TP/SL & تخفيض فقط */}
+            <div className="space-y-1.5 text-xs pt-0.5">
+              <label className="flex items-center justify-between cursor-pointer text-[var(--ax-text2)]">
+                <span className="border-b border-dotted border-[var(--ax-text3)]">TP / SL</span>
                 <input
                   type="checkbox"
                   checked={tpSlEnabled}
                   onChange={(e) => setTpSlEnabled(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded"
+                  className="w-3.5 h-3.5 rounded bg-[var(--ax-s1)] border-[var(--ax-border)]"
                 />
               </label>
 
-              <label className="flex items-center justify-end gap-2 text-xs text-[var(--ax-text2)] cursor-pointer">
+              <label className="flex items-center justify-between cursor-pointer text-[var(--ax-text2)]">
                 <span>تخفيض فقط</span>
                 <input
                   type="checkbox"
                   checked={reduceOnly}
                   onChange={(e) => setReduceOnly(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded"
+                  className="w-3.5 h-3.5 rounded bg-[var(--ax-s1)] border-[var(--ax-border)]"
                 />
               </label>
             </div>
 
-            <div className="space-y-1 text-xs mono pt-0.5">
-              <div className="flex items-center justify-between">
-                <span className="font-bold">
-                  {maxQty > 0 ? maxQty.toFixed(3).replace(".", ",") : "0,000"} {symbolUpper}
-                </span>
+            {/* Max & Cost */}
+            <div className="space-y-1 text-xs pt-0.5">
+              <div className="flex items-center justify-between mono">
                 <span className="text-[var(--ax-text3)] font-sans">حد أقصى</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="font-bold">
-                  {costUsdt > 0 ? convertVal(costUsdt).toFixed(2).replace(".", ",") : "0,00"} {quoteLabel}
+                <span className="font-bold text-[var(--ax-text)]">
+                  {maxSideQty > 0 ? maxSideQty.toFixed(3) : "0,000"} {symbolUpper}
                 </span>
+              </div>
+              <div className="flex items-center justify-between mono">
                 <span className="text-[var(--ax-text3)] font-sans">التكلفة</span>
+                <span className="font-bold text-[var(--ax-text)]">
+                  {marginRequiredUsdt > 0 ? convertVal(marginRequiredUsdt).toFixed(2) : "0,00"} {quoteLabel}
+                </span>
               </div>
             </div>
 
+            {/* Main CTA Button matching reference */}
             <button
-              type="submit"
+              type="button"
               disabled={submitting}
-              className={`w-full py-2.5 rounded-lg font-extrabold text-sm text-white transition ${
+              onClick={handleExecute}
+              className={`w-full py-3 rounded-lg font-heading font-extrabold text-sm transition-all ${
                 side === "buy"
-                  ? "bg-[#0ECB81] hover:bg-[#0bb874]"
-                  : "bg-[#F6465D] hover:bg-[#e0384e]"
-              } disabled:opacity-60`}
+                  ? "bg-[var(--ax-green)] hover:bg-[var(--ax-green-hover)] text-white"
+                  : "bg-[var(--ax-red)] hover:bg-[var(--ax-red-hover)] text-white"
+              }`}
             >
-              {submitting ? "جارٍ التنفيذ..." : user ? (side === "buy" ? "شراء" : "بيع") : "وثّق حسابك"}
+              {submitting ? "جارٍ التنفيذ..." : user ? (side === "buy" ? "شراء / طويل" : "بيع / قصير") : "وثّق حسابك"}
             </button>
-          </form>
+          </div>
 
+          {/* Left Order Book */}
           <div className="col-span-5 space-y-1">
             <div className="text-[10px] leading-tight pb-1">
               <div className="text-[var(--ax-text3)]">التمويل (8 ساعة) / العد التنازلي</div>
-              <div className="font-bold mono text-[var(--ax-text)] mt-0.5">02:22:19/0,00691%</div>
+              <div className="font-bold text-[var(--ax-text)] mono mt-0.5">02:21:59/0,00692%</div>
             </div>
 
             <div className="flex items-center justify-between text-[10px] text-[var(--ax-text3)] pb-1">
@@ -604,24 +612,24 @@ export default function Futures() {
                       setOrderType("Limit");
                       setPriceInput(ask.price.toFixed(1));
                     }}
-                    className="w-full flex items-center justify-between text-[11px] mono py-[1px] hover:bg-[var(--ax-s2)]"
+                    className="w-full flex items-center justify-between text-[11px] mono py-[1px] hover:bg-[var(--ax-s1)]"
                   >
-                    <span className="text-[var(--ax-text)]">{ask.amount.toFixed(3).replace(".", ",")}</span>
-                    <span className="text-[#F6465D] font-bold">{ask.price.toFixed(1).replace(".", ",")}</span>
+                    <span className="text-[var(--ax-text2)]">{ask.amount.toFixed(3)}</span>
+                    <span className="text-red font-bold">{ask.price.toFixed(1)}</span>
                   </button>
                 ))}
               </div>
             )}
 
-            <div className="py-1.5 my-0.5">
-              <div className={`text-sm font-extrabold mono ${chg >= 0 ? "text-[#0ECB81]" : "text-[#F6465D]"}`}>
-                {convertVal(livePrice).toLocaleString("de-DE", {
+            <div className="py-1 my-0.5">
+              <div className={`text-sm font-extrabold mono ${chg >= 0 ? "text-green" : "text-red"}`}>
+                {convertVal(livePrice).toLocaleString("en-US", {
                   minimumFractionDigits: 1,
                   maximumFractionDigits: 1,
                 })}
               </div>
               <div className="text-[10px] text-[var(--ax-text3)] mono">
-                {convertVal(livePrice * 1.00002).toLocaleString("de-DE", {
+                {convertVal(livePrice * 1.00004).toLocaleString("en-US", {
                   minimumFractionDigits: 1,
                   maximumFractionDigits: 1,
                 })}
@@ -638,10 +646,10 @@ export default function Futures() {
                       setOrderType("Limit");
                       setPriceInput(bid.price.toFixed(1));
                     }}
-                    className="w-full flex items-center justify-between text-[11px] mono py-[1px] hover:bg-[var(--ax-s2)]"
+                    className="w-full flex items-center justify-between text-[11px] mono py-[1px] hover:bg-[var(--ax-s1)]"
                   >
-                    <span className="text-[var(--ax-text)]">{bid.amount.toFixed(3).replace(".", ",")}</span>
-                    <span className="text-[#0ECB81] font-bold">{bid.price.toFixed(1).replace(".", ",")}</span>
+                    <span className="text-[var(--ax-text2)]">{bid.amount.toFixed(3)}</span>
+                    <span className="text-green font-bold">{bid.price.toFixed(1)}</span>
                   </button>
                 ))}
               </div>
@@ -649,26 +657,28 @@ export default function Futures() {
 
             <div className="pt-1.5 space-y-1">
               <div className="flex items-center justify-between text-[10px] mono font-bold">
-                <span className="text-[#F6465D]">42,82%</span>
-                <span className="text-[#0ECB81]">57,18%</span>
+                <span className="text-red">72,55%</span>
+                <span className="text-green">27,45%</span>
               </div>
               <div className="h-1 w-full rounded-full overflow-hidden flex">
-                <div className="w-[42.82%] bg-[#F6465D]" />
-                <div className="w-[57.18%] bg-[#0ECB81]" />
+                <div className="w-[72.5%] bg-[var(--ax-red)]" />
+                <div className="w-[27.5%] bg-[var(--ax-green)]" />
               </div>
 
               <div className="flex items-center justify-between pt-1">
                 <button
                   type="button"
                   onClick={() => setShowStepModal(true)}
-                  className="px-2 py-0.5 rounded bg-[var(--ax-s2)] text-[11px] mono font-bold"
+                  className="px-2 py-0.5 rounded bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[11px] mono text-[var(--ax-text)] flex items-center gap-1"
                 >
-                  {orderBookStep} ▾
+                  <span>{orderBookStep}</span>
+                  <ChevronDown size={11} />
                 </button>
                 <button
                   type="button"
                   onClick={() => setOrderBookMode((m) => (m === "both" ? "asks" : m === "asks" ? "bids" : "both"))}
-                  className="p-1 rounded bg-[var(--ax-s2)] text-[#0ECB81]"
+                  className="p-1 rounded bg-[var(--ax-s1)] border border-[var(--ax-border)] text-green"
+                  title="تبديل عرض دفتر الأوامر"
                 >
                   <SlidersHorizontal size={12} />
                 </button>
@@ -677,27 +687,28 @@ export default function Futures() {
           </div>
         </div>
 
-        <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 space-y-3">
+        {/* Bottom Positions / Open Orders / Bots matching reference */}
+        <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-3 space-y-2.5">
           <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2 text-xs font-bold">
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => setActiveTab("positions")}
                 className={
                   activeTab === "positions"
-                    ? "text-[var(--ax-text)] font-extrabold border-b-2 border-[#F0B90B] pb-1"
-                    : "text-[var(--ax-text3)] pb-1"
+                    ? "text-[var(--ax-text)] border-b-2 border-[var(--ax-amber)] pb-1 whitespace-nowrap"
+                    : "text-[var(--ax-text3)] pb-1 whitespace-nowrap"
                 }
               >
-                الصفقات ({positions.length})
+                الصفقات ({visiblePositions.length})
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("open")}
                 className={
                   activeTab === "open"
-                    ? "text-[var(--ax-text)] font-extrabold border-b-2 border-[#F0B90B] pb-1"
-                    : "text-[var(--ax-text3)] pb-1"
+                    ? "text-[var(--ax-text)] border-b-2 border-[var(--ax-amber)] pb-1 whitespace-nowrap"
+                    : "text-[var(--ax-text3)] pb-1 whitespace-nowrap"
                 }
               >
                 الطلبات المفتوحة ({openOrders.length})
@@ -707,51 +718,61 @@ export default function Futures() {
                 onClick={() => setActiveTab("bots")}
                 className={
                   activeTab === "bots"
-                    ? "text-[var(--ax-text)] font-extrabold border-b-2 border-[#F0B90B] pb-1"
-                    : "text-[var(--ax-text3)] pb-1"
+                    ? "text-[var(--ax-text)] border-b-2 border-[var(--ax-amber)] pb-1 whitespace-nowrap"
+                    : "text-[var(--ax-text3)] pb-1 whitespace-nowrap"
                 }
               >
                 البوتات
               </button>
             </div>
-            <button type="button" onClick={loadPositions} disabled={loadingPos} className="text-[var(--ax-text3)]">
+            <button type="button" onClick={loadPositions} disabled={loadingPos} className="text-[var(--ax-text3)] hover:text-[var(--ax-text)]">
               <RefreshCw size={13} className={loadingPos ? "animate-spin" : ""} />
             </button>
           </div>
 
-          {activeTab === "positions" && positions.length === 0 && (
-            <div className="py-6 text-center space-y-1.5">
-              <div className="w-11 h-11 mx-auto rounded-xl bg-[var(--ax-s2)] flex items-center justify-center text-[var(--ax-text3)] text-lg font-bold">
-                !
+          <label className="flex items-center justify-end gap-2 text-xs text-[var(--ax-text2)] cursor-pointer">
+            <span>إخفاء الأزواج الأخرى</span>
+            <input
+              type="checkbox"
+              checked={hideOtherPairs}
+              onChange={(e) => setHideOtherPairs(e.target.checked)}
+              className="w-3.5 h-3.5 rounded bg-[var(--ax-s2)] border-[var(--ax-border)]"
+            />
+          </label>
+
+          {activeTab === "positions" && visiblePositions.length === 0 && (
+            <div className="py-5 flex flex-col items-center justify-center text-center">
+              <div className="w-11 h-11 rounded-xl bg-[var(--ax-s2)] flex items-center justify-center text-[var(--ax-text3)] mb-1.5">
+                <ShieldAlert size={20} />
               </div>
               <div className="text-xs text-[var(--ax-text3)]">لا توجد صفقات</div>
             </div>
           )}
 
           {activeTab === "positions" &&
-            positions.map((pos) => {
+            visiblePositions.map((pos) => {
               const { pnl, roePct, mktPrice, isLong, margin } = calcPositionPnl(pos);
               const isProfit = pnl >= 0;
               const displayPnl = convertVal(pnl);
               return (
                 <div
                   key={pos.id}
-                  className="p-2.5 rounded-lg bg-[var(--ax-s2)] flex justify-between items-center text-xs"
+                  className="p-2.5 rounded-lg bg-[var(--ax-s2)] border border-[var(--ax-border)] flex justify-between items-center text-xs"
                 >
                   <div>
                     <div className="font-bold flex items-center gap-2">
                       <span className="mono">{(pos.pair || pos.symbol || `${symbolUpper}/USDT`).replace("/", "")}</span>
-                      <span className={isLong ? "text-[#0ECB81]" : "text-[#F6465D]"}>
-                        {isLong ? "Long" : "Short"}
+                      <span className={isLong ? "text-green" : "text-red"}>
+                        {isLong ? "طويل (Long)" : "قصير (Short)"}
                       </span>
-                      <span className="mono text-[#F0B90B]">{pos.leverage || 1}x</span>
+                      <span className="mono text-cyan">{pos.leverage || 1}x</span>
                     </div>
-                    <div className="text-[var(--ax-text3)] mono mt-0.5">
+                    <div className="text-[var(--ax-text2)] mono mt-0.5">
                       الهامش: {fmtVal(margin)} | الدخول: {fmtVal(pos.entry_price)} | الحالي: {fmtVal(mktPrice)}
                     </div>
                   </div>
                   <div className="text-left">
-                    <div className={`mono font-bold ${isProfit ? "text-[#0ECB81]" : "text-[#F6465D]"}`}>
+                    <div className={`mono font-bold ${isProfit ? "text-green" : "text-red"}`}>
                       {isProfit ? "+" : ""}
                       {displayPnl.toFixed(2)} {quoteLabel} ({isProfit ? "+" : ""}
                       {roePct.toFixed(2)}%)
@@ -760,7 +781,7 @@ export default function Futures() {
                       type="button"
                       disabled={closingId === pos.id}
                       onClick={() => handleClosePosition(pos)}
-                      className="mt-1 px-2.5 py-1 rounded bg-[#F6465D]/15 text-[#F6465D] font-bold"
+                      className="mt-1 px-2.5 py-1 rounded bg-[var(--ax-red)]/15 text-red font-bold"
                     >
                       {closingId === pos.id ? "جارٍ الإغلاق..." : "إغلاق"}
                     </button>
@@ -770,25 +791,24 @@ export default function Futures() {
             })}
 
           {activeTab === "open" && openOrders.length === 0 && (
-            <div className="py-6 text-center text-xs text-[var(--ax-text3)]">لا توجد طلبات مفتوحة</div>
+            <div className="py-5 text-center text-xs text-[var(--ax-text3)]">لا توجد طلبات مفتوحة حالياً</div>
           )}
-
           {activeTab === "open" &&
             openOrders.map((o) => (
               <div
                 key={o.id}
-                className="p-2.5 rounded-lg bg-[var(--ax-s2)] flex justify-between items-center text-xs mono"
+                className="p-2.5 rounded-lg bg-[var(--ax-s2)] border border-[var(--ax-border)] flex justify-between items-center text-xs mono"
               >
                 <div>
                   <span className="font-bold">{o.symbol}</span> — <span>{o.side}</span>
-                  <div className="text-[var(--ax-text3)] mt-0.5">
+                  <div className="text-[var(--ax-text2)] mt-0.5">
                     السعر: {fmtVal(o.priceUsdt)} | الكمية: {o.amount} | الرافعة: {o.leverage}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setOpenOrders((prev) => prev.filter((item) => item.id !== o.id))}
-                  className="px-2.5 py-1 rounded bg-[var(--ax-s3)] text-xs font-bold"
+                  className="px-2.5 py-1 rounded bg-[var(--ax-s3)] text-[var(--ax-text)]"
                 >
                   إلغاء
                 </button>
@@ -796,25 +816,29 @@ export default function Futures() {
             ))}
 
           {activeTab === "bots" && (
-            <div className="py-6 text-center text-xs text-[var(--ax-text3)]">لا توجد بوتات نشطة حالياً</div>
+            <div className="py-5 text-center text-xs text-[var(--ax-text3)]">لا توجد بوتات نشطة حالياً</div>
           )}
         </div>
 
+        {/* Chart Drawer Bar matching reference */}
         <button
           type="button"
           onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
-          className="w-full rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-3.5 py-2.5 flex items-center justify-between text-xs hover:border-[#F0B90B]"
+          className="w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs hover:border-[var(--ax-border-active)]"
         >
-          <span className="text-[var(--ax-text3)] font-bold">▴</span>
-          <span className="font-bold text-[var(--ax-text)] mono">
-            دائم {pairLabel} الرسم البياني
+          <span className="flex items-center gap-1 text-[var(--ax-text2)] font-semibold">
+            <ChevronUp size={14} />
+          </span>
+          <span className="flex items-center gap-2 font-bold text-[var(--ax-text)] mono">
+            <span>دائم {pairLabel} الرسم البياني</span>
+            <CandlestickChart size={15} className="text-[var(--ax-text2)]" />
           </span>
         </button>
       </div>
 
       {showCoinModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
           onClick={() => setShowCoinModal(false)}
         >
           <div
@@ -834,12 +858,12 @@ export default function Futures() {
                 placeholder="ابحث عن عملة..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-sm outline-none"
+                className="w-full bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-sm outline-none"
               />
             </div>
             <div className="flex-1 overflow-y-auto divide-y divide-[var(--ax-border)]">
               {filteredMarkets.map((m) => {
-                const mChg = safeNum(m?.price_change_percentage_24h, 0);
+                const mChg = Number(m.price_change_percentage_24h || 0);
                 return (
                   <button
                     type="button"
@@ -854,12 +878,13 @@ export default function Futures() {
                     <div className="flex items-center gap-2">
                       {m.image && <img src={m.image} alt={m.symbol} className="w-6 h-6 rounded-full" />}
                       <span className="font-bold text-sm mono">
-                        {(m.symbol || "").toUpperCase()}{quoteLabel}
+                        {(m.symbol || "").toUpperCase()}
+                        {quoteLabel}
                       </span>
                     </div>
                     <div className="text-left mono text-xs">
-                      <div>{fmtVal(m.live_price ?? m.current_price)}</div>
-                      <div className={mChg >= 0 ? "text-[#0ECB81]" : "text-[#F6465D]"}>
+                      <div>{fmtVal(m.live_price)}</div>
+                      <div className={mChg >= 0 ? "text-green" : "text-red"}>
                         {mChg >= 0 ? "+" : ""}
                         {mChg.toFixed(2)}%
                       </div>
@@ -874,7 +899,7 @@ export default function Futures() {
 
       {showLeverageModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
           onClick={() => setShowLeverageModal(false)}
         >
           <div
@@ -893,8 +918,8 @@ export default function Futures() {
                   }}
                   className={`py-2 rounded-xl text-xs font-bold mono border ${
                     leverage.toLowerCase() === lvl.toLowerCase()
-                      ? "border-[#F0B90B] bg-[#F0B90B]/15 text-[#F0B90B]"
-                      : "border-[var(--ax-border)] bg-[var(--ax-s2)]"
+                      ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)]"
+                      : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text)]"
                   }`}
                 >
                   {lvl}
@@ -907,7 +932,7 @@ export default function Futures() {
 
       {showMarginModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
           onClick={() => setShowMarginModal(false)}
         >
           <div
@@ -917,7 +942,7 @@ export default function Futures() {
             <h3 className="font-bold text-sm mb-2">اختر وضع الهامش</h3>
             {[
               { id: "Cross", label: "المتبادل (Cross)" },
-              { id: "Isolated", label: "معزول (Isolated)" },
+              { id: "Isolated", label: "المعزول (Isolated)" },
             ].map((item) => (
               <button
                 type="button"
@@ -928,8 +953,8 @@ export default function Futures() {
                 }}
                 className={`w-full py-2.5 rounded-xl text-xs font-bold border ${
                   marginType === item.id
-                    ? "border-[#F0B90B] bg-[#F0B90B]/15 text-[#F0B90B]"
-                    : "border-[var(--ax-border)] bg-[var(--ax-s2)]"
+                    ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)]"
+                    : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text)]"
                 }`}
               >
                 {item.label}
@@ -941,7 +966,7 @@ export default function Futures() {
 
       {showOrderTypeModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
           onClick={() => setShowOrderTypeModal(false)}
         >
           <div
@@ -962,8 +987,8 @@ export default function Futures() {
                 }}
                 className={`w-full py-2.5 rounded-xl text-xs font-bold border ${
                   orderType === item.id
-                    ? "border-[#F0B90B] bg-[#F0B90B]/15 text-[#F0B90B]"
-                    : "border-[var(--ax-border)] bg-[var(--ax-s2)]"
+                    ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)]"
+                    : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text)]"
                 }`}
               >
                 {item.label}
@@ -975,7 +1000,7 @@ export default function Futures() {
 
       {showStepModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
           onClick={() => setShowStepModal(false)}
         >
           <div
@@ -994,8 +1019,8 @@ export default function Futures() {
                   }}
                   className={`py-2 rounded-lg text-xs font-bold mono border ${
                     orderBookStep === st
-                      ? "border-[#F0B90B] bg-[#F0B90B]/15 text-[#F0B90B]"
-                      : "border-[var(--ax-border)] bg-[var(--ax-s2)]"
+                      ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)]"
+                      : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text)]"
                   }`}
                 >
                   {st}
@@ -1005,8 +1030,6 @@ export default function Futures() {
           </div>
         </div>
       )}
-
-      <BottomNav />
     </div>
   );
 }

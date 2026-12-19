@@ -12,16 +12,21 @@ import {
   Plus,
   Minus,
   Info,
+  ClipboardList,
+  ChevronUp,
   Menu,
-  SlidersHorizontal,
+  ArrowUpDown,
+  Sun,
+  Moon,
 } from "lucide-react";
-import BottomNav from "../components/BottomNav";
+import { useThemeMode } from "../components/Layout";
 
 export default function Spot() {
   const { markets, preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { isDark, toggleTheme } = useThemeMode();
 
   const initialSymbol = (searchParams.get("symbol") || "BTC").toUpperCase();
   const initialSide = searchParams.get("side") === "sell" ? "sell" : "buy";
@@ -33,29 +38,30 @@ export default function Spot() {
         id: "bitcoin",
         symbol: "btc",
         name: "Bitcoin",
-        live_price: 47187.52,
-        price_change_percentage_24h: 7.49,
+        live_price: 47232.83,
+        price_change_percentage_24h: 7.41,
       }
     );
   });
 
-  const [side, setSide] = useState(initialSide);
-  const [orderType, setOrderType] = useState("Market");
-  const [priceInput, setPriceInput] = useState("47187.52");
+  const [side, setSide] = useState(initialSide); // buy | sell
+  const [orderType, setOrderType] = useState("Market"); // Market | Limit
+  const [priceInput, setPriceInput] = useState("47232.83");
   const [amount, setAmount] = useState("");
   const [totalUsdt, setTotalUsdt] = useState("");
   const [sliderPct, setSliderPct] = useState(0);
   const [slippageEnabled, setSlippageEnabled] = useState(false);
-  const [paperTrading, setPaperTrading] = useState(false);
+  const [mockTrading, setMockTrading] = useState(false);
+  const [bookStep, setBookStep] = useState("0,01");
 
   const [showCoinModal, setShowCoinModal] = useState(false);
   const [showOrderTypeModal, setShowOrderTypeModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const [activeTab, setActiveTab] = useState("open");
+  const [activeTab, setActiveTab] = useState("open"); // open | balances | bots
   const [openOrders, setOpenOrders] = useState([]);
   const [executedOrders, setExecutedOrders] = useState([]);
-  const [showChartBar, setShowChartBar] = useState(true);
+  const [hideOtherPairs, setHideOtherPairs] = useState(false);
 
   useEffect(() => {
     if (!markets?.length) return;
@@ -65,8 +71,8 @@ export default function Spot() {
     });
   }, [markets]);
 
-  const currentPrice = Number(selectedCoin?.live_price || 47187.52);
-  const chg = Number(selectedCoin?.price_change_percentage_24h || 7.49);
+  const currentPrice = Number(selectedCoin?.live_price || 47232.83);
+  const chg = Number(selectedCoin?.price_change_percentage_24h || 7.41);
   const symbolUpper = (selectedCoin?.symbol || "BTC").toUpperCase();
   const quoteLabel = isSar ? "SAR" : "USDT";
   const pairLabel = `${symbolUpper}/${quoteLabel}`;
@@ -77,7 +83,7 @@ export default function Spot() {
   useEffect(() => {
     if (currentPrice > 0) {
       const disp = convertVal(currentPrice);
-      setPriceInput(disp.toFixed(2));
+      setPriceInput(disp.toFixed(disp >= 100 ? 2 : 4));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbolUpper, preferredCurrency, sarRate]);
@@ -104,22 +110,22 @@ export default function Spot() {
 
   const asks = useMemo(
     () => [
-      { price: convertVal(currentPrice * 1.00023), amount: 0.25842 },
-      { price: convertVal(currentPrice * 1.00021), amount: 0.00011 },
-      { price: convertVal(currentPrice * 1.00018), amount: 0.63078 },
-      { price: convertVal(currentPrice * 1.00015), amount: 0.00110 },
-      { price: convertVal(currentPrice * 1.00012), amount: 2.80929 },
+      { price: convertVal(currentPrice * 1.00015), amount: 0.00011 },
+      { price: convertVal(currentPrice * 1.00012), amount: 0.00022 },
+      { price: convertVal(currentPrice * 1.00008), amount: 0.00012 },
+      { price: convertVal(currentPrice * 1.00004), amount: 0.00044 },
+      { price: convertVal(currentPrice * 1.00001), amount: 0.9561 },
     ],
     [currentPrice, convertVal]
   );
 
   const bids = useMemo(
     () => [
-      { price: convertVal(currentPrice * 0.99998), amount: 0.86183 },
-      { price: convertVal(currentPrice * 0.99995), amount: 0.00011 },
-      { price: convertVal(currentPrice * 0.99991), amount: 0.00022 },
-      { price: convertVal(currentPrice * 0.99988), amount: 0.00011 },
-      { price: convertVal(currentPrice * 0.99985), amount: 0.00023 },
+      { price: convertVal(currentPrice * 0.99998), amount: 3.11743 },
+      { price: convertVal(currentPrice * 0.99995), amount: 0.00278 },
+      { price: convertVal(currentPrice * 0.9999), amount: 0.00022 },
+      { price: convertVal(currentPrice * 0.99985), amount: 0.00011 },
+      { price: convertVal(currentPrice * 0.9998), amount: 0.00204 },
     ],
     [currentPrice, convertVal]
   );
@@ -148,6 +154,17 @@ export default function Spot() {
     }
   };
 
+  const handleAmountInput = (val) => {
+    setAmount(val);
+    setSliderPct(0);
+    const n = parseFloat(val);
+    if (!isNaN(n) && n >= 0 && execPriceDisplay > 0) {
+      setTotalUsdt((n * execPriceDisplay).toFixed(2));
+    } else {
+      setTotalUsdt("");
+    }
+  };
+
   const handleTotalInput = (val) => {
     setTotalUsdt(val);
     setSliderPct(0);
@@ -161,8 +178,8 @@ export default function Spot() {
 
   const stepAmount = (dir) => {
     const cur = parseFloat(amount) || 0;
-    const next = Math.max(0, cur + dir * 0.01);
-    setAmount(next === 0 ? "" : next.toFixed(4));
+    const next = Math.max(0, cur + dir * 0.1);
+    setAmount(next === 0 ? "" : next.toFixed(2));
     if (next > 0 && execPriceDisplay > 0) {
       setTotalUsdt((next * execPriceDisplay).toFixed(2));
     }
@@ -175,21 +192,23 @@ export default function Spot() {
       navigate("/login");
       return;
     }
-    const qty = parseFloat(amount) || (parseFloat(totalUsdt) > 0 && execPriceDisplay > 0 ? parseFloat(totalUsdt) / execPriceDisplay : 0);
-    if (!qty || isNaN(qty) || qty <= 0) {
-      toast.error("يرجى إدخال مقدار صحيح أكبر من صفر");
+    const qty = parseFloat(amount);
+    const tot = parseFloat(totalUsdt);
+    const effectiveQty = qty > 0 ? qty : tot > 0 && execPriceDisplay > 0 ? tot / execPriceDisplay : 0;
+
+    if (!effectiveQty || isNaN(effectiveQty) || effectiveQty <= 0) {
+      toast.error("يرجى إدخال مقدار أو إجمالي صحيح أكبر من صفر");
       return;
     }
 
-    const totalUsdtVal = qty * execPriceUsdt;
-
+    const totalUsdtVal = effectiveQty * execPriceUsdt;
     const record = {
       id: Date.now(),
       pair: pairLabel,
       side: side === "buy" ? "شراء" : "بيع",
       type: orderType === "Limit" ? "الحد" : "السوق",
       priceUsdt: execPriceUsdt,
-      amount: qty,
+      amount: effectiveQty,
       totalUsdt: totalUsdtVal,
       time: new Date().toLocaleTimeString("ar-EG"),
     };
@@ -207,61 +226,70 @@ export default function Spot() {
     setSliderPct(0);
   };
 
-  const maxBuyCoin = execPriceUsdt > 0 ? (availableUsdt / execPriceUsdt).toFixed(3) : "0";
-
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24 text-right select-none">
-      <div className="max-w-3xl mx-auto px-3 pt-2.5 space-y-2.5">
-        {/* Top Sub-Nav matching screenshot */}
-        <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-[var(--ax-border)] pb-2 text-xs">
-          <div className="flex items-center gap-4 whitespace-nowrap">
+      <div className="max-w-[540px] mx-auto px-3 pt-2.5 space-y-2.5">
+        {/* Top Navigation Bar matching reference */}
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--ax-border)] pb-1.5 text-xs">
+          <div className="flex items-center gap-4 overflow-x-auto no-scrollbar whitespace-nowrap">
             <button
               type="button"
-              onClick={() => navigate("/wallet")}
-              className="text-[var(--ax-text2)] hover:text-[var(--ax-text)] pb-1"
+              onClick={() => navigate("/markets")}
+              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] pb-1"
             >
               تحويل العملة
             </button>
             <button
               type="button"
-              className="text-[var(--ax-text)] font-extrabold border-b-2 border-[#F0B90B] pb-1"
+              className="text-[var(--ax-text)] font-extrabold border-b-2 border-[var(--ax-amber)] pb-1"
             >
               التداول الفوري
             </button>
             <button
               type="button"
               onClick={() => navigate(`/futures?symbol=${symbolUpper}`)}
-              className="text-[var(--ax-text2)] hover:text-[var(--ax-text)] pb-1"
+              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] pb-1"
             >
               الأسهم
             </button>
             <button
               type="button"
-              onClick={() => navigate("/markets")}
-              className="text-[var(--ax-text2)] hover:text-[var(--ax-text)] pb-1"
+              onClick={() => toast.info("قسم توقع مفعّل")}
+              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] pb-1"
             >
-              توقّع
+              توقع
             </button>
             <button
               type="button"
-              onClick={() => toast.info("قسم Alpha مفعّل")}
-              className="text-[var(--ax-text2)] hover:text-[var(--ax-text)] pb-1"
+              onClick={() => setShowCoinModal(true)}
+              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] pb-1 mono"
             >
               Alpha
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowCoinModal(true)}
-            className="p-1 text-[var(--ax-text)] shrink-0"
-            aria-label="القائمة"
-          >
-            <Menu size={18} />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              data-testid="spot-theme-toggle"
+              aria-label="تبديل الوضع الليلي والنهاري"
+              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-amber)]"
+            >
+              {isDark ? <Sun size={14} /> : <Moon size={14} />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCoinModal(true)}
+              aria-label="قائمة الأزواج"
+              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text2)]"
+            >
+              <Menu size={14} />
+            </button>
+          </div>
         </div>
 
-        {/* Pair & % Header */}
+        {/* Pair Header & Chart Icons */}
         <div className="flex items-center justify-between gap-2 py-0.5">
           <div className="flex items-center gap-2">
             <button
@@ -269,12 +297,12 @@ export default function Spot() {
               onClick={() => setShowCoinModal(true)}
               className="flex items-center gap-1.5 font-heading font-extrabold text-lg text-[var(--ax-text)]"
             >
-              <ChevronDown size={16} className="text-[var(--ax-text2)]" />
               <span className="mono">{pairLabel}</span>
+              <ChevronDown size={16} className="text-[var(--ax-text3)]" />
             </button>
-            <span className={`text-xs font-bold mono ${chg >= 0 ? "text-[#0ECB81]" : "text-[#F6465D]"}`}>
+            <span className={`text-xs font-bold mono ${chg >= 0 ? "text-green" : "text-red"}`}>
               {chg >= 0 ? "+" : ""}
-              {chg.toFixed(2).replace(".", ",")}%
+              {chg.toFixed(2)}%
             </span>
           </div>
 
@@ -282,7 +310,7 @@ export default function Spot() {
             <button
               type="button"
               onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
-              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text)] hover:border-[#F0B90B]"
+              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
               title="فتح صفحة الشارت والشموع"
             >
               <CandlestickChart size={16} />
@@ -290,45 +318,45 @@ export default function Spot() {
             <button
               type="button"
               onClick={() => navigate(`/chart?symbol=${symbolUpper}&mode=depth`)}
-              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text)]"
+              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
             >
               <MoreHorizontal size={16} />
             </button>
           </div>
         </div>
 
-        {/* Paper Trading toggle row */}
+        {/* Mock trading toggle row */}
         <div className="flex items-center justify-between text-xs py-0.5">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 text-[var(--ax-text2)]">
+            <span>التداول الاقتراضي</span>
             <button
               type="button"
-              onClick={() => setPaperTrading((v) => !v)}
-              className={`w-9 h-5 rounded-full transition p-0.5 ${
-                paperTrading ? "bg-[#0ECB81]" : "bg-[var(--ax-s3)]"
+              onClick={() => setMockTrading((v) => !v)}
+              className={`w-9 h-5 rounded-full transition-colors p-0.5 ${
+                mockTrading ? "bg-[var(--ax-green)]" : "bg-[var(--ax-s3)]"
               }`}
             >
               <div
                 className={`w-4 h-4 rounded-full bg-white transition-transform ${
-                  paperTrading ? "-translate-x-4" : "translate-x-0"
+                  mockTrading ? "-translate-x-4" : "translate-x-0"
                 }`}
               />
             </button>
-            <span className="text-[var(--ax-text2)] font-medium">التداول الافتراضي</span>
           </div>
+          <span className="text-[11px] text-[var(--ax-text3)] mono">{preferredCurrency}</span>
         </div>
 
-        {/* Two-column Spot Trading Form + Order Book */}
-        <div className="grid grid-cols-12 gap-3 items-start">
-          {/* Right/Main Column: Buy/Sell + Order Form */}
-          <form onSubmit={handleSubmit} className="col-span-7 space-y-2.5">
-            {/* شراء | بيع */}
-            <div className="grid grid-cols-2 bg-[var(--ax-s2)] p-0.5 rounded-lg border border-[var(--ax-border)]">
+        {/* Main 2-Column Grid: Right Form (col-7) + Left OrderBook (col-5) */}
+        <div className="grid grid-cols-12 gap-2.5 items-start">
+          {/* Right: Buy / Sell Form */}
+          <div className="col-span-7 space-y-2.5">
+            <div className="grid grid-cols-2 bg-[var(--ax-s1)] p-0.5 rounded-lg border border-[var(--ax-border)]">
               <button
                 type="button"
                 onClick={() => setSide("sell")}
                 className={`py-2 rounded-md text-xs font-extrabold transition-all ${
                   side === "sell"
-                    ? "bg-[#F6465D] text-white"
+                    ? "bg-[var(--ax-red)] text-white"
                     : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
                 }`}
               >
@@ -339,7 +367,7 @@ export default function Spot() {
                 onClick={() => setSide("buy")}
                 className={`py-2 rounded-md text-xs font-extrabold transition-all ${
                   side === "buy"
-                    ? "bg-[#0ECB81] text-white"
+                    ? "bg-[var(--ax-green)] text-white"
                     : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
                 }`}
               >
@@ -347,134 +375,165 @@ export default function Spot() {
               </button>
             </div>
 
-            {/* Order Type Dropdown */}
-            <button
-              type="button"
-              onClick={() => setShowOrderTypeModal(true)}
-              className="w-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] rounded-lg px-3 py-2.5 text-xs font-bold flex items-center justify-between"
-            >
-              <div className="flex items-center gap-1.5 text-[var(--ax-text3)]">
-                <ChevronDown size={14} />
-                <Info size={14} />
-              </div>
-              <span className="text-[var(--ax-text)]">
-                {orderType === "Limit" ? "طلب حدي" : "طلب السوق"}
-              </span>
-            </button>
+            <form onSubmit={handleSubmit} className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowOrderTypeModal(true)}
+                className="w-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-3 py-2.5 text-xs font-bold flex items-center justify-between"
+              >
+                <div className="flex items-center gap-1 text-[var(--ax-text3)]">
+                  <ChevronDown size={13} />
+                  <Info size={13} />
+                </div>
+                <span className="text-[var(--ax-text)]">
+                  {orderType === "Market" ? "طلب السوق" : "طلب حدي"}
+                </span>
+              </button>
 
-            {orderType === "Limit" && (
-              <div className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-2.5 py-2 flex items-center justify-between gap-1">
-                <button type="button" onClick={() => stepAmount(-1)} className="text-[var(--ax-text3)]">
-                  <Minus size={14} />
-                </button>
+              {orderType === "Limit" && (
+                <div className="w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-lg px-2.5 py-2 flex items-center justify-between gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPriceInput((p) =>
+                        Math.max(0.0001, (parseFloat(p) || execPriceDisplay) - 0.1).toFixed(2)
+                      )
+                    }
+                    className="text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+                  >
+                    <Minus size={13} />
+                  </button>
+                  <input
+                    type="number"
+                    step="any"
+                    value={priceInput}
+                    onChange={(e) => setPriceInput(e.target.value)}
+                    className="w-full bg-transparent text-center text-xs font-extrabold mono text-[var(--ax-text)] outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPriceInput(((parseFloat(priceInput) || execPriceDisplay) + 0.1).toFixed(2))
+                    }
+                    className="text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+              )}
+
+              {/* Total / Amount Input */}
+              <div className="w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] focus-within:border-[var(--ax-amber)] rounded-lg px-2.5 py-2.5 flex items-center justify-between gap-1.5">
                 <input
                   type="number"
                   step="any"
-                  value={priceInput}
-                  onChange={(e) => setPriceInput(e.target.value)}
-                  className="w-full bg-transparent text-center text-xs font-extrabold mono text-[var(--ax-text)] outline-none"
+                  placeholder={side === "buy" ? "الإجمالي" : `المبلغ(${symbolUpper})`}
+                  value={side === "buy" ? totalUsdt : amount}
+                  onChange={(e) =>
+                    side === "buy" ? handleTotalInput(e.target.value) : handleAmountInput(e.target.value)
+                  }
+                  className="w-full bg-transparent text-right text-xs font-bold mono text-[var(--ax-text)] placeholder-[var(--ax-text3)] outline-none"
                 />
-                <button type="button" onClick={() => stepAmount(1)} className="text-[var(--ax-text3)]">
-                  <Plus size={14} />
-                </button>
-              </div>
-            )}
-
-            {/* Total / Amount Input with quote selector */}
-            <div className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] focus-within:border-[#0ECB81] rounded-lg px-3 py-2.5 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setShowCoinModal(true)}
-                className="inline-flex items-center gap-1 text-xs font-bold text-[var(--ax-text)] mono shrink-0"
-              >
-                <ChevronDown size={13} className="text-[var(--ax-text3)]" />
-                <span>{quoteLabel}</span>
-              </button>
-              <input
-                type="number"
-                step="any"
-                placeholder="الإجمالي"
-                value={totalUsdt}
-                onChange={(e) => handleTotalInput(e.target.value)}
-                className="w-full bg-transparent text-left text-xs font-bold mono text-[var(--ax-text)] placeholder:text-[var(--ax-text3)] outline-none"
-              />
-            </div>
-
-            {/* Diamond Slider */}
-            <div className="px-0.5 py-1">
-              <input
-                type="range"
-                min="0"
-                max="100"
-                step="25"
-                value={sliderPct}
-                onChange={(e) => handlePercent(Number(e.target.value))}
-                className="w-full accent-[#1E2329] h-1 bg-[var(--ax-s3)] rounded-lg cursor-pointer"
-              />
-            </div>
-
-            {/* Slippage Checkbox */}
-            <label className="flex items-center justify-end gap-2 text-xs text-[var(--ax-text2)] cursor-pointer">
-              <span>نسبة تحمل الانزلاق</span>
-              <input
-                type="checkbox"
-                checked={slippageEnabled}
-                onChange={(e) => setSlippageEnabled(e.target.checked)}
-                className="w-4 h-4 rounded border-[var(--ax-border)]"
-              />
-            </label>
-
-            {/* Balances & Info Lines */}
-            <div className="space-y-1.5 text-xs pt-0.5">
-              <div className="flex items-center justify-between">
                 <button
                   type="button"
-                  onClick={() => navigate("/wallet")}
-                  className="inline-flex items-center gap-1 font-bold mono text-[var(--ax-text)]"
+                  onClick={() => setShowCoinModal(true)}
+                  className="text-xs font-bold text-[var(--ax-text2)] mono flex items-center gap-0.5 shrink-0"
                 >
-                  <span className="w-4 h-4 rounded-full bg-[#F0B90B] text-[#1E2329] inline-flex items-center justify-center text-[10px] font-extrabold">
-                    +
-                  </span>
-                  <span>
-                    {side === "buy"
-                      ? `${fmtPrice(availableDisplayQuote)} ${quoteLabel}`
-                      : `${fmtPrice(availableCoin)} ${symbolUpper}`}
-                  </span>
+                  <span>{side === "buy" ? quoteLabel : symbolUpper}</span>
+                  <ChevronDown size={12} />
                 </button>
-                <span className="text-[var(--ax-text3)]">متاح ▾</span>
               </div>
 
-              <div className="flex items-center justify-between">
-                <span className="font-bold mono text-[var(--ax-text)]">
-                  {availableUsdt > 0 ? maxBuyCoin : 0} {symbolUpper}
-                </span>
-                <span className="text-[var(--ax-text3)] border-b border-dotted border-[var(--ax-text3)]">
-                  الحد الأقصى للشراء
-                </span>
+              {/* Percentage Slider with 5 diamond ticks */}
+              <div className="space-y-1 px-0.5 pt-0.5">
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="25"
+                  value={sliderPct}
+                  onChange={(e) => handlePercent(Number(e.target.value))}
+                  className="w-full accent-[var(--ax-text)] h-1 bg-[var(--ax-s3)] rounded-lg cursor-pointer"
+                />
+                <div className="flex justify-between text-[10px] mono text-[var(--ax-text3)]">
+                  {[0, 25, 50, 75, 100].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => handlePercent(pct)}
+                      className={sliderPct === pct ? "text-[var(--ax-text)] font-bold" : ""}
+                    >
+                      ◆
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="flex items-center justify-between">
-                <span className="font-bold mono text-[var(--ax-text)]">-- {symbolUpper}</span>
-                <span className="text-[var(--ax-text3)] border-b border-dotted border-[var(--ax-text3)]">
-                  الرسوم التقديرية
+              {/* Slippage tolerance checkbox */}
+              <label className="flex items-center justify-between text-xs text-[var(--ax-text2)] cursor-pointer pt-1">
+                <span className="border-b border-dotted border-[var(--ax-text3)]">
+                  نسبة تحمل الانزلاق
                 </span>
+                <input
+                  type="checkbox"
+                  checked={slippageEnabled}
+                  onChange={(e) => setSlippageEnabled(e.target.checked)}
+                  className="w-4 h-4 rounded bg-[var(--ax-s1)] border-[var(--ax-border)]"
+                />
+              </label>
+
+              {/* Available / Max Buy / Est. Fee */}
+              <div className="space-y-1.5 text-xs pt-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--ax-text3)]">متاح ▾</span>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/wallet")}
+                    className="font-bold mono text-[var(--ax-text)] flex items-center gap-1"
+                  >
+                    <span className="w-4 h-4 rounded-full bg-[var(--ax-amber)] text-[#1E2329] inline-flex items-center justify-center text-[10px] font-extrabold">
+                      +
+                    </span>
+                    <span>
+                      {fmtPrice(availableDisplayQuote)} {quoteLabel}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--ax-text3)]">الحد الأقصى للشراء</span>
+                  <span className="mono font-bold text-[var(--ax-text)]">
+                    0 {symbolUpper}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--ax-text3)]">الرسوم التقديرية</span>
+                  <span className="mono font-bold text-[var(--ax-text)]">
+                    -- {symbolUpper}
+                  </span>
+                </div>
               </div>
-            </div>
 
-            {/* Primary Green/Red Action Button */}
-            <button
-              type="submit"
-              className={`w-full py-2.5 rounded-lg font-extrabold text-sm text-white transition-all ${
-                side === "buy"
-                  ? "bg-[#0ECB81] hover:bg-[#0bb874]"
-                  : "bg-[#F6465D] hover:bg-[#e0384e]"
-              }`}
-            >
-              {user ? (side === "buy" ? `شراء ${symbolUpper}` : `بيع ${symbolUpper}`) : "وثّق حسابك"}
-            </button>
-          </form>
+              {/* Primary Action CTA matching reference green button */}
+              <button
+                type="submit"
+                className={`w-full py-3 rounded-lg font-heading font-extrabold text-sm transition-all mt-1 ${
+                  side === "buy"
+                    ? "bg-[var(--ax-green)] hover:bg-[var(--ax-green-hover)] text-white"
+                    : "bg-[var(--ax-red)] hover:bg-[var(--ax-red-hover)] text-white"
+                }`}
+              >
+                {user
+                  ? side === "buy"
+                    ? `شراء ${symbolUpper}`
+                    : `بيع ${symbolUpper}`
+                  : "وثّق حسابك"}
+              </button>
+            </form>
+          </div>
 
-          {/* Left Column: Order Book */}
+          {/* Left: Order Book (Asks + Mid Price + Bids) */}
           <div className="col-span-5 space-y-1">
             <div className="flex items-center justify-between text-[10px] text-[var(--ax-text3)] pb-1">
               <div>
@@ -487,7 +546,6 @@ export default function Spot() {
               </div>
             </div>
 
-            {/* Asks (Red) */}
             <div className="space-y-0.5">
               {asks.map((ask, idx) => (
                 <button
@@ -497,31 +555,23 @@ export default function Spot() {
                     setOrderType("Limit");
                     setPriceInput(ask.price.toFixed(2));
                   }}
-                  className="w-full flex items-center justify-between text-[11px] mono py-[1px] hover:bg-[var(--ax-s2)]"
+                  className="w-full flex items-center justify-between text-[11px] mono py-[2px] hover:bg-[var(--ax-s1)] rounded"
                 >
-                  <span className="text-[var(--ax-text)]">{ask.amount.toFixed(5).replace(".", ",")}</span>
-                  <span className="text-[#F6465D] font-bold">{ask.price.toFixed(2).replace(".", ",")}</span>
+                  <span className="text-[var(--ax-text2)]">{ask.amount.toFixed(5)}</span>
+                  <span className="text-red font-bold">{ask.price.toFixed(2)}</span>
                 </button>
               ))}
             </div>
 
-            {/* Current Price Center */}
-            <div className="py-1.5 my-0.5">
-              <div className={`text-sm font-extrabold mono ${chg >= 0 ? "text-[#0ECB81]" : "text-[#F6465D]"}`}>
-                {convertVal(currentPrice).toLocaleString("de-DE", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
+            <div className="py-1.5 my-0.5 border-y border-[var(--ax-border)]/50">
+              <div className={`text-sm font-extrabold mono ${chg >= 0 ? "text-green" : "text-red"}`}>
+                {fmtPrice(convertVal(currentPrice))}
               </div>
               <div className="text-[10px] text-[var(--ax-text3)] mono">
-                ≈ ${convertVal(currentPrice).toLocaleString("de-DE", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
+                ≈ ${fmtPrice(currentPrice)}
               </div>
             </div>
 
-            {/* Bids (Green) */}
             <div className="space-y-0.5">
               {bids.map((bid, idx) => (
                 <button
@@ -531,39 +581,49 @@ export default function Spot() {
                     setOrderType("Limit");
                     setPriceInput(bid.price.toFixed(2));
                   }}
-                  className="w-full flex items-center justify-between text-[11px] mono py-[1px] hover:bg-[var(--ax-s2)]"
+                  className="w-full flex items-center justify-between text-[11px] mono py-[2px] hover:bg-[var(--ax-s1)] rounded"
                 >
-                  <span className="text-[var(--ax-text)]">{bid.amount.toFixed(5).replace(".", ",")}</span>
-                  <span className="text-[#0ECB81] font-bold">{bid.price.toFixed(2).replace(".", ",")}</span>
+                  <span className="text-[var(--ax-text2)]">{bid.amount.toFixed(5)}</span>
+                  <span className="text-green font-bold">{bid.price.toFixed(2)}</span>
                 </button>
               ))}
             </div>
 
-            {/* Buy / Sell Depth Ratio Bar */}
-            <div className="pt-1.5 space-y-1">
+            {/* Buy / Sell Ratio Bar + Step Selector */}
+            <div className="pt-1.5 space-y-1.5">
               <div className="flex items-center justify-between text-[10px] mono font-bold">
-                <span className="text-[#F6465D]">79,53%</span>
-                <span className="text-[#0ECB81]">20,47%</span>
+                <span className="text-red">22,98%</span>
+                <span className="text-green">77,02%</span>
               </div>
               <div className="h-1 w-full rounded-full overflow-hidden flex">
-                <div className="w-[79.53%] bg-[#F6465D]" />
-                <div className="w-[20.47%] bg-[#0ECB81]" />
+                <div className="w-[23%] bg-[var(--ax-red)]" />
+                <div className="w-[77%] bg-[var(--ax-green)]" />
               </div>
 
-              <div className="flex items-center justify-between pt-1">
-                <span className="px-2 py-0.5 rounded bg-[var(--ax-s2)] text-[11px] mono text-[var(--ax-text)]">
-                  0,01 ▾
-                </span>
-                <span className="p-1 rounded bg-[var(--ax-s2)] text-[#0ECB81]">
-                  <SlidersHorizontal size={12} />
-                </span>
+              <div className="flex items-center justify-between pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setBookStep((s) => (s === "0,01" ? "0,1" : "0,01"))}
+                  className="px-2 py-0.5 rounded bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[11px] mono text-[var(--ax-text)] flex items-center gap-1"
+                >
+                  <span>{bookStep}</span>
+                  <ChevronDown size={11} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/chart?symbol=${symbolUpper}&mode=depth`)}
+                  className="p-1 rounded bg-[var(--ax-s1)] border border-[var(--ax-border)] text-green"
+                  title="عمق السوق"
+                >
+                  <ArrowUpDown size={12} />
+                </button>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Orders Tabs Section */}
-        <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 space-y-3">
+        {/* Bottom Orders / Balances / Bots Section matching reference */}
+        <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-3 space-y-2.5">
           <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2 text-xs font-bold">
             <div className="flex items-center gap-4">
               <button
@@ -571,7 +631,7 @@ export default function Spot() {
                 onClick={() => setActiveTab("open")}
                 className={
                   activeTab === "open"
-                    ? "text-[var(--ax-text)] font-extrabold border-b-2 border-[#F0B90B] pb-1"
+                    ? "text-[var(--ax-text)] border-b-2 border-[var(--ax-amber)] pb-1"
                     : "text-[var(--ax-text3)] pb-1"
                 }
               >
@@ -579,10 +639,10 @@ export default function Spot() {
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab("positions")}
+                onClick={() => setActiveTab("balances")}
                 className={
-                  activeTab === "positions"
-                    ? "text-[var(--ax-text)] font-extrabold border-b-2 border-[#F0B90B] pb-1"
+                  activeTab === "balances"
+                    ? "text-[var(--ax-text)] border-b-2 border-[var(--ax-amber)] pb-1"
                     : "text-[var(--ax-text3)] pb-1"
                 }
               >
@@ -590,22 +650,33 @@ export default function Spot() {
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab("strategies")}
+                onClick={() => setActiveTab("bots")}
                 className={
-                  activeTab === "strategies"
-                    ? "text-[var(--ax-text)] font-extrabold border-b-2 border-[#F0B90B] pb-1"
+                  activeTab === "bots"
+                    ? "text-[var(--ax-text)] border-b-2 border-[var(--ax-amber)] pb-1"
                     : "text-[var(--ax-text3)] pb-1"
                 }
               >
                 البوتات
               </button>
             </div>
+            <ClipboardList size={14} className="text-[var(--ax-text3)]" />
           </div>
 
+          <label className="flex items-center justify-end gap-2 text-xs text-[var(--ax-text2)] cursor-pointer">
+            <span>إخفاء الأزواج الأخرى</span>
+            <input
+              type="checkbox"
+              checked={hideOtherPairs}
+              onChange={(e) => setHideOtherPairs(e.target.checked)}
+              className="w-3.5 h-3.5 rounded bg-[var(--ax-s2)] border-[var(--ax-border)]"
+            />
+          </label>
+
           {activeTab === "open" && openOrders.length === 0 && (
-            <div className="py-5 text-center space-y-2">
-              <div className="w-11 h-11 mx-auto rounded-xl bg-[var(--ax-s2)] flex items-center justify-center text-[var(--ax-text3)] text-lg font-bold">
-                !
+            <div className="py-5 flex flex-col items-center justify-center text-center space-y-2">
+              <div className="w-11 h-11 rounded-xl bg-[var(--ax-s2)] flex items-center justify-center text-[var(--ax-text3)]">
+                <ClipboardList size={20} />
               </div>
               <div className="text-xs font-bold text-[var(--ax-text2)]">لا توجد طلبات مفتوحة</div>
               <div className="text-[11px] text-[var(--ax-text3)]">
@@ -614,7 +685,7 @@ export default function Spot() {
               <button
                 type="button"
                 onClick={() => navigate("/markets")}
-                className="px-4 py-1.5 rounded-lg bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-xs font-bold text-[var(--ax-text)]"
+                className="px-4 py-1.5 rounded-lg bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-xs font-bold text-[var(--ax-text)] transition"
               >
                 تداول النسخ
               </button>
@@ -625,78 +696,73 @@ export default function Spot() {
             openOrders.map((o) => (
               <div
                 key={o.id}
-                className="p-2.5 rounded-lg bg-[var(--ax-s2)] flex justify-between items-center text-xs mono"
+                className="p-2.5 rounded-lg bg-[var(--ax-s2)] border border-[var(--ax-border)] flex justify-between items-center text-xs mono"
               >
                 <div>
                   <span className="font-bold">{o.pair}</span> —{" "}
-                  <span className={o.side === "شراء" ? "text-[#0ECB81]" : "text-[#F6465D]"}>{o.side}</span>
-                  <div className="text-[var(--ax-text3)] mt-0.5">
-                    السعر: {fmtVal(o.priceUsdt)} | الكمية: {o.amount}
+                  <span className={o.side === "شراء" ? "text-green" : "text-red"}>{o.side}</span>
+                  <div className="text-[var(--ax-text2)] mt-0.5">
+                    السعر: {fmtVal(o.priceUsdt)} | الكمية: {o.amount} | المجموع: {fmtVal(o.totalUsdt)}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setOpenOrders((prev) => prev.filter((item) => item.id !== o.id))}
-                  className="px-2.5 py-1 rounded bg-[var(--ax-s3)] text-xs font-bold"
+                  className="px-2.5 py-1 rounded bg-[var(--ax-s3)] text-[var(--ax-text)]"
                 >
                   إلغاء
                 </button>
               </div>
             ))}
 
-          {activeTab === "positions" && executedOrders.length === 0 && (
-            <div className="py-5 text-center text-xs text-[var(--ax-text3)]">لا توجد أرصدة صفقات منفذة</div>
+          {activeTab === "balances" && executedOrders.length === 0 && (
+            <div className="py-5 text-center text-xs text-[var(--ax-text3)]">
+              لا توجد صفقات منفذة حالياً
+            </div>
           )}
-
-          {activeTab === "positions" &&
+          {activeTab === "balances" &&
             executedOrders.map((tr) => (
               <div
                 key={tr.id}
-                className="p-2.5 rounded-lg bg-[var(--ax-s2)] flex justify-between items-center text-xs mono"
+                className="p-2.5 rounded-lg bg-[var(--ax-s2)] border border-[var(--ax-border)] flex justify-between items-center text-xs mono"
               >
                 <div>
                   <span className="font-bold">{tr.pair}</span> —{" "}
-                  <span className={tr.side === "شراء" ? "text-[#0ECB81]" : "text-[#F6465D]"}>{tr.side}</span>
-                  <div className="text-[var(--ax-text3)] mt-0.5">
-                    الكمية: {tr.amount} | المجموع: {fmtVal(tr.totalUsdt)}
+                  <span className={tr.side === "شراء" ? "text-green" : "text-red"}>{tr.side}</span>
+                  <div className="text-[var(--ax-text2)] mt-0.5">
+                    الكمية: {tr.amount} | السعر: {fmtVal(tr.priceUsdt)} | المجموع: {fmtVal(tr.totalUsdt)}
                   </div>
                 </div>
                 <span className="text-[var(--ax-text3)]">{tr.time}</span>
               </div>
             ))}
 
-          {activeTab === "strategies" && (
-            <div className="py-5 text-center text-xs text-[var(--ax-text3)]">لا توجد بوتات مفعّلة</div>
+          {activeTab === "bots" && (
+            <div className="py-5 text-center text-xs text-[var(--ax-text3)]">
+              لا توجد بوتات تداول نشطة حالياً
+            </div>
           )}
         </div>
 
-        {/* Bottom Expandable Chart Bar */}
-        {showChartBar && (
-          <button
-            type="button"
-            onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
-            className="w-full rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-3.5 py-2.5 flex items-center justify-between text-xs hover:border-[#F0B90B]"
-          >
-            <span
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowChartBar(false);
-              }}
-              className="text-[var(--ax-text3)] font-bold"
-            >
-              ▴
-            </span>
-            <span className="font-bold text-[var(--ax-text)] mono">
-              رسم {pairLabel} البياني
-            </span>
-          </button>
-        )}
+        {/* Chart Drawer Bar matching reference */}
+        <button
+          type="button"
+          onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
+          className="w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs hover:border-[var(--ax-border-active)]"
+        >
+          <span className="flex items-center gap-1 text-[var(--ax-text2)] font-semibold">
+            <ChevronUp size={14} />
+          </span>
+          <span className="flex items-center gap-2 font-bold text-[var(--ax-text)] mono">
+            <span>رسم {pairLabel} البياني</span>
+            <CandlestickChart size={15} className="text-[var(--ax-text2)]" />
+          </span>
+        </button>
       </div>
 
-      {/* Modals */}
       {showCoinModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
           onClick={() => setShowCoinModal(false)}
         >
           <div
@@ -716,7 +782,7 @@ export default function Spot() {
                 placeholder="ابحث عن عملة..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-sm outline-none"
+                className="w-full bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-sm outline-none"
               />
             </div>
             <div className="flex-1 overflow-y-auto divide-y divide-[var(--ax-border)]">
@@ -741,7 +807,7 @@ export default function Spot() {
                     </div>
                     <div className="text-left mono text-xs">
                       <div>{fmtVal(m.live_price)}</div>
-                      <div className={mChg >= 0 ? "text-[#0ECB81]" : "text-[#F6465D]"}>
+                      <div className={mChg >= 0 ? "text-green" : "text-red"}>
                         {mChg >= 0 ? "+" : ""}
                         {mChg.toFixed(2)}%
                       </div>
@@ -756,7 +822,7 @@ export default function Spot() {
 
       {showOrderTypeModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
           onClick={() => setShowOrderTypeModal(false)}
         >
           <div
@@ -777,8 +843,8 @@ export default function Spot() {
                 }}
                 className={`w-full py-2.5 rounded-xl text-xs font-bold border ${
                   orderType === item.id
-                    ? "border-[#0ECB81] bg-[#0ECB81]/15 text-[#0ECB81]"
-                    : "border-[var(--ax-border)] bg-[var(--ax-s2)]"
+                    ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)]"
+                    : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text)]"
                 }`}
               >
                 {item.label}
@@ -787,8 +853,6 @@ export default function Spot() {
           </div>
         </div>
       )}
-
-      <BottomNav />
     </div>
   );
 }

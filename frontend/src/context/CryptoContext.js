@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from "react";
 import api from "../lib/api";
+import { useAuth } from "./AuthContext";
 
 const CryptoContext = createContext(null);
 
@@ -20,6 +21,22 @@ export const fmtNum = (v, digits = 2) => {
   if (Math.abs(n) >= 1e6) return `${(n / 1e6).toFixed(digits)}M`;
   if (Math.abs(n) >= 1e3) return `${(n / 1e3).toFixed(digits)}K`;
   return fmtPrice(n);
+};
+
+export const convertUsdtAmount = (usdtVal, currency = "USDT", sarRate = 3.75) => {
+  const n = Number(usdtVal);
+  if (!Number.isFinite(n)) return 0;
+  const rate = Number(sarRate) > 0 ? Number(sarRate) : 3.75;
+  return (currency || "USDT").toUpperCase() === "SAR" ? n * rate : n;
+};
+
+export const formatMoney = (usdtVal, currency = "USDT", sarRate = 3.75) => {
+  const cur = (currency || "USDT").toUpperCase();
+  const converted = convertUsdtAmount(usdtVal, cur, sarRate);
+  if (cur === "SAR") {
+    return `${fmtPrice(converted)} SAR`;
+  }
+  return `$${fmtPrice(converted)}`;
 };
 
 const INITIAL_MARKETS = [
@@ -51,13 +68,37 @@ const extractPrice = (item, fallback = 0) => {
 };
 
 export function CryptoProvider({ children }) {
+  const { user } = useAuth();
   const [markets, setMarkets] = useState(INITIAL_MARKETS);
   const [loading, setLoading] = useState(true);
+  const [serverSarRate, setServerSarRate] = useState(3.75);
   const wsRef = useRef(null);
   const reconnectTimer = useRef(null);
   const tickerBuffer = useRef({});
   const rafId = useRef(null);
   const hasRealFeedRef = useRef(false);
+
+  const preferredCurrency = useMemo(
+    () => (user?.preferred_currency || "USDT").toUpperCase(),
+    [user?.preferred_currency]
+  );
+
+  const sarRate = useMemo(() => {
+    const rate = Number(user?.sar_rate || serverSarRate || 3.75);
+    return Number.isFinite(rate) && rate > 0 ? rate : 3.75;
+  }, [user?.sar_rate, serverSarRate]);
+
+  const isSar = preferredCurrency === "SAR";
+
+  const convertVal = useCallback(
+    (usdtAmount) => convertUsdtAmount(usdtAmount, preferredCurrency, sarRate),
+    [preferredCurrency, sarRate]
+  );
+
+  const fmtVal = useCallback(
+    (usdtAmount) => formatMoney(usdtAmount, preferredCurrency, sarRate),
+    [preferredCurrency, sarRate]
+  );
 
   const flushTickerBuffer = useCallback(() => {
     rafId.current = null;
@@ -160,10 +201,14 @@ export function CryptoProvider({ children }) {
   const fetchBackendMarkets = useCallback(async () => {
     try {
       const { data } = await api.get("/crypto/markets");
-      if (Array.isArray(data) && data.length) {
+      const listPayload = Array.isArray(data) ? data : data?.markets;
+      if (!Array.isArray(data) && Number(data?.sar_rate) > 0) {
+        setServerSarRate(Number(data.sar_rate));
+      }
+      if (Array.isArray(listPayload) && listPayload.length) {
         setMarkets((prev) => {
           const prevMap = new Map(prev.map((c) => [(c.symbol || "").toUpperCase(), c]));
-          return data.map((item) => {
+          return listPayload.map((item) => {
             const sym = (item.symbol || "").toUpperCase();
             const existing = prevMap.get(sym);
             const keepLive = existing && existing._liveTs && Date.now() - existing._liveTs < 2500;
@@ -252,7 +297,6 @@ export function CryptoProvider({ children }) {
     const restTimer = setInterval(fetchBinanceRest, 2500);
     const backendTimer = setInterval(fetchBackendMarkets, 5000);
 
-    // Subtle live micro-tick if external Binance stream/API is blocked on local network
     const microTickTimer = setInterval(() => {
       if (closedByCleanup || hasRealFeedRef.current) return;
       setMarkets((prev) =>
@@ -286,7 +330,18 @@ export function CryptoProvider({ children }) {
   }, [fetchBackendMarkets, fetchBinanceRest, queuePriceUpdate]);
 
   return (
-    <CryptoContext.Provider value={{ markets, loading, refreshMarkets: fetchBackendMarkets }}>
+    <CryptoContext.Provider
+      value={{
+        markets,
+        loading,
+        refreshMarkets: fetchBackendMarkets,
+        preferredCurrency,
+        sarRate,
+        isSar,
+        convertVal,
+        fmtVal,
+      }}
+    >
       {children}
     </CryptoContext.Provider>
   );

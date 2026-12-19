@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, useLocation, Navigate } from "react-router-dom";
 import { Toaster } from "sonner";
@@ -18,6 +18,34 @@ import Register from "./pages/Register";
 import Admin from "./pages/Admin";
 
 const REF_STORAGE_KEY = "aurax_pending_ref_code";
+const THEME_STORAGE_KEY = "aurax_theme_mode";
+
+export function getSavedAppTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // Ignore storage errors in restricted modes
+  }
+  return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+}
+
+export function applyAppTheme(mode) {
+  const normalized = mode === "light" ? "light" : "dark";
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, normalized);
+  } catch {
+    // Ignore storage errors in restricted modes
+  }
+  const root = document.documentElement;
+  root.setAttribute("data-theme", normalized);
+  if (normalized === "dark") {
+    root.classList.add("dark");
+  } else {
+    root.classList.remove("dark");
+  }
+  window.dispatchEvent(new CustomEvent("aurax-theme-change", { detail: normalized }));
+}
 
 function Protected({ children, admin }) {
   const { user, loading } = useAuth();
@@ -103,6 +131,18 @@ function AppRoutes() {
 }
 
 export default function App() {
+  const [theme, setTheme] = useState(() => getSavedAppTheme());
+
+  useEffect(() => {
+    applyAppTheme(theme);
+    const onThemeChange = (e) => {
+      const next = e?.detail === "light" ? "light" : "dark";
+      setTheme(next);
+    };
+    window.addEventListener("aurax-theme-change", onThemeChange);
+    return () => window.removeEventListener("aurax-theme-change", onThemeChange);
+  }, [theme]);
+
   return (
     <div className="App">
       <AuthProvider>
@@ -111,13 +151,20 @@ export default function App() {
             <AppRoutes />
             <Toaster
               position="top-left"
-              theme="dark"
+              theme={theme}
               toastOptions={{
-                style: {
-                  background: "#121721",
-                  border: "1px solid #1E293B",
-                  color: "#F8FAFC",
-                },
+                style:
+                  theme === "light"
+                    ? {
+                        background: "#FFFFFF",
+                        border: "1px solid #EAECEF",
+                        color: "#1E2329",
+                      }
+                    : {
+                        background: "#121721",
+                        border: "1px solid #1E293B",
+                        color: "#F8FAFC",
+                      },
               }}
             />
           </BrowserRouter>

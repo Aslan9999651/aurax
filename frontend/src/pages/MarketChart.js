@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useCrypto, fmtPrice } from "../context/CryptoContext";
+import { getSavedAppTheme } from "../App";
 import {
   ChevronDown,
   ArrowRight,
@@ -17,56 +18,87 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-const TIMEFRAMES = ["الخط", "15m", "1h", "4h", "1D", "أسبوع", "المزيد"];
+const TIMEFRAMES = [
+  { id: "الخط", label: "الخط", count: 68, volScale: 0.0045, stepMs: 2 * 60 * 1000 },
+  { id: "15m", label: "15m", count: 72, volScale: 0.0085, stepMs: 15 * 60 * 1000 },
+  { id: "1h", label: "1h", count: 72, volScale: 0.015, stepMs: 60 * 60 * 1000 },
+  { id: "4h", label: "4h", count: 72, volScale: 0.025, stepMs: 4 * 60 * 60 * 1000 },
+  { id: "1D", label: "1D", count: 72, volScale: 0.042, stepMs: 24 * 60 * 60 * 1000 },
+  { id: "أسبوع", label: "أسبوع", count: 64, volScale: 0.075, stepMs: 7 * 24 * 60 * 60 * 1000 },
+  { id: "المزيد", label: "المزيد", count: 72, volScale: 0.015, stepMs: 60 * 60 * 1000 },
+];
+
 const BOTTOM_INDICATORS = ["OBV", "WR", "RSI", "KDJ", "MACD", "VOL"];
 const OVERLAY_INDICATORS = ["SAR", "BOLL", "EMA", "MA"];
 
-function buildChartSeries(basePrice, timeframe) {
+function hashSymbolSeed(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h) % 10000;
+}
+
+function formatAxisTime(ts, timeframe) {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "--:--";
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const min = String(d.getMinutes()).padStart(2, "0");
+  if (timeframe === "1D" || timeframe === "أسبوع") {
+    return `${mm}-${dd}`;
+  }
+  return `${mm}-${dd} ${hh}:${min}`;
+}
+
+function buildChartSeries(basePrice, timeframe, symbolKey, liveTickPrice) {
   const safeBase =
     Number.isFinite(Number(basePrice)) && Number(basePrice) > 0 ? Number(basePrice) : 59.1;
+  const liveTarget =
+    Number.isFinite(Number(liveTickPrice)) && Number(liveTickPrice) > 0
+      ? Number(liveTickPrice)
+      : safeBase;
 
-  const volScale =
-    timeframe === "15m"
-      ? 0.0085
-      : timeframe === "1h"
-      ? 0.015
-      : timeframe === "4h"
-      ? 0.025
-      : timeframe === "1D"
-      ? 0.042
-      : timeframe === "أسبوع"
-      ? 0.075
-      : 0.005;
+  const tfConfig = TIMEFRAMES.find((t) => t.id === timeframe) || TIMEFRAMES[1];
+  const volScale = tfConfig.volScale;
+  const total = tfConfig.count;
+  const seed = hashSymbolSeed(`${symbolKey}-${timeframe}`);
 
-  const total = 74;
-  let price = safeBase * (1 + volScale * 7.4);
+  let price = safeBase * (1 + Math.sin(seed * 0.13) * volScale * 4.2);
   const items = [];
+  const nowMs = Date.now();
 
   for (let i = 0; i < total; i++) {
-    let dirBias = 0;
-    if (i < 9) dirBias = 0.22;
-    else if (i < 24) dirBias = -0.34;
-    else if (i < 46) dirBias = -0.06;
-    else if (i < 63) dirBias = -0.04;
-    else dirBias = -0.22;
+    const phase = i + seed * 0.37;
+    const waveA = Math.sin(phase * 0.58) * 0.62;
+    const waveB = Math.cos(phase * 0.29) * 0.42;
+    const trendWave = Math.sin((i / Math.max(1, total)) * Math.PI * 2 + (seed % 7)) * 0.25;
 
-    const wave = Math.sin(i * 0.58) * 0.65 + Math.cos(i * 0.31) * 0.4;
     const open = price;
-    const close = Math.max(0.0001, open * (1 + (wave * 0.55 + dirBias) * volScale));
-    const upperWick = Math.abs(Math.sin(i * 1.37)) * volScale * 0.65;
-    const lowerWick = Math.abs(Math.cos(i * 1.13)) * volScale * 0.65;
-    const high = Math.max(open, close) * (1 + upperWick);
-    const low = Math.min(open, close) * (1 - lowerWick);
+    const deltaPct = (waveA + waveB + trendWave) * volScale;
+    const close = Math.max(0.0001, open * (1 + deltaPct));
 
-    items.push({ index: i, open, close, high, low });
+    const upperFactor = (0.25 + Math.abs(Math.sin(phase * 1.37)) * 0.75) * volScale * 0.65;
+    const lowerFactor = (0.25 + Math.abs(Math.cos(phase * 1.13)) * 0.75) * volScale * 0.65;
+
+    const high = Math.max(open, close) * (1 + upperFactor);
+    const low = Math.max(0.0001, Math.min(open, close) * (1 - lowerFactor));
+    const ts = nowMs - (total - 1 - i) * tfConfig.stepMs;
+
+    items.push({ index: i, open, close, high, low, ts });
     price = close;
   }
 
   if (items.length > 0) {
     const last = items[items.length - 1];
-    last.close = safeBase;
-    last.high = Math.max(last.high, last.open, safeBase);
-    last.low = Math.min(last.low, last.open, safeBase);
+    const prevClose = items.length > 1 ? items[items.length - 2].close : last.open;
+    last.open = prevClose;
+    last.close = liveTarget;
+    last.high = Math.max(last.high, last.open, liveTarget);
+    last.low = Math.max(0.0001, Math.min(last.low, last.open, liveTarget));
+    last.ts = nowMs;
   }
 
   return items;
@@ -80,6 +112,7 @@ export default function MarketChart() {
   const querySymbol = (searchParams.get("symbol") || "SOL").toUpperCase();
   const queryMode = searchParams.get("mode") === "depth" ? "depth" : "candles";
 
+  const [themeMode, setThemeMode] = useState(() => getSavedAppTheme());
   const [selectedSymbol, setSelectedSymbol] = useState(querySymbol);
   const [topTab, setTopTab] = useState("markets");
   const [timeframe, setTimeframe] = useState("15m");
@@ -91,6 +124,18 @@ export default function MarketChart() {
   const [stepSize, setStepSize] = useState("0.01");
   const [showCoinModal, setShowCoinModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [tickPulse, setTickPulse] = useState(0);
+
+  useEffect(() => {
+    const syncTheme = (e) => {
+      const next =
+        e?.detail === "light" || e?.detail === "dark" ? e.detail : getSavedAppTheme();
+      setThemeMode(next);
+    };
+    syncTheme();
+    window.addEventListener("aurax-theme-change", syncTheme);
+    return () => window.removeEventListener("aurax-theme-change", syncTheme);
+  }, []);
 
   useEffect(() => {
     setSelectedSymbol(querySymbol);
@@ -115,9 +160,29 @@ export default function MarketChart() {
     );
   }, [markets, selectedSymbol]);
 
-  const rawPrice = Number(selectedCoin?.live_price);
-  const livePrice = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : 59.1;
-  const chg = Number(selectedCoin?.price_change_percentage_24h || 0.54);
+  const rawPrice = Number(selectedCoin?.live_price ?? selectedCoin?.current_price);
+  const baseMarketPrice = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : 59.1;
+
+  // نبضة سعرية حية تتفاعل مع تغير السعر الحقيقي أو حركة السوق اللحظية
+  useEffect(() => {
+    setTickPulse(0);
+  }, [baseMarketPrice, selectedSymbol, timeframe]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTickPulse((p) => (p + 1) % 1000);
+    }, 1200);
+    return () => clearInterval(timer);
+  }, []);
+
+  const livePrice = useMemo(() => {
+    const microOscillation =
+      Math.sin(tickPulse * 1.15 + hashSymbolSeed(selectedSymbol)) * 0.0008;
+    const computed = baseMarketPrice * (1 + microOscillation);
+    return Number.isFinite(computed) && computed > 0 ? computed : baseMarketPrice;
+  }, [baseMarketPrice, tickPulse, selectedSymbol]);
+
+  const chg = Number(selectedCoin?.price_change_percentage_24h ?? 0.54);
   const symbolUpper = (selectedCoin?.symbol || "SOL").toUpperCase();
 
   const decimals = useMemo(() => {
@@ -128,10 +193,21 @@ export default function MarketChart() {
     return 4;
   }, [stepSize, livePrice]);
 
-  const high24h = Number(selectedCoin?.high_24h) || livePrice * 1.033;
-  const low24h = Number(selectedCoin?.low_24h) || livePrice * 0.993;
+  const high24h = Math.max(Number(selectedCoin?.high_24h) || livePrice * 1.033, livePrice);
+  const low24h = Math.min(Number(selectedCoin?.low_24h) || livePrice * 0.993, livePrice);
 
-  const candles = useMemo(() => buildChartSeries(livePrice, timeframe), [livePrice, timeframe]);
+  const candles = useMemo(
+    () => buildChartSeries(baseMarketPrice, timeframe, symbolUpper, livePrice),
+    [baseMarketPrice, timeframe, symbolUpper, livePrice]
+  );
+
+  const chartSpacing = useMemo(() => {
+    const total = Math.max(1, candles.length);
+    const plotWidth = 366;
+    const stepX = plotWidth / total;
+    const bodyWidth = Math.max(2.2, Math.min(5.2, stepX * 0.66));
+    return { stepX, bodyWidth };
+  }, [candles.length]);
 
   const peakCandle = useMemo(
     () =>
@@ -151,11 +227,11 @@ export default function MarketChart() {
     [candles, livePrice]
   );
 
-  const yMax = Math.max(peakCandle.high * 1.012, livePrice * 1.045);
-  const yMin = Math.min(troughCandle.low * 0.988, livePrice * 0.985);
+  const yMax = Math.max(peakCandle.high * 1.01, livePrice * 1.025);
+  const yMin = Math.max(0.0001, Math.min(troughCandle.low * 0.99, livePrice * 0.975));
   const ySpan = Math.max(yMax - yMin, 0.0001);
 
-  const toY = (val) => 14 + ((yMax - val) / ySpan) * 255;
+  const toY = (val) => 14 + ((yMax - val) / ySpan) * 242;
 
   const stepNum = Number(stepSize) || 0.01;
 
@@ -228,16 +304,50 @@ export default function MarketChart() {
     setSearchQuery("");
   };
 
+  const gridLineStroke = themeMode === "light" ? "#E5E7EB" : "#111720";
+  const axisTextFill = themeMode === "light" ? "#64748B" : "#6d7785";
+  const extLabelFill = themeMode === "light" ? "#334155" : "#e2e8f0";
+  const lineSeriesStroke = themeMode === "light" ? "#0284C7" : "#38bdf8";
+
+  const linePoints = useMemo(
+    () =>
+      candles
+        .map((c) => {
+          const x = 8 + c.index * chartSpacing.stepX + chartSpacing.bodyWidth / 2;
+          const y = toY(c.close);
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        })
+        .join(" "),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [candles, chartSpacing, yMax, yMin]
+  );
+
+  const timeLabels = useMemo(() => {
+    if (!candles.length) return [];
+    const first = candles[0];
+    const mid = candles[Math.floor(candles.length / 2)];
+    const last = candles[candles.length - 1];
+    return [
+      { x: 45, text: formatAxisTime(first.ts, timeframe) },
+      { x: 195, text: formatAxisTime(mid.ts, timeframe) },
+      { x: 335, text: formatAxisTime(last.ts, timeframe) },
+    ];
+  }, [candles, timeframe]);
+
   return (
-    <div dir="rtl" className="min-h-screen bg-[#06080b] text-[#eef2f6] pb-24 text-right select-none">
+    <div
+      dir="rtl"
+      data-theme={themeMode}
+      className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24 text-right select-none transition-colors duration-200"
+    >
       <div className="max-w-[540px] mx-auto px-3 pt-2.5 space-y-2">
         {/* الشريط العلوي */}
         <div className="flex items-center justify-between gap-2 py-1">
-          <div className="flex items-center gap-3 text-[#d5dde8]">
+          <div className="flex items-center gap-3 text-[var(--ax-text2)]">
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="p-1 hover:text-white"
+              className="p-1 hover:text-[var(--ax-text)]"
               title="رجوع"
             >
               <ArrowRight size={18} />
@@ -245,7 +355,7 @@ export default function MarketChart() {
             <button
               type="button"
               onClick={() => setViewMode((m) => (m === "candles" ? "depth" : "candles"))}
-              className="p-1 hover:text-white"
+              className="p-1 hover:text-[var(--ax-text)]"
               title="السجل / العمق"
             >
               <History size={17} />
@@ -253,7 +363,7 @@ export default function MarketChart() {
             <button
               type="button"
               onClick={() => toast.info(`تنبيه السعر لزوج ${symbolUpper}/USDT قيد التفعيل`)}
-              className="p-1 hover:text-white"
+              className="p-1 hover:text-[var(--ax-text)]"
               title="تنبيه السعر"
             >
               <Bell size={17} />
@@ -261,7 +371,7 @@ export default function MarketChart() {
             <button
               type="button"
               onClick={() => setIsFavorite((f) => !f)}
-              className={`p-1 ${isFavorite ? "text-[#f5b942]" : "hover:text-white"}`}
+              className={`p-1 ${isFavorite ? "text-[#f5b942]" : "hover:text-[var(--ax-text)]"}`}
               title="المفضلة"
             >
               <Star size={17} fill={isFavorite ? "#f5b942" : "none"} />
@@ -271,20 +381,22 @@ export default function MarketChart() {
           <button
             type="button"
             onClick={() => setShowCoinModal(true)}
-            className="flex items-center gap-1.5 font-extrabold text-lg text-white mono"
+            className="flex items-center gap-1.5 font-extrabold text-lg text-[var(--ax-text)] mono"
           >
             <span>{symbolUpper}/USDT</span>
-            <ChevronDown size={16} className="text-[#8e99a8]" />
+            <ChevronDown size={16} className="text-[var(--ax-text3)]" />
           </button>
         </div>
 
         {/* التبويبات العلوية */}
-        <div className="flex items-center justify-end gap-6 border-b border-[#141b24] text-xs font-bold">
+        <div className="flex items-center justify-end gap-6 border-b border-[var(--ax-border)] text-xs font-bold">
           <button
             type="button"
             onClick={() => setTopTab("data")}
             className={`pb-2 ${
-              topTab === "data" ? "text-white border-b-2 border-[#2563eb]" : "text-[#7d8794]"
+              topTab === "data"
+                ? "text-[var(--ax-text)] border-b-2 border-[#2563eb]"
+                : "text-[var(--ax-text3)]"
             }`}
           >
             بيانات التداول
@@ -293,7 +405,9 @@ export default function MarketChart() {
             type="button"
             onClick={() => setTopTab("info")}
             className={`pb-2 ${
-              topTab === "info" ? "text-white border-b-2 border-[#2563eb]" : "text-[#7d8794]"
+              topTab === "info"
+                ? "text-[var(--ax-text)] border-b-2 border-[#2563eb]"
+                : "text-[var(--ax-text3)]"
             }`}
           >
             معلومات
@@ -302,7 +416,9 @@ export default function MarketChart() {
             type="button"
             onClick={() => setTopTab("markets")}
             className={`pb-2 ${
-              topTab === "markets" ? "text-white border-b-2 border-[#2563eb]" : "text-[#7d8794]"
+              topTab === "markets"
+                ? "text-[var(--ax-text)] border-b-2 border-[#2563eb]"
+                : "text-[var(--ax-text3)]"
             }`}
           >
             الأسواق
@@ -313,20 +429,20 @@ export default function MarketChart() {
         <div className="flex items-start justify-between gap-3 py-1">
           <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] mono">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-white font-bold">{high24h.toFixed(decimals)}</span>
-              <span className="text-[#7d8794] font-sans">24 ساعة صعود</span>
+              <span className="text-[var(--ax-text)] font-bold">{high24h.toFixed(decimals)}</span>
+              <span className="text-[var(--ax-text3)] font-sans">24 ساعة صعود</span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-white font-bold">1.303M</span>
-              <span className="text-[#7d8794] font-sans">حجم 24h ({symbolUpper})</span>
+              <span className="text-[var(--ax-text)] font-bold">1.303M</span>
+              <span className="text-[var(--ax-text3)] font-sans">حجم 24h ({symbolUpper})</span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-white font-bold">{low24h.toFixed(decimals)}</span>
-              <span className="text-[#7d8794] font-sans">24 ساعة هبوط</span>
+              <span className="text-[var(--ax-text)] font-bold">{low24h.toFixed(decimals)}</span>
+              <span className="text-[var(--ax-text3)] font-sans">24 ساعة هبوط</span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-white font-bold">77.708M</span>
-              <span className="text-[#7d8794] font-sans">حجم 24 ساعة (USDT)</span>
+              <span className="text-[var(--ax-text)] font-bold">77.708M</span>
+              <span className="text-[var(--ax-text3)] font-sans">حجم 24 ساعة (USDT)</span>
             </div>
           </div>
 
@@ -338,7 +454,7 @@ export default function MarketChart() {
             >
               {livePrice.toFixed(decimals)}
             </div>
-            <div className="text-xs mono text-[#9aa5b4] mt-0.5">
+            <div className="text-xs mono text-[var(--ax-text2)] mt-0.5">
               ≈{livePrice.toFixed(3)} USD{" "}
               <span className={chg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"}>
                 {chg >= 0 ? "+" : ""}
@@ -349,32 +465,32 @@ export default function MarketChart() {
         </div>
 
         {/* شريط الذكاء الاصطناعي */}
-        <div className="flex items-center justify-between text-xs py-1 border-b border-[#131922] text-[#d7dee8]">
-          <span className="text-[#7d8794]">أقل</span>
+        <div className="flex items-center justify-between text-xs py-1 border-b border-[var(--ax-border)] text-[var(--ax-text2)]">
+          <span className="text-[var(--ax-text3)]">أقل</span>
           <div className="flex items-center gap-1.5">
             <span>
               هل تقوم الأموال الذكية بتجميع <strong className="mono">{symbolUpper}</strong> أم بتصريفه؟
             </span>
-            <span className="px-1.5 py-0.5 rounded bg-[#141c28] text-[#38bdf8] text-[10px] font-bold">
+            <span className="px-1.5 py-0.5 rounded bg-[var(--ax-s2)] text-[#0284c7] dark:text-[#38bdf8] text-[10px] font-bold">
               AI
             </span>
           </div>
         </div>
 
         {topTab === "info" ? (
-          <div className="bg-[#0b0f16] border border-[#18202c] rounded-xl p-4 space-y-2.5 text-xs">
-            <div className="font-bold text-sm text-white">
+          <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-4 space-y-2.5 text-xs">
+            <div className="font-bold text-sm text-[var(--ax-text)]">
               معلومات الأصل: {selectedCoin?.name || symbolUpper} ({symbolUpper})
             </div>
-            <div className="flex justify-between text-[#9aa5b4]">
+            <div className="flex justify-between text-[var(--ax-text2)]">
               <span>الرمز</span>
-              <span className="text-white mono">{symbolUpper}/USDT</span>
+              <span className="text-[var(--ax-text)] mono">{symbolUpper}/USDT</span>
             </div>
-            <div className="flex justify-between text-[#9aa5b4]">
+            <div className="flex justify-between text-[var(--ax-text2)]">
               <span>السعر الحالي</span>
-              <span className="text-white mono">${fmtPrice(livePrice)}</span>
+              <span className="text-[var(--ax-text)] mono">${fmtPrice(livePrice)}</span>
             </div>
-            <div className="flex justify-between text-[#9aa5b4]">
+            <div className="flex justify-between text-[var(--ax-text2)]">
               <span>التغير خلال 24 ساعة</span>
               <span className={chg >= 0 ? "text-[#16c784] mono" : "text-[#f6465d] mono"}>
                 {chg >= 0 ? "+" : ""}
@@ -385,12 +501,12 @@ export default function MarketChart() {
         ) : (
           <>
             {/* شريط الأطر الزمنية وأنماط العرض */}
-            <div className="flex items-center justify-between gap-1 text-xs py-1 border-b border-[#131922]">
-              <div className="flex items-center gap-2 text-[#8e99a8] shrink-0">
+            <div className="flex items-center justify-between gap-1 text-xs py-1 border-b border-[var(--ax-border)]">
+              <div className="flex items-center gap-2 text-[var(--ax-text3)] shrink-0">
                 <button
                   type="button"
                   onClick={() => setViewMode((m) => (m === "candles" ? "depth" : "candles"))}
-                  className="p-1 hover:text-white"
+                  className="p-1 hover:text-[var(--ax-text)]"
                   title="تبديل العرض"
                 >
                   <SlidersHorizontal size={14} />
@@ -398,7 +514,7 @@ export default function MarketChart() {
                 <button
                   type="button"
                   onClick={() => setViewMode("depth")}
-                  className={`p-1 ${viewMode === "depth" ? "text-[#16c784]" : "hover:text-white"}`}
+                  className={`p-1 ${viewMode === "depth" ? "text-[#16c784]" : "hover:text-[var(--ax-text)]"}`}
                   title="العمق"
                 >
                   <Layers size={14} />
@@ -406,7 +522,7 @@ export default function MarketChart() {
                 <button
                   type="button"
                   onClick={() => setViewMode("candles")}
-                  className={`p-1 ${viewMode === "candles" ? "text-[#16c784]" : "hover:text-white"}`}
+                  className={`p-1 ${viewMode === "candles" ? "text-[#16c784]" : "hover:text-[var(--ax-text)]"}`}
                   title="الشموع"
                 >
                   <TrendingUp size={14} />
@@ -414,41 +530,44 @@ export default function MarketChart() {
               </div>
 
               <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar">
-                {TIMEFRAMES.map((tf) => (
-                  <button
-                    type="button"
-                    key={tf}
-                    onClick={() => {
-                      if (tf === "المزيد") {
-                        setViewMode((m) => (m === "candles" ? "depth" : "candles"));
-                      } else {
-                        setTimeframe(tf);
-                        setViewMode("candles");
-                      }
-                    }}
-                    className={`px-1.5 py-0.5 rounded font-semibold whitespace-nowrap ${
-                      timeframe === tf && viewMode === "candles"
-                        ? "text-[#38bdf8] border-b-2 border-[#38bdf8] rounded-none"
-                        : "text-[#8e99a8] hover:text-white"
-                    }`}
-                  >
-                    {tf}
-                  </button>
-                ))}
+                {TIMEFRAMES.map((tf) => {
+                  const active = timeframe === tf.id && viewMode === "candles";
+                  return (
+                    <button
+                      type="button"
+                      key={tf.id}
+                      onClick={() => {
+                        if (tf.id === "المزيد") {
+                          setViewMode((m) => (m === "candles" ? "depth" : "candles"));
+                        } else {
+                          setTimeframe(tf.id);
+                          setViewMode("candles");
+                        }
+                      }}
+                      className={`px-1.5 py-0.5 font-semibold whitespace-nowrap transition-colors ${
+                        active
+                          ? "text-[#0284c7] dark:text-[#38bdf8] border-b-2 border-[#0284c7] dark:border-[#38bdf8]"
+                          : "text-[var(--ax-text3)] hover:text-[var(--ax-text)]"
+                      }`}
+                    >
+                      {tf.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             {topTab === "data" && (
-              <div className="flex items-center justify-between bg-[#0c1118] border border-[#182230] rounded-lg px-3 py-2 text-[11px] mono">
-                <span className="text-[#9aa5b4]">المؤشر النشط: {activeIndicator}</span>
-                <span className="text-[#38bdf8]">الإطار الزمني: {timeframe}</span>
+              <div className="flex items-center justify-between bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-lg px-3 py-2 text-[11px] mono">
+                <span className="text-[var(--ax-text2)]">المؤشر النشط: {activeIndicator}</span>
+                <span className="text-[#0284c7] dark:text-[#38bdf8]">الإطار الزمني: {timeframe}</span>
               </div>
             )}
 
             {viewMode === "candles" ? (
               <div className="space-y-1.5">
                 <div
-                  className={`relative w-full bg-[#06080b] rounded-md overflow-hidden ${
+                  className={`relative w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-md overflow-hidden ${
                     isExpanded ? "h-96" : "h-72"
                   }`}
                 >
@@ -464,28 +583,28 @@ export default function MarketChart() {
                         y1={yVal}
                         x2="375"
                         y2={yVal}
-                        stroke="#111720"
+                        stroke={gridLineStroke}
                         strokeWidth="1"
                       />
                     ))}
 
                     {(() => {
-                      const px = 8 + peakCandle.index * 4.95;
+                      const px = 8 + peakCandle.index * chartSpacing.stepX;
                       const py = toY(peakCandle.high);
                       return (
                         <g>
                           <line
                             x1={px + 2}
                             y1={py}
-                            x2={px + 28}
+                            x2={Math.min(350, px + 28)}
                             y2={py}
                             stroke="#94a3b8"
                             strokeWidth="1"
                           />
                           <text
-                            x={px + 31}
+                            x={Math.min(353, px + 31)}
                             y={py + 3.5}
-                            fill="#e2e8f0"
+                            fill={extLabelFill}
                             fontSize="9.5"
                             className="mono"
                           >
@@ -496,21 +615,21 @@ export default function MarketChart() {
                     })()}
 
                     {(() => {
-                      const lx = 8 + troughCandle.index * 4.95;
+                      const lx = 8 + troughCandle.index * chartSpacing.stepX;
                       const ly = toY(troughCandle.low);
                       return (
                         <g>
                           <text
-                            x={lx - 34}
+                            x={Math.max(12, lx - 34)}
                             y={ly + 3.5}
-                            fill="#e2e8f0"
+                            fill={extLabelFill}
                             fontSize="9.5"
                             className="mono"
                           >
                             {troughCandle.low.toFixed(decimals)}
                           </text>
                           <line
-                            x1={lx - 4}
+                            x1={Math.max(8, lx - 4)}
                             y1={ly}
                             x2={lx + 2}
                             y2={ly}
@@ -521,38 +640,48 @@ export default function MarketChart() {
                       );
                     })()}
 
-                    {candles.map((c) => {
-                      const x = 8 + c.index * 4.95;
-                      const yHigh = toY(c.high);
-                      const yLow = toY(c.low);
-                      const yOpen = toY(c.open);
-                      const yClose = toY(c.close);
-                      const isBull = c.close >= c.open;
-                      const color = isBull ? "#16c784" : "#f6465d";
-                      const bodyTop = Math.min(yOpen, yClose);
-                      const bodyH = Math.max(1.8, Math.abs(yClose - yOpen));
+                    {timeframe === "الخط" ? (
+                      <polyline
+                        fill="none"
+                        stroke={lineSeriesStroke}
+                        strokeWidth="1.8"
+                        points={linePoints}
+                      />
+                    ) : (
+                      candles.map((c) => {
+                        const x = 8 + c.index * chartSpacing.stepX;
+                        const yHigh = toY(c.high);
+                        const yLow = toY(c.low);
+                        const yOpen = toY(c.open);
+                        const yClose = toY(c.close);
+                        const isBull = c.close >= c.open;
+                        const color = isBull ? "#16c784" : "#f6465d";
+                        const bodyTop = Math.min(yOpen, yClose);
+                        const bodyH = Math.max(1.8, Math.abs(yClose - yOpen));
+                        const centerX = x + chartSpacing.bodyWidth / 2;
 
-                      return (
-                        <g key={c.index}>
-                          <line
-                            x1={x + 1.8}
-                            y1={yHigh}
-                            x2={x + 1.8}
-                            y2={yLow}
-                            stroke={color}
-                            strokeWidth="1.1"
-                          />
-                          <rect
-                            x={x}
-                            y={bodyTop}
-                            width="3.6"
-                            height={bodyH}
-                            fill={color}
-                            rx="0.4"
-                          />
-                        </g>
-                      );
-                    })}
+                        return (
+                          <g key={c.index}>
+                            <line
+                              x1={centerX}
+                              y1={yHigh}
+                              x2={centerX}
+                              y2={yLow}
+                              stroke={color}
+                              strokeWidth="1.1"
+                            />
+                            <rect
+                              x={x}
+                              y={bodyTop}
+                              width={chartSpacing.bodyWidth}
+                              height={bodyH}
+                              fill={color}
+                              rx="0.4"
+                            />
+                          </g>
+                        );
+                      })
+                    )}
 
                     {(() => {
                       const curY = toY(livePrice);
@@ -608,7 +737,7 @@ export default function MarketChart() {
                           key={step}
                           x="380"
                           y={yPos}
-                          fill="#6d7785"
+                          fill={axisTextFill}
                           fontSize="9"
                           className="mono"
                         >
@@ -617,21 +746,25 @@ export default function MarketChart() {
                       );
                     })}
 
-                    <text x="45" y="278" textAnchor="middle" fill="#6d7785" fontSize="9" className="mono">
-                      12-07 13:30
-                    </text>
-                    <text x="195" y="278" textAnchor="middle" fill="#6d7785" fontSize="9" className="mono">
-                      12-08 02:45
-                    </text>
-                    <text x="335" y="278" textAnchor="middle" fill="#6d7785" fontSize="9" className="mono">
-                      12-08 16:00
-                    </text>
+                    {timeLabels.map((lbl, i) => (
+                      <text
+                        key={i}
+                        x={lbl.x}
+                        y="278"
+                        textAnchor="middle"
+                        fill={axisTextFill}
+                        fontSize="9"
+                        className="mono"
+                      >
+                        {lbl.text}
+                      </text>
+                    ))}
                   </svg>
 
                   <button
                     type="button"
                     onClick={() => setIsExpanded((e) => !e)}
-                    className="absolute bottom-7 left-2 p-1.5 rounded bg-[#121822]/90 border border-[#222d3d] text-[#cfd7e3] hover:text-white"
+                    className="absolute bottom-7 left-2 p-1.5 rounded bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
                     title="توسيع الشارت"
                   >
                     {isExpanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
@@ -639,7 +772,7 @@ export default function MarketChart() {
                 </div>
 
                 {/* شريط المؤشرات الفنية */}
-                <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar text-[10px] mono pt-1 border-t border-[#121821]">
+                <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar text-[10px] mono pt-1 border-t border-[var(--ax-border)]">
                   <div className="flex items-center gap-2.5 shrink-0">
                     {BOTTOM_INDICATORS.map((ind) => (
                       <button
@@ -647,14 +780,16 @@ export default function MarketChart() {
                         key={ind}
                         onClick={() => setActiveIndicator(ind)}
                         className={
-                          activeIndicator === ind ? "text-[#38bdf8] font-bold" : "text-[#8e99a8]"
+                          activeIndicator === ind
+                            ? "text-[#0284c7] dark:text-[#38bdf8] font-bold"
+                            : "text-[var(--ax-text3)]"
                         }
                       >
                         {ind}
                       </button>
                     ))}
                   </div>
-                  <span className="text-[#1f2937]">|</span>
+                  <span className="text-[var(--ax-border)]">|</span>
                   <div className="flex items-center gap-2.5 shrink-0">
                     {OVERLAY_INDICATORS.map((ind) => (
                       <button
@@ -662,7 +797,9 @@ export default function MarketChart() {
                         key={ind}
                         onClick={() => setActiveIndicator(ind)}
                         className={
-                          activeIndicator === ind ? "text-[#38bdf8] font-bold" : "text-[#8e99a8]"
+                          activeIndicator === ind
+                            ? "text-[#0284c7] dark:text-[#38bdf8] font-bold"
+                            : "text-[var(--ax-text3)]"
                         }
                       >
                         {ind}
@@ -673,14 +810,14 @@ export default function MarketChart() {
               </div>
             ) : (
               <div className="space-y-2.5">
-                <div className="flex items-center justify-end gap-5 text-xs font-bold border-b border-[#141b24] pb-1.5">
+                <div className="flex items-center justify-end gap-5 text-xs font-bold border-b border-[var(--ax-border)] pb-1.5">
                   <button
                     type="button"
                     onClick={() => setDepthSubTab("trades")}
                     className={
                       depthSubTab === "trades"
-                        ? "text-white border-b-2 border-white pb-1"
-                        : "text-[#7d8794] pb-1"
+                        ? "text-[var(--ax-text)] border-b-2 border-[var(--ax-text)] pb-1"
+                        : "text-[var(--ax-text3)] pb-1"
                     }
                   >
                     التداولات
@@ -690,8 +827,8 @@ export default function MarketChart() {
                     onClick={() => setDepthSubTab("depth")}
                     className={
                       depthSubTab === "depth"
-                        ? "text-white border-b-2 border-white pb-1"
-                        : "text-[#7d8794] pb-1"
+                        ? "text-[var(--ax-text)] border-b-2 border-[var(--ax-text)] pb-1"
+                        : "text-[var(--ax-text3)] pb-1"
                     }
                   >
                     عمق
@@ -701,15 +838,15 @@ export default function MarketChart() {
                 {depthSubTab === "depth" ? (
                   <>
                     <div className="flex items-center justify-center gap-6 text-[11px]">
-                      <span className="flex items-center gap-1.5 text-[#cfd7e3]">
+                      <span className="flex items-center gap-1.5 text-[var(--ax-text2)]">
                         <span className="w-2.5 h-2.5 rounded-[2px] bg-[#16c784] inline-block" /> شراء
                       </span>
-                      <span className="flex items-center gap-1.5 text-[#cfd7e3]">
+                      <span className="flex items-center gap-1.5 text-[var(--ax-text2)]">
                         <span className="w-2.5 h-2.5 rounded-[2px] bg-[#f6465d] inline-block" /> بيع
                       </span>
                     </div>
 
-                    <div className="w-full h-44 bg-[#070a0e] rounded-md border border-[#121821] relative overflow-hidden">
+                    <div className="w-full h-44 bg-[var(--ax-s1)] rounded-md border border-[var(--ax-border)] relative overflow-hidden">
                       <svg viewBox="0 0 430 165" className="w-full h-full">
                         <polygon
                           points="5,142 52,135 52,102 108,102 108,85 152,85 152,98 188,98 188,125 212,142 5,142"
@@ -731,7 +868,7 @@ export default function MarketChart() {
                               x="424"
                               y={20 + idx * 28}
                               textAnchor="end"
-                              fill="#94a3b8"
+                              fill={axisTextFill}
                               fontSize="9.5"
                               className="mono"
                             >
@@ -740,7 +877,7 @@ export default function MarketChart() {
                           )
                         )}
 
-                        <text x="12" y="158" fill="#94a3b8" fontSize="10" className="mono">
+                        <text x="12" y="158" fill={axisTextFill} fontSize="10" className="mono">
                           {(livePrice * 0.973).toFixed(decimals)}
                         </text>
                         <text
@@ -765,16 +902,16 @@ export default function MarketChart() {
                         >
                           {(livePrice + stepNum).toFixed(decimals)}
                         </text>
-                        <text x="422" y="158" textAnchor="end" fill="#94a3b8" fontSize="10" className="mono">
+                        <text x="422" y="158" textAnchor="end" fill={axisTextFill} fontSize="10" className="mono">
                           {(livePrice * 1.024).toFixed(decimals)}
                         </text>
                       </svg>
                     </div>
 
                     <div className="space-y-1 pt-1">
-                      <div className="grid grid-cols-4 text-[11px] text-[#7d8794] pb-1">
-                        <div className="text-right font-bold text-[#cfd7e3]">شراء</div>
-                        <div className="text-center font-bold text-[#cfd7e3]">بيع</div>
+                      <div className="grid grid-cols-4 text-[11px] text-[var(--ax-text3)] pb-1">
+                        <div className="text-right font-bold text-[var(--ax-text2)]">شراء</div>
+                        <div className="text-center font-bold text-[var(--ax-text2)]">بيع</div>
                         <div className="text-right"></div>
                         <div className="text-left">
                           <button
@@ -784,7 +921,7 @@ export default function MarketChart() {
                                 s === "0.01" ? "0.1" : s === "0.1" ? "1" : "0.01"
                               )
                             }
-                            className="px-2 py-0.5 rounded bg-[#121822] text-white mono font-bold inline-flex items-center gap-1"
+                            className="px-2 py-0.5 rounded bg-[var(--ax-s2)] text-[var(--ax-text)] mono font-bold inline-flex items-center gap-1"
                           >
                             <span>{stepSize}</span>
                             <ChevronDown size={11} />
@@ -792,7 +929,7 @@ export default function MarketChart() {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-4 text-[11px] text-[#7d8794] pb-1 border-b border-[#131922]">
+                      <div className="grid grid-cols-4 text-[11px] text-[var(--ax-text3)] pb-1 border-b border-[var(--ax-border)]">
                         <div className="text-right">المبلغ({symbolUpper})</div>
                         <div className="text-center">السعر(USDT)</div>
                         <div className="text-center">السعر(USDT)</div>
@@ -802,14 +939,14 @@ export default function MarketChart() {
                       <div className="space-y-1 mono text-xs">
                         {depthRows.map((row, idx) => (
                           <div key={idx} className="grid grid-cols-4 items-center py-0.5">
-                            <span className="text-right text-[#d5dde8]">{row.bidSize}</span>
+                            <span className="text-right text-[var(--ax-text2)]">{row.bidSize}</span>
                             <span className="text-center text-[#16c784] font-bold">
                               {row.bidPrice}
                             </span>
                             <span className="text-center text-[#f6465d] font-bold">
                               {row.askPrice}
                             </span>
-                            <span className="text-left text-[#d5dde8]">{row.askSize}</span>
+                            <span className="text-left text-[var(--ax-text2)]">{row.askSize}</span>
                           </div>
                         ))}
                       </div>
@@ -817,7 +954,7 @@ export default function MarketChart() {
                   </>
                 ) : (
                   <div className="space-y-1.5 mono text-xs">
-                    <div className="grid grid-cols-3 text-[11px] text-[#7d8794] pb-1 border-b border-[#131922]">
+                    <div className="grid grid-cols-3 text-[11px] text-[var(--ax-text3)] pb-1 border-b border-[var(--ax-border)]">
                       <div className="text-right">السعر(USDT)</div>
                       <div className="text-center">الكمية({symbolUpper})</div>
                       <div className="text-left">الوقت</div>
@@ -831,8 +968,8 @@ export default function MarketChart() {
                         >
                           {tr.price}
                         </span>
-                        <span className="text-center text-[#d5dde8]">{tr.amount}</span>
-                        <span className="text-left text-[#8e99a8]">{tr.time}</span>
+                        <span className="text-center text-[var(--ax-text2)]">{tr.amount}</span>
+                        <span className="text-left text-[var(--ax-text3)]">{tr.time}</span>
                       </div>
                     ))}
                   </div>
@@ -844,7 +981,7 @@ export default function MarketChart() {
       </div>
 
       {/* الشريط السفلي للتداول */}
-      <div className="fixed bottom-0 inset-x-0 z-40 bg-[#07090d]/95 backdrop-blur border-t border-[#151c26] px-3 py-2.5">
+      <div className="fixed bottom-0 inset-x-0 z-40 bg-[var(--ax-s1)]/95 backdrop-blur border-t border-[var(--ax-border)] px-3 py-2.5">
         <div className="max-w-[540px] mx-auto flex items-center gap-2.5">
           <button
             type="button"
@@ -865,9 +1002,9 @@ export default function MarketChart() {
           <button
             type="button"
             onClick={() => navigate(`/spot?symbol=${symbolUpper}`)}
-            className="flex flex-col items-center justify-center px-2 text-[#cfd7e3] hover:text-white"
+            className="flex flex-col items-center justify-center px-2 text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
           >
-            <span className="w-5 h-5 rounded-full border border-[#8e99a8] flex items-center justify-center text-xs font-bold">
+            <span className="w-5 h-5 rounded-full border border-[var(--ax-text3)] flex items-center justify-center text-xs font-bold">
               +
             </span>
             <span className="text-[10px] mt-0.5">سريع</span>
@@ -876,7 +1013,7 @@ export default function MarketChart() {
           <button
             type="button"
             onClick={() => navigate(`/futures?symbol=${symbolUpper}`)}
-            className="flex flex-col items-center justify-center px-2 text-[#cfd7e3] hover:text-white"
+            className="flex flex-col items-center justify-center px-2 text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
           >
             <span className="text-sm leading-none">📄</span>
             <span className="text-[10px] mt-0.5 whitespace-nowrap">العقود الآجلة</span>
@@ -891,15 +1028,15 @@ export default function MarketChart() {
           onClick={() => setShowCoinModal(false)}
         >
           <div
-            className="bg-[#11161f] border border-[#202938] rounded-2xl w-full max-w-md p-4 max-h-[80vh] flex flex-col"
+            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-md p-4 max-h-[80vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex justify-between items-center mb-3">
-              <h3 className="font-bold text-base text-white">اختر زوج الرسم البياني</h3>
+              <h3 className="font-bold text-base text-[var(--ax-text)]">اختر زوج الرسم البياني</h3>
               <button
                 type="button"
                 onClick={() => setShowCoinModal(false)}
-                className="p-1 text-[#9aa5b4]"
+                className="p-1 text-[var(--ax-text3)]"
               >
                 <X size={18} />
               </button>
@@ -907,17 +1044,17 @@ export default function MarketChart() {
             <div className="relative mb-3">
               <Search
                 size={16}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7d8794]"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]"
               />
               <input
                 type="text"
                 placeholder="ابحث عن عملة..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-[#0b0e14] border border-[#202938] rounded-xl py-2 pr-9 pl-3 text-sm outline-none text-white"
+                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-sm outline-none text-[var(--ax-text)]"
               />
             </div>
-            <div className="flex-1 overflow-y-auto divide-y divide-[#18202c]">
+            <div className="flex-1 overflow-y-auto divide-y divide-[var(--ax-border)]">
               {filteredMarkets.map((m) => {
                 const mChg = Number(m.price_change_percentage_24h || 0);
                 return (
@@ -925,18 +1062,18 @@ export default function MarketChart() {
                     type="button"
                     key={m.id || m.symbol}
                     onClick={() => handleSelectSymbol(m.symbol)}
-                    className="w-full flex justify-between items-center py-2.5 px-2 hover:bg-[#161d29] rounded-lg"
+                    className="w-full flex justify-between items-center py-2.5 px-2 hover:bg-[var(--ax-s2)] rounded-lg"
                   >
                     <div className="flex items-center gap-2">
                       {m.image && (
                         <img src={m.image} alt={m.symbol} className="w-6 h-6 rounded-full" />
                       )}
-                      <span className="font-bold text-sm text-white mono">
+                      <span className="font-bold text-sm text-[var(--ax-text)] mono">
                         {(m.symbol || "").toUpperCase()}/USDT
                       </span>
                     </div>
                     <div className="text-left mono text-xs">
-                      <div className="text-white">${fmtPrice(m.live_price)}</div>
+                      <div className="text-[var(--ax-text)]">${fmtPrice(m.live_price)}</div>
                       <div className={mChg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"}>
                         {mChg >= 0 ? "+" : ""}
                         {mChg.toFixed(2)}%

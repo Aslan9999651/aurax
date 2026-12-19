@@ -22,7 +22,7 @@ function Spark({ data }) {
     .join(" ");
   return (
     <svg width="96" height="32" className="hidden sm:block">
-      <polyline points={d} fill="none" stroke={up ? "#00C076" : "#FF3B5C"} strokeWidth="1.5" />
+      <polyline points={d} fill="none" stroke={up ? "#0ECB81" : "#F6465D"} strokeWidth="1.5" />
     </svg>
   );
 }
@@ -69,19 +69,19 @@ export default function Markets() {
     <div dir="rtl" className="max-w-[1400px] mx-auto px-4 lg:px-6 py-8">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div className="flex items-center gap-3">
-          <h1 className="font-heading text-2xl lg:text-3xl font-extrabold">الأسواق</h1>
-          <span className="text-xs px-2.5 py-1 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] mono text-cyan">
+          <h1 className="font-heading text-2xl lg:text-3xl font-extrabold text-[#EAECEF]">الأسواق</h1>
+          <span className="text-xs px-2.5 py-1 rounded bg-[#1E2329] border border-[#2B3139] mono text-[#F0B90B] font-bold">
             {preferredCurrency}
           </span>
         </div>
         <div className="relative w-full md:w-72">
-          <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
+          <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#848E9C]" />
           <input
             data-testid="markets-search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="ابحث عن عملة…"
-            className="w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl py-2.5 pr-9 pl-3 text-sm focus:border-[var(--ax-cyan)] outline-none"
+            className="w-full bg-[#1E2329] border border-[#2B3139] rounded-md py-2.5 pr-9 pl-3 text-sm text-[#EAECEF] placeholder-[#848E9C] focus:border-[#F0B90B] outline-none"
           />
         </div>
       </div>
@@ -93,10 +93,10 @@ export default function Markets() {
             type="button"
             onClick={() => setTab(t)}
             data-testid={`market-tab-${t}`}
-            className={`px-4 py-2 rounded-lg text-sm whitespace-nowrap ${
+            className={`px-4 py-2 rounded-md text-sm whitespace-nowrap transition-colors ${
               tab === t
-                ? "btn-cyan font-semibold"
-                : "bg-[var(--ax-s1)] text-[var(--ax-text2)] hover:bg-[var(--ax-s2)]"
+                ? "bg-[#F0B90B] text-[#181A20] font-bold"
+                : "bg-[#181A20] border border-[#2B3139] text-[#B7BDC6] hover:bg-[#1E2329]"
             }`}
           >
             {t}
@@ -104,11 +104,11 @@ export default function Markets() {
         ))}
       </div>
 
-      <div className="panel overflow-hidden">
+      <div className="rounded-lg bg-[#181A20] border border-[#2B3139] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-[var(--ax-text3)] text-xs border-b border-[var(--ax-border)]">
+              <tr className="text-[#848E9C] text-xs border-b border-[#2B3139] bg-[#1E2329]/50">
                 <th className="text-right font-medium px-4 py-3">#</th>
                 <th className="text-right font-medium px-4 py-3">الزوج</th>
                 <th className="text-left font-medium px-4 py-3">السعر ({preferredCurrency})</th>
@@ -128,38 +128,43 @@ export default function Markets() {
                   <tr
                     key={m.id || sym || i}
                     onClick={() => openChart(m)}
-                    className="border-b border-[var(--ax-border)] hover:bg-[var(--ax-s2)] transition-colors cursor-pointer"
+                    className="border-b border-[#2B3139] hover:bg-[#1E2329] transition-colors cursor-pointer"
                     data-testid={`market-row-${m.id}`}
                   >
-                    <td className="px-4 py-3 text-[var(--ax-text3)]">{i + 1}</td>
+                    <td className="px-4 py-3 text-[#848E9C]">{i + 1}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2.5">
                         {m.image ? (
                           <img src={m.image} alt="" className="w-7 h-7 rounded-full object-cover" />
                         ) : (
-                          <div className="w-7 h-7 rounded-full bg-[var(--ax-s2)] flex items-center justify-center text-[10px] font-bold mono">
+                          <div className="w-7 h-7 rounded-full bg-[#1E2329] flex items-center justify-center text-[10px] font-bold mono text-[#F0B90B]">
                             {sym.slice(0, 2)}
                           </div>
                         )}
                         <div>
-                          <div className="font-heading font-semibold">
+                          <div className="font-heading font-semibold text-[#EAECEF]">
                             {sym}
-                            <span className="text-[var(--ax-text3)] text-xs">/{isSar ? "SAR" : "USDT"}</span>
+                            <span className="text-[#848E9C] text-xs">/{isSar ? "SAR" : "USDT"}</span>
                           </div>
-                          <div className="text-xs text-[var(--ax-text3)]">{m.name}</div>
+                          <div className="text-xs text-[#848E9C]">{m.name}</div>
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-left mono">{fmtVal(price)}</td>
-                    <td className={`px-4 py-3 text-left mono ${chg >= 0 ? "text-green" : "text-red"}`}>
+                    <td className="px-4 py-3 text-left mono text-[#EAECEF]">{fmtVal(price)}</td>
+                    <td
+                      className={`px-4 py-3 text-left mono font-semibold ${
+                        chg >= 0 ? "text-[#0ECB81]" : "text-[#F6465D]"
+                      }`}
+                    >
                       {chg >= 0 ? "+" : ""}
                       {chg.toFixed(2)}%
                     </td>
-                    <td className="px-4 py-3 text-left mono text-xs text-[var(--ax-text2)] hidden md:table-cell">
+                    <td className="px-4 py-3 text-left mono text-xs text-[#B7BDC6] hidden md:table-cell">
                       {fmtVal(m.high_24h)}
-                      <br />{fmtVal(m.low_24h)}
+                      <br />
+                      {fmtVal(m.low_24h)}
                     </td>
-                    <td className="px-4 py-3 text-left mono text-[var(--ax-text2)] hidden lg:table-cell">
+                    <td className="px-4 py-3 text-left mono text-[#B7BDC6] hidden lg:table-cell">
                       {isSar ? `${fmtNum(convertVal(m.total_volume))} SAR` : `$${fmtNum(m.total_volume)}`}
                     </td>
                     <td className="px-4 py-3 hidden sm:table-cell">
@@ -175,7 +180,7 @@ export default function Markets() {
                           nav(`/spot?coin=${m.id}`);
                         }}
                         data-testid={`trade-btn-${m.id}`}
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold btn-cyan"
+                        className="px-3 py-1.5 rounded text-xs font-bold bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20]"
                       >
                         تداول
                       </button>
@@ -186,7 +191,7 @@ export default function Markets() {
             </tbody>
           </table>
         </div>
-        {!list.length && <div className="text-center py-12 text-[var(--ax-text3)]">لا توجد نتائج</div>}
+        {!list.length && <div className="text-center py-12 text-[#848E9C]">لا توجد نتائج</div>}
       </div>
     </div>
   );

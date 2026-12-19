@@ -21,7 +21,7 @@ import {
 const LEVERAGES = ["10x", "20x", "50x", "75x", "100x", "125x", "200x"];
 
 export default function Futures() {
-  const { markets } = useCrypto();
+  const { markets, preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
   const { user, refresh } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -80,15 +80,19 @@ export default function Futures() {
   const livePrice = Number(selectedCoin?.live_price || 46291.2);
   const chg = Number(selectedCoin?.price_change_percentage_24h || -0.14);
   const symbolUpper = (selectedCoin?.symbol || "BTC").toUpperCase();
+  const pairLabel = `${symbolUpper}${isSar ? "SAR" : "USDT"}`;
+  const quoteLabel = isSar ? "SAR" : "USDT";
   const availableUsdt = Number(user?.balances?.USDT ?? 0);
+  const availableDisplay = convertVal(availableUsdt);
   const levNum = Math.max(1, parseInt(String(leverage).replace(/x/i, ""), 10) || 1);
 
   useEffect(() => {
     if (livePrice > 0) {
-      setPriceInput(livePrice.toFixed(livePrice >= 100 ? 1 : 2));
+      const displayBase = convertVal(livePrice);
+      setPriceInput(displayBase.toFixed(displayBase >= 100 ? 1 : 2));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbolUpper]);
+  }, [symbolUpper, preferredCurrency, sarRate]);
 
   const loadPositions = useCallback(async () => {
     if (!user) {
@@ -111,7 +115,7 @@ export default function Futures() {
   }, [loadPositions]);
 
   const getMarketPriceForSymbol = (sym) => {
-    const clean = (sym || "").replace(/USDT$/i, "").toUpperCase();
+    const clean = (sym || "").replace(/(USDT|SAR)$/i, "").toUpperCase();
     const found = (markets || []).find((m) => (m.symbol || "").toUpperCase() === clean);
     if (found?.live_price) return Number(found.live_price);
     if (clean === symbolUpper && livePrice > 0) return livePrice;
@@ -144,54 +148,61 @@ export default function Futures() {
   const visiblePositions = useMemo(() => {
     if (!hideOtherPairs) return positions;
     return positions.filter((p) => {
-      const clean = (p.pair || p.symbol || "").replace(/[/_-]?USDT$/i, "").toUpperCase();
+      const clean = (p.pair || p.symbol || "").replace(/[/_-]?(USDT|SAR)$/i, "").toUpperCase();
       return clean === symbolUpper;
     });
   }, [positions, hideOtherPairs, symbolUpper]);
 
-  const execPrice = orderType === "Limit" ? parseFloat(priceInput) || livePrice : livePrice;
+  const parsedInputPrice = parseFloat(priceInput);
+  const execPriceUsdt =
+    orderType === "Limit" && Number.isFinite(parsedInputPrice) && parsedInputPrice > 0
+      ? isSar
+        ? parsedInputPrice / sarRate
+        : parsedInputPrice
+      : livePrice;
+
   const qtyNum = parseFloat(amount) || 0;
-  const maxSideQty = execPrice > 0 && availableUsdt > 0 ? (availableUsdt * levNum) / execPrice : 0;
-  const marginRequired = execPrice > 0 && qtyNum > 0 ? (execPrice * qtyNum) / levNum : 0;
+  const maxSideQty = execPriceUsdt > 0 && availableUsdt > 0 ? (availableUsdt * levNum) / execPriceUsdt : 0;
+  const marginRequiredUsdt = execPriceUsdt > 0 && qtyNum > 0 ? (execPriceUsdt * qtyNum) / levNum : 0;
 
   const asks = useMemo(
     () =>
       [
-        { price: livePrice * 1.00009, amount: 17.0385 },
-        { price: livePrice * 1.00007, amount: 0.9271 },
-        { price: livePrice * 1.00005, amount: 1.0581 },
-        { price: livePrice * 1.00003, amount: 1.0767 },
-        { price: livePrice * 1.00002, amount: 1.1419 },
-        { price: livePrice * 1.00001, amount: 0.8668 },
-        { price: livePrice * 1.000005, amount: 1.5598 },
-        { price: livePrice * 1.000002, amount: 18.1649 },
+        { price: convertVal(livePrice * 1.00009), amount: 17.0385 },
+        { price: convertVal(livePrice * 1.00007), amount: 0.9271 },
+        { price: convertVal(livePrice * 1.00005), amount: 1.0581 },
+        { price: convertVal(livePrice * 1.00003), amount: 1.0767 },
+        { price: convertVal(livePrice * 1.00002), amount: 1.1419 },
+        { price: convertVal(livePrice * 1.00001), amount: 0.8668 },
+        { price: convertVal(livePrice * 1.000005), amount: 1.5598 },
+        { price: convertVal(livePrice * 1.000002), amount: 18.1649 },
       ].reverse(),
-    [livePrice]
+    [livePrice, convertVal]
   );
 
   const bids = useMemo(
     () => [
-      { price: livePrice * 0.99998, amount: 34.2194 },
-      { price: livePrice * 0.99996, amount: 0.8652 },
-      { price: livePrice * 0.99994, amount: 0.8684 },
-      { price: livePrice * 0.99992, amount: 0.8654 },
-      { price: livePrice * 0.9999, amount: 0.8651 },
-      { price: livePrice * 0.99988, amount: 0.8671 },
-      { price: livePrice * 0.99986, amount: 0.8668 },
-      { price: livePrice * 0.99984, amount: 16.6752 },
+      { price: convertVal(livePrice * 0.99998), amount: 34.2194 },
+      { price: convertVal(livePrice * 0.99996), amount: 0.8652 },
+      { price: convertVal(livePrice * 0.99994), amount: 0.8684 },
+      { price: convertVal(livePrice * 0.99992), amount: 0.8654 },
+      { price: convertVal(livePrice * 0.9999), amount: 0.8651 },
+      { price: convertVal(livePrice * 0.99988), amount: 0.8671 },
+      { price: convertVal(livePrice * 0.99986), amount: 0.8668 },
+      { price: convertVal(livePrice * 0.99984), amount: 16.6752 },
     ],
-    [livePrice]
+    [livePrice, convertVal]
   );
 
   const handlePercent = (pct) => {
     setSliderPct(pct);
     if (!availableUsdt || availableUsdt <= 0) {
-      toast.error("رصيد USDT المتاح 0.00");
+      toast.error(`رصيد ${quoteLabel} المتاح 0.00`);
       return;
     }
-    if (execPrice > 0) {
+    if (execPriceUsdt > 0) {
       const usdtAlloc = (availableUsdt * pct) / 100;
-      const coinQty = (usdtAlloc * levNum) / execPrice;
+      const coinQty = (usdtAlloc * levNum) / execPriceUsdt;
       setAmount(coinQty.toFixed(4));
     }
   };
@@ -208,13 +219,13 @@ export default function Futures() {
     setClosingId(pos.id);
     try {
       const { data } = await api.post(`/positions/${pos.id}/close`);
-      const pnlVal = Number(data?.pnl || 0);
+      const pnlVal = convertVal(Number(data?.pnl || 0));
       if (typeof refresh === "function") {
         await refresh();
       }
       await loadPositions();
       const sign = pnlVal >= 0 ? "+" : "";
-      toast.success(`تم إغلاق الصفقة وتسوية الرصيد (${sign}${pnlVal.toFixed(2)} USDT)`);
+      toast.success(`تم إغلاق الصفقة وتسوية الرصيد (${sign}${pnlVal.toFixed(2)} ${quoteLabel})`);
     } catch (err) {
       toast.error(apiErr(err?.response?.data?.detail || "تعذر إغلاق الصفقة"));
     } finally {
@@ -231,7 +242,7 @@ export default function Futures() {
 
     if (actionMode === "close") {
       const target = positions.find((p) => {
-        const clean = (p.pair || p.symbol || "").replace(/[/_-]?USDT$/i, "").toUpperCase();
+        const clean = (p.pair || p.symbol || "").replace(/[/_-]?(USDT|SAR)$/i, "").toUpperCase();
         const isLong = ["buy", "long"].includes((p.side || "").toLowerCase());
         return clean === symbolUpper && (direction === "buy" ? isLong : !isLong);
       });
@@ -255,10 +266,10 @@ export default function Futures() {
       setOpenOrders((prev) => [
         {
           id: Date.now(),
-          symbol: `${symbolUpper}USDT`,
+          symbol: pairLabel,
           side: direction === "buy" ? "فتح طويل (Long)" : "فتح قصير (Short)",
           leverage,
-          price: execPrice,
+          priceUsdt: execPriceUsdt,
           amount: qty,
         },
         ...prev,
@@ -276,7 +287,7 @@ export default function Futures() {
         market: "futures",
         side: apiSide,
         order_type: "market",
-        price: execPrice,
+        price: execPriceUsdt,
         amount: qty,
         leverage: levNum,
       });
@@ -298,7 +309,6 @@ export default function Futures() {
   return (
     <div dir="rtl" className="min-h-screen bg-[#06080b] text-[#eef2f6] pb-24 text-right select-none">
       <div className="max-w-[540px] mx-auto px-2.5 pt-2 space-y-2">
-        {/* Top Market Category Row: العقود الفورية | العقود الآجلة | TradFi | الأسهم | المعادن | Crude Oil | $10M */}
         <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-[#141b24] pb-1.5 text-xs">
           <div className="flex items-center gap-4 whitespace-nowrap">
             <button
@@ -341,11 +351,10 @@ export default function Futures() {
             </button>
           </div>
           <span className="px-2 py-0.5 rounded bg-[#1b170b] text-[#f5b942] border border-[#f5b942]/35 font-extrabold text-[10px] shrink-0 mono">
-            $10M
+            {preferredCurrency}
           </span>
         </div>
 
-        {/* Promo Banner */}
         {showBanner && (
           <div className="bg-[#11161f] border border-[#1b2330] rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
             <button type="button" onClick={() => setShowBanner(false)} className="text-[#8e99a8] hover:text-white">
@@ -353,14 +362,13 @@ export default function Futures() {
             </button>
             <div className="flex items-center gap-2 truncate">
               <span className="truncate text-[#eef2f6]">
-                معركة موسم الأرباح بقيمة $100,000 - تداول {symbolUpper}USDT الآن
+                معركة موسم الأرباح بقيمة {fmtVal(100000)} - تداول {pairLabel} الآن
               </span>
               <span className="text-[#16c784] shrink-0">📣</span>
             </div>
           </div>
         )}
 
-        {/* Pair Header & Chart Shortcut */}
         <div className="flex items-center justify-between gap-2 py-0.5">
           <div className="flex items-center gap-2">
             <button
@@ -368,7 +376,7 @@ export default function Futures() {
               onClick={() => setShowCoinModal(true)}
               className="flex items-center gap-1.5 font-extrabold text-lg text-white mono"
             >
-              <span>{symbolUpper}USDT</span>
+              <span>{pairLabel}</span>
               <ChevronDown size={15} className="text-[#8e99a8]" />
             </button>
             <span className={`text-xs font-bold mono ${chg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"}`}>
@@ -397,7 +405,6 @@ export default function Futures() {
           </div>
         </div>
 
-        {/* Fee Discount Pill */}
         <div className="flex justify-end">
           <button
             type="button"
@@ -408,11 +415,8 @@ export default function Futures() {
           </button>
         </div>
 
-        {/* Two-Column Core Trading Block (Right: Controls/Inputs/Buttons | Left: Funding + Orderbook) */}
         <div className="grid grid-cols-12 gap-2.5 items-start">
-          {/* Right Column (7 cols) */}
           <div className="col-span-7 space-y-2">
-            {/* Margin & Leverage Row */}
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
@@ -433,7 +437,6 @@ export default function Futures() {
               </button>
             </div>
 
-            {/* Open / Close Switch */}
             <div className="grid grid-cols-2 bg-[#11151d] p-0.5 rounded-md border border-[#1b222f]">
               <button
                 type="button"
@@ -455,7 +458,6 @@ export default function Futures() {
               </button>
             </div>
 
-            {/* Available USDT */}
             <div className="flex items-center justify-between text-[11px] px-0.5">
               <button
                 type="button"
@@ -463,12 +465,11 @@ export default function Futures() {
                 className="font-bold text-white mono flex items-center gap-1"
               >
                 <span className="text-[9px] text-[#8e99a8]">▾</span>
-                <span>{availableUsdt.toFixed(0)} USDT</span>
+                <span>{availableDisplay.toFixed(2)} {quoteLabel}</span>
               </button>
               <span className="text-[#8e99a8]">المتاح</span>
             </div>
 
-            {/* Order Type ("السوق") */}
             <button
               type="button"
               onClick={() => setShowOrderTypeModal(true)}
@@ -478,17 +479,16 @@ export default function Futures() {
               <span>{orderType === "Market" ? "السوق" : "الحد"}</span>
             </button>
 
-            {/* Market Price / Limit Price Box */}
             {orderType === "Market" ? (
               <div className="w-full bg-[#10141c] border border-[#19202c] rounded-md px-2.5 py-2 text-xs text-[#6d7785] font-semibold flex items-center justify-between">
-                <span className="mono text-[10px]">{fmtPrice(livePrice)}</span>
+                <span className="mono text-[10px]">{fmtVal(livePrice)}</span>
                 <span>سعر السوق</span>
               </div>
             ) : (
               <div className="w-full bg-[#12161f] border border-[#1e2736] rounded-md px-2 py-1.5 flex items-center justify-between gap-1">
                 <button
                   type="button"
-                  onClick={() => setPriceInput((p) => (parseFloat(p || livePrice) - 1).toFixed(1))}
+                  onClick={() => setPriceInput((p) => (parseFloat(p || convertVal(livePrice)) - 1).toFixed(1))}
                   className="text-[#9aa5b4]"
                 >
                   <Minus size={13} />
@@ -502,7 +502,7 @@ export default function Futures() {
                 />
                 <button
                   type="button"
-                  onClick={() => setPriceInput((p) => (parseFloat(p || livePrice) + 1).toFixed(1))}
+                  onClick={() => setPriceInput((p) => (parseFloat(p || convertVal(livePrice)) + 1).toFixed(1))}
                   className="text-[#9aa5b4]"
                 >
                   <Plus size={13} />
@@ -510,7 +510,6 @@ export default function Futures() {
               </div>
             )}
 
-            {/* Amount Box (- / المبلغ / + BTC v) */}
             <div className="w-full bg-[#12161f] border border-[#1e2736] focus-within:border-[#16c784] rounded-md px-2 py-2 flex items-center justify-between gap-1">
               <button type="button" onClick={() => stepAmount(-1)} className="text-[#9aa5b4] hover:text-white">
                 <Minus size={13} />
@@ -541,7 +540,6 @@ export default function Futures() {
               </div>
             </div>
 
-            {/* Percentage Slider */}
             <div className="px-0.5 py-0.5">
               <input
                 type="range"
@@ -554,7 +552,6 @@ export default function Futures() {
               />
             </div>
 
-            {/* Transfer Permission & TP/SL */}
             <div className="space-y-1.5 text-[11px] pt-0.5">
               <label className="flex items-center justify-between cursor-pointer text-[#d7dee8]">
                 <input
@@ -577,7 +574,6 @@ export default function Futures() {
               </label>
             </div>
 
-            {/* Long Section */}
             <div className="space-y-1 pt-0.5">
               <div className="flex items-center justify-between text-[11px] mono">
                 <span className="font-bold text-white">
@@ -587,7 +583,7 @@ export default function Futures() {
               </div>
               <div className="flex items-center justify-between text-[11px] mono">
                 <span className="font-bold text-white">
-                  USDT {marginRequired > 0 ? marginRequired.toFixed(2) : "0"}
+                  {quoteLabel} {marginRequiredUsdt > 0 ? convertVal(marginRequiredUsdt).toFixed(2) : "0"}
                 </span>
                 <span className="text-[#8e99a8] font-sans">الهامش</span>
               </div>
@@ -602,7 +598,6 @@ export default function Futures() {
               </button>
             </div>
 
-            {/* Short Section */}
             <div className="space-y-1 pt-1">
               <div className="flex items-center justify-between text-[11px] mono">
                 <span className="font-bold text-white">
@@ -612,7 +607,7 @@ export default function Futures() {
               </div>
               <div className="flex items-center justify-between text-[11px] mono">
                 <span className="font-bold text-white">
-                  USDT {marginRequired > 0 ? marginRequired.toFixed(2) : "0"}
+                  {quoteLabel} {marginRequiredUsdt > 0 ? convertVal(marginRequiredUsdt).toFixed(2) : "0"}
                 </span>
                 <span className="text-[#8e99a8] font-sans">الهامش</span>
               </div>
@@ -628,7 +623,6 @@ export default function Futures() {
             </div>
           </div>
 
-          {/* Left Column (5 cols): Funding Countdown + Orderbook + Sentiment Bar */}
           <div className="col-span-5 space-y-1">
             <div className="text-[10px] leading-tight pb-1">
               <div className="text-[#8e99a8]">التمويل/العد التنازلي</div>
@@ -642,7 +636,7 @@ export default function Futures() {
               </div>
               <div className="text-left">
                 <div>السعر</div>
-                <div>(USDT)</div>
+                <div>({quoteLabel})</div>
               </div>
             </div>
 
@@ -665,13 +659,15 @@ export default function Futures() {
               </div>
             )}
 
-            {/* Current Price & Mark Price */}
             <div className="py-1 my-0.5">
               <div className={`text-sm font-extrabold mono ${chg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"}`}>
-                {livePrice.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+                {convertVal(livePrice).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
               </div>
               <div className="text-[10px] text-[#8e99a8] underline mono">
-                {(livePrice * 1.00008).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+                {convertVal(livePrice * 1.00008).toLocaleString("en-US", {
+                  minimumFractionDigits: 1,
+                  maximumFractionDigits: 1,
+                })}
               </div>
             </div>
 
@@ -694,7 +690,6 @@ export default function Futures() {
               </div>
             )}
 
-            {/* Buy / Sell Sentiment Ratio Bar (45% ش | 55% ب) */}
             <div className="pt-1.5 space-y-1">
               <div className="flex items-center justify-between text-[10px] mono font-bold">
                 <span className="text-[#f6465d]">45% ش</span>
@@ -705,7 +700,6 @@ export default function Futures() {
                 <div className="w-[55%] bg-[#16c784]" />
               </div>
 
-              {/* Depth Mode Switch + Step Dropdown */}
               <div className="flex items-center justify-between pt-1">
                 <button
                   type="button"
@@ -728,7 +722,6 @@ export default function Futures() {
           </div>
         </div>
 
-        {/* Positions / Open Orders / AI Strategy Section */}
         <div className="bg-[#080b0f] border border-[#151c26] rounded-xl p-3 space-y-2.5">
           <div className="flex items-center justify-between border-b border-[#141b24] pb-2 text-xs font-bold">
             <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
@@ -736,7 +729,9 @@ export default function Futures() {
                 type="button"
                 onClick={() => setActiveTab("positions")}
                 className={
-                  activeTab === "positions" ? "text-white border-b-2 border-white pb-1 whitespace-nowrap" : "text-[#7d8794] pb-1 whitespace-nowrap"
+                  activeTab === "positions"
+                    ? "text-white border-b-2 border-white pb-1 whitespace-nowrap"
+                    : "text-[#7d8794] pb-1 whitespace-nowrap"
                 }
               >
                 الصفقات ({visiblePositions.length})
@@ -745,7 +740,9 @@ export default function Futures() {
                 type="button"
                 onClick={() => setActiveTab("open")}
                 className={
-                  activeTab === "open" ? "text-white border-b-2 border-white pb-1 whitespace-nowrap" : "text-[#7d8794] pb-1 whitespace-nowrap"
+                  activeTab === "open"
+                    ? "text-white border-b-2 border-white pb-1 whitespace-nowrap"
+                    : "text-[#7d8794] pb-1 whitespace-nowrap"
                 }
               >
                 الطلبات المفتوحة ({openOrders.length})
@@ -791,6 +788,7 @@ export default function Futures() {
             visiblePositions.map((pos) => {
               const { pnl, roePct, mktPrice, isLong, margin } = calcPositionPnl(pos);
               const isProfit = pnl >= 0;
+              const displayPnl = convertVal(pnl);
               return (
                 <div
                   key={pos.id}
@@ -805,13 +803,13 @@ export default function Futures() {
                       <span className="mono text-[#38bdf8]">{pos.leverage || 1}x</span>
                     </div>
                     <div className="text-[#8e99a8] mono mt-0.5">
-                      الهامش: ${fmtPrice(margin)} | الدخول: ${fmtPrice(pos.entry_price)} | الحالي: ${fmtPrice(mktPrice)}
+                      الهامش: {fmtVal(margin)} | الدخول: {fmtVal(pos.entry_price)} | الحالي: {fmtVal(mktPrice)}
                     </div>
                   </div>
                   <div className="text-left">
                     <div className={`mono font-bold ${isProfit ? "text-[#16c784]" : "text-[#f6465d]"}`}>
                       {isProfit ? "+" : ""}
-                      {pnl.toFixed(2)} ({isProfit ? "+" : ""}
+                      {displayPnl.toFixed(2)} {quoteLabel} ({isProfit ? "+" : ""}
                       {roePct.toFixed(2)}%)
                     </div>
                     <button
@@ -839,7 +837,7 @@ export default function Futures() {
                 <div>
                   <span className="font-bold">{o.symbol}</span> — <span>{o.side}</span>
                   <div className="text-[#8e99a8] mt-0.5">
-                    السعر: ${fmtPrice(o.price)} | الكمية: {o.amount} | الرافعة: {o.leverage}
+                    السعر: {fmtVal(o.priceUsdt)} | الكمية: {o.amount} | الرافعة: {o.leverage}
                   </div>
                 </div>
                 <button
@@ -857,7 +855,6 @@ export default function Futures() {
           )}
         </div>
 
-        {/* Bottom Chart Drawer Bar: "دائم رسم بياني BTCUSDT | عرض ^" */}
         <button
           type="button"
           onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
@@ -868,13 +865,12 @@ export default function Futures() {
             <span>عرض</span>
           </span>
           <span className="flex items-center gap-2 font-bold text-white mono">
-            <span>دائم رسم بياني {symbolUpper}USDT</span>
+            <span>دائم رسم بياني {pairLabel}</span>
             <CandlestickChart size={15} className="text-[#9aa5b4]" />
           </span>
         </button>
       </div>
 
-      {/* Bottom Navigation Bar */}
       <div className="fixed bottom-0 inset-x-0 z-40 bg-[#0b0e14]/95 backdrop-blur border-t border-[#171f2b]">
         <div className="max-w-[540px] mx-auto grid grid-cols-5 py-2 text-[10px] font-semibold text-[#7d8794]">
           <button type="button" onClick={() => navigate("/")} className="flex flex-col items-center gap-1">
@@ -900,7 +896,6 @@ export default function Futures() {
         </div>
       </div>
 
-      {/* Coin Modal */}
       {showCoinModal && (
         <div
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
@@ -942,10 +937,12 @@ export default function Futures() {
                   >
                     <div className="flex items-center gap-2">
                       {m.image && <img src={m.image} alt={m.symbol} className="w-6 h-6 rounded-full" />}
-                      <span className="font-bold text-sm text-white mono">{(m.symbol || "").toUpperCase()}USDT</span>
+                      <span className="font-bold text-sm text-white mono">
+                        {(m.symbol || "").toUpperCase()}{quoteLabel}
+                      </span>
                     </div>
                     <div className="text-left mono text-xs">
-                      <div className="text-white">${fmtPrice(m.live_price)}</div>
+                      <div className="text-white">{fmtVal(m.live_price)}</div>
                       <div className={mChg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"}>
                         {mChg >= 0 ? "+" : ""}
                         {mChg.toFixed(2)}%
@@ -959,7 +956,6 @@ export default function Futures() {
         </div>
       )}
 
-      {/* Leverage Modal */}
       {showLeverageModal && (
         <div
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
@@ -993,7 +989,6 @@ export default function Futures() {
         </div>
       )}
 
-      {/* Margin Modal */}
       {showMarginModal && (
         <div
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
@@ -1028,7 +1023,6 @@ export default function Futures() {
         </div>
       )}
 
-      {/* Order Type Modal */}
       {showOrderTypeModal && (
         <div
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
@@ -1063,7 +1057,6 @@ export default function Futures() {
         </div>
       )}
 
-      {/* Orderbook Step Modal */}
       {showStepModal && (
         <div
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"

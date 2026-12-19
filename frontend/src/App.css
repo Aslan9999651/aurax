@@ -1,5 +1,6 @@
 .App {
   min-height: 100vh;
-  background-color: #0B0E11;
-  color: #EAECEF;
+  background: var(--ax-bg);
+  color: var(--ax-text);
+  transition: background-color 0.22s ease, color 0.22s ease;
 }

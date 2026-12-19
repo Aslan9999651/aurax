@@ -121,7 +121,7 @@ export default function Register() {
         <Link to="/" className="flex items-center gap-2 justify-center mb-6">
           <div
             className="w-9 h-9 rounded-lg flex items-center justify-center font-heading font-extrabold text-[#1E2329]"
-            style={{ background: "linear-gradient(135deg,#F0B90B,#F8C92A)" }}
+            style={{ background: "linear-gradient(135deg,#F0B90B,#D4A006)" }}
           >
             A
           </div>
@@ -141,7 +141,7 @@ export default function Register() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="الاسم"
-                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[#F0B90B]"
+                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[var(--ax-amber)]"
               />
               <input
                 data-testid="register-email"
@@ -150,7 +150,7 @@ export default function Register() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="البريد الإلكتروني"
-                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[#F0B90B]"
+                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[var(--ax-amber)]"
               />
               <input
                 data-testid="register-password"
@@ -159,7 +159,7 @@ export default function Register() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="كلمة المرور"
-                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[#F0B90B]"
+                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[var(--ax-amber)]"
               />
               <input
                 data-testid="register-ref"
@@ -171,13 +171,13 @@ export default function Register() {
                   else localStorage.removeItem(REF_STORAGE_KEY);
                 }}
                 placeholder="كود الإحالة (اختياري)"
-                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm mono outline-none focus:border-[#F0B90B]"
+                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm mono outline-none focus:border-[var(--ax-amber)]"
               />
               <button
                 type="submit"
                 disabled={busy}
                 data-testid="register-submit"
-                className="w-full py-3 rounded-lg btn-cyan font-bold disabled:opacity-60"
+                className="w-full py-3 rounded-lg btn-gold font-bold disabled:opacity-60"
               >
                 {busy ? "جارٍ الإنشاء…" : "إنشاء الحساب"}
               </button>
@@ -189,7 +189,7 @@ export default function Register() {
                   <span className="flex items-center gap-1">
                     <Share2 size={13} className="text-[var(--ax-amber)]" /> رابط إحالتك الخاص
                   </span>
-                  <button type="button" onClick={copyRefLink} className="text-[var(--ax-amber)] font-bold flex items-center gap-1">
+                  <button type="button" onClick={copyRefLink} className="text-[var(--ax-amber)] flex items-center gap-1">
                     <Copy size={12} /> نسخ
                   </button>
                 </div>
@@ -204,14 +204,17 @@ export default function Register() {
               type="button"
               onClick={googleLogin}
               data-testid="google-register-btn"
-              className="w-full py-3 rounded-lg bg-white text-[#1E2329] border border-[var(--ax-border)] font-semibold text-sm flex items-center justify-center gap-2"
+              className="w-full py-3 rounded-lg bg-white text-[#1E2329] border border-[#E4E7EC] font-semibold text-sm flex items-center justify-center gap-2"
             >
               <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="" className="w-4 h-4" />{" "}
               التسجيل عبر Google
             </button>
 
             <p className="text-center text-sm text-[var(--ax-text3)] mt-6">
-              لديك حساب؟ <Link to="/login" className="text-[var(--ax-amber)] font-bold">سجّل الدخول</Link>
+              لديك حساب؟{" "}
+              <Link to="/login" className="text-[var(--ax-amber)] font-semibold">
+                سجّل الدخول
+              </Link>
             </p>
           </>
         ) : (
@@ -234,18 +237,18 @@ export default function Register() {
                 onChange={(e) => setCode(e.target.value)}
                 placeholder="______"
                 maxLength={6}
-                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-center mono text-2xl tracking-[0.5em] outline-none focus:border-[#F0B90B]"
+                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-center mono text-2xl tracking-[0.5em] outline-none focus:border-[var(--ax-amber)]"
               />
               <button
                 type="submit"
                 disabled={busy}
                 data-testid="verify-submit"
-                className="w-full py-3 rounded-lg btn-cyan font-bold disabled:opacity-60"
+                className="w-full py-3 rounded-lg btn-gold font-bold disabled:opacity-60"
               >
                 {busy ? "جارٍ التأكيد…" : "تأكيد وتفعيل"}
               </button>
             </form>
-            <button onClick={resend} data-testid="resend-code" className="w-full text-center text-sm text-[var(--ax-amber)] font-bold mt-4">
+            <button onClick={resend} data-testid="resend-code" className="w-full text-center text-sm text-[var(--ax-amber)] mt-4">
               إعادة إرسال الرمز
             </button>
           </>

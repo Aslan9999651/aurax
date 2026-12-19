@@ -3,7 +3,7 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-        <meta name="theme-color" content="#0b0e11" />
+        <meta name="theme-color" content="#0B0E11" />
         <meta name="description" content="AuraX - منصة تداول العملات الرقمية" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -15,8 +15,19 @@
         <link rel="apple-touch-icon" sizes="512x512" href="%PUBLIC_URL%/icon-512.png" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600&display=swap" rel="stylesheet" />
+        <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@600;700&family=JetBrains+Mono:wght@500;600;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
         <title>AuraX | تداول</title>
+        <script>
+          (function () {
+            try {
+              var savedTheme = localStorage.getItem("aurax_theme_mode");
+              var theme = savedTheme === "light" ? "light" : "dark";
+              document.documentElement.setAttribute("data-theme", theme);
+              if (theme === "dark") document.documentElement.classList.add("dark");
+              else document.documentElement.classList.remove("dark");
+            } catch (e) {}
+          })();
+        </script>
         <script>window.addEventListener("error",function(e){if(e.error instanceof DOMException&&e.error.name==="DataCloneError"&&e.message&&e.message.includes("PerformanceServerTiming")){e.stopImmediatePropagation();e.preventDefault()}},true);</script>
         <script src="https://assets.emergent.sh/scripts/emergent-main.js"></script>
     </head>

@@ -17,6 +17,7 @@ import {
 import BottomNav from "../components/BottomNav";
 
 const LEVERAGES = ["10x", "20x", "50x", "75x", "100x", "125x", "200x"];
+const EMPTY_MARKETS = [];
 
 const DEFAULT_COIN = {
   id: "bitcoin",
@@ -33,38 +34,44 @@ const safeNum = (v, fallback = 0) => {
 };
 
 export default function Futures() {
-  const cryptoCtx = useCrypto() || {};
-  const markets = Array.isArray(cryptoCtx.markets) ? cryptoCtx.markets : [];
-  const preferredCurrency = cryptoCtx.preferredCurrency || "USDT";
-  const sarRate = safeNum(cryptoCtx.sarRate, 3.75) || 3.75;
-  const isSar = Boolean(cryptoCtx.isSar);
+  const cryptoCtx = useCrypto();
+  const rawMarkets = cryptoCtx?.markets;
+  const markets = useMemo(
+    () => (Array.isArray(rawMarkets) ? rawMarkets : EMPTY_MARKETS),
+    [rawMarkets]
+  );
+  const preferredCurrency = cryptoCtx?.preferredCurrency || "USDT";
+  const sarRate = safeNum(cryptoCtx?.sarRate, 3.75) || 3.75;
+  const isSar = Boolean(cryptoCtx?.isSar);
+  const ctxConvertVal = cryptoCtx?.convertVal;
+  const ctxFmtVal = cryptoCtx?.fmtVal;
 
   const convertVal = useCallback(
     (val) => {
       const num = safeNum(val, 0);
-      if (typeof cryptoCtx.convertVal === "function") {
-        const res = safeNum(cryptoCtx.convertVal(num), NaN);
+      if (typeof ctxConvertVal === "function") {
+        const res = safeNum(ctxConvertVal(num), NaN);
         if (Number.isFinite(res)) return res;
       }
       return isSar ? num * sarRate : num;
     },
-    [cryptoCtx.convertVal, isSar, sarRate]
+    [ctxConvertVal, isSar, sarRate]
   );
 
   const fmtVal = useCallback(
     (val) => {
       const num = safeNum(val, 0);
-      if (typeof cryptoCtx.fmtVal === "function") {
-        const out = cryptoCtx.fmtVal(num);
+      if (typeof ctxFmtVal === "function") {
+        const out = ctxFmtVal(num);
         if (typeof out === "string" && out.trim()) return out;
       }
       const converted = convertVal(num);
       return `${fmtPrice(converted)} ${isSar ? "SAR" : "USDT"}`;
     },
-    [cryptoCtx.fmtVal, convertVal, isSar]
+    [ctxFmtVal, convertVal, isSar]
   );
 
-  const { user, refresh } = useAuth() || {};
+  const { user, refresh } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -75,7 +82,7 @@ export default function Futures() {
     return found || DEFAULT_COIN;
   });
 
-  const [side, setSide] = useState("buy"); // buy | sell
+  const [side, setSide] = useState("buy");
   const [marginType, setMarginType] = useState("Cross");
   const [leverage, setLeverage] = useState("20x");
   const [orderType, setOrderType] = useState("Limit");
@@ -101,7 +108,6 @@ export default function Futures() {
   const [closingId, setClosingId] = useState(null);
   const [loadingPos, setLoadingPos] = useState(false);
 
-  // Sync selected coin when symbol query changes or markets list updates safely
   useEffect(() => {
     if (!markets.length) return;
     setSelectedCoin((prev) => {
@@ -322,7 +328,6 @@ export default function Futures() {
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24 text-right select-none">
       <div className="max-w-3xl mx-auto px-3 pt-2.5 space-y-2">
-        {/* Top Futures Bar */}
         <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-[var(--ax-border)] pb-2 text-xs">
           <div className="flex items-center gap-4 whitespace-nowrap">
             <button
@@ -363,7 +368,6 @@ export default function Futures() {
           </button>
         </div>
 
-        {/* Pair & Chart Icons */}
         <div className="flex items-center justify-between gap-2 py-0.5">
           <div className="flex items-center gap-2">
             <button
@@ -402,9 +406,7 @@ export default function Futures() {
           </div>
         </div>
 
-        {/* 2-Column Futures Layout */}
         <div className="grid grid-cols-12 gap-3 items-start">
-          {/* Right: Buy/Sell + Margin/Leverage + Inputs */}
           <form onSubmit={handleSubmit} className="col-span-7 space-y-2">
             <div className="grid grid-cols-2 bg-[var(--ax-s2)] p-0.5 rounded-lg border border-[var(--ax-border)]">
               <button
@@ -575,7 +577,6 @@ export default function Futures() {
             </button>
           </form>
 
-          {/* Left: Funding + Order Book */}
           <div className="col-span-5 space-y-1">
             <div className="text-[10px] leading-tight pb-1">
               <div className="text-[var(--ax-text3)]">التمويل (8 ساعة) / العد التنازلي</div>
@@ -676,7 +677,6 @@ export default function Futures() {
           </div>
         </div>
 
-        {/* Positions / Open Orders / Bots Section */}
         <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 space-y-3">
           <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2 text-xs font-bold">
             <div className="flex items-center gap-4">
@@ -800,7 +800,6 @@ export default function Futures() {
           )}
         </div>
 
-        {/* Bottom Chart Bar */}
         <button
           type="button"
           onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
@@ -813,7 +812,6 @@ export default function Futures() {
         </button>
       </div>
 
-      {/* Modals */}
       {showCoinModal && (
         <div
           className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"

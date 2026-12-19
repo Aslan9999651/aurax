@@ -73,7 +73,7 @@ const getRowPrice = (m) => {
 };
 
 export default function Home() {
-  const { markets = [] } = useCrypto();
+  const { markets = [], preferredCurrency, isSar, fmtVal } = useCrypto();
   const { user } = useAuth();
   const nav = useNavigate();
 
@@ -160,13 +160,13 @@ export default function Home() {
         title: `بيتكوين يتحرك ${btcChg >= 0 ? "+" : ""}${btcChg.toFixed(2)}% مع متابعة السيولة العالمية في العقود الآجلة`,
         body: "تراقب الأسواق حركة السيولة في العقود الفورية والآجلة مع تباين أحجام التداول عبر الأزواج الرئيسية.",
         ticker: "BTC",
-        price: fmtPrice(btcPrice),
+        price: fmtVal(btcPrice),
         change: `${btcChg >= 0 ? "+" : ""}${btcChg.toFixed(2)}%`,
         up: btcChg >= 0,
         path: "/chart?symbol=BTC&coin=bitcoin",
       },
     ];
-  }, [btcCoin]);
+  }, [btcCoin, fmtVal]);
 
   const filteredRows = useMemo(() => {
     let list = Array.isArray(markets) ? [...markets] : [];
@@ -198,6 +198,7 @@ export default function Home() {
   }, [markets, searchQuery, activeCat, showAllRows]);
 
   const topSearchHint = markets[4]?.symbol?.toUpperCase() || "RIVER";
+  const quoteSuffix = isSar ? "SAR" : "USDT";
 
   const handleRowClick = (m) => {
     const sym = (m.symbol || "").toUpperCase();
@@ -275,9 +276,7 @@ export default function Home() {
               <ChevronDown size={14} className={hideAssets ? "-rotate-90 transition-transform" : "transition-transform"} />
             </button>
             <span className="text-xs font-mono text-[var(--ax-text2)]">
-              {hideAssets
-                ? "•••••• USDT"
-                : `${usdtBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT`}
+              {hideAssets ? `•••••• ${preferredCurrency}` : fmtVal(usdtBalance)}
             </span>
           </div>
 
@@ -443,7 +442,7 @@ export default function Home() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="font-bold text-sm text-[var(--ax-text)] truncate">
-                          {(m.symbol || "").toUpperCase()}USDT
+                          {(m.symbol || "").toUpperCase()}{quoteSuffix}
                         </span>
                         {m.market_cap_rank <= 5 && (
                           <span className="w-2 h-2 rounded-full bg-[var(--ax-cyan)] shrink-0" />
@@ -461,10 +460,10 @@ export default function Home() {
                   <div className="flex items-center gap-3 shrink-0">
                     <div className="text-left">
                       <div className="font-mono font-bold text-sm text-[var(--ax-text)]">
-                        {fmtPrice(lastPrice)}
+                        {fmtVal(lastPrice)}
                       </div>
                       <div className="font-mono text-[11px] text-[var(--ax-text3)]">
-                        ${fmtPrice(lastPrice * 0.999)}
+                        {isSar ? `$${fmtPrice(lastPrice * 0.999)} USDT` : `$${fmtPrice(lastPrice * 0.999)}`}
                       </div>
                     </div>
 

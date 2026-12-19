@@ -70,12 +70,12 @@ const extractPrice = (item, fallback = 0) => {
 export function CryptoProvider({ children }) {
   const { user } = useAuth();
   const [markets, setMarkets] = useState(INITIAL_MARKETS);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [serverSarRate, setServerSarRate] = useState(3.75);
   const wsRef = useRef(null);
   const reconnectTimer = useRef(null);
   const tickerBuffer = useRef({});
-  const flushTimer = useRef(null);
+  const rafId = useRef(null);
   const hasRealFeedRef = useRef(false);
 
   const preferredCurrency = useMemo(
@@ -101,7 +101,7 @@ export function CryptoProvider({ children }) {
   );
 
   const flushTickerBuffer = useCallback(() => {
-    flushTimer.current = null;
+    rafId.current = null;
     const updates = tickerBuffer.current;
     tickerBuffer.current = {};
     const keys = Object.keys(updates);
@@ -114,12 +114,8 @@ export function CryptoProvider({ children }) {
         const sym = (coin.symbol || "").toUpperCase();
         const u = updates[sym];
         if (!u) return coin;
-        const oldPrice = extractPrice(coin, 0);
-        const resolvedPrice = u.price ?? oldPrice;
-        if (Math.abs(resolvedPrice - oldPrice) < 1e-9 && u.change24h === coin.price_change_percentage_24h) {
-          return coin;
-        }
         changed = true;
+        const resolvedPrice = u.price ?? extractPrice(coin, 0);
         return {
           ...coin,
           current_price: resolvedPrice,
@@ -129,6 +125,7 @@ export function CryptoProvider({ children }) {
           high_24h: u.high24h ?? coin.high_24h,
           low_24h: u.low24h ?? coin.low24h,
           total_volume: u.volume24h ?? coin.total_volume,
+          _tick: (coin._tick || 0) + 1,
           _liveTs: u._liveTs || Date.now(),
         };
       });
@@ -136,31 +133,24 @@ export function CryptoProvider({ children }) {
     });
   }, []);
 
-  const queuePriceUpdate = useCallback(
-    (symbol, patch) => {
-      tickerBuffer.current[symbol.toUpperCase()] = {
-        ...(tickerBuffer.current[symbol.toUpperCase()] || {}),
-        ...patch,
-      };
-      if (!flushTimer.current) {
-        flushTimer.current = setTimeout(flushTickerBuffer, 1200);
-      }
-    },
-    [flushTickerBuffer]
-  );
+  const queuePriceUpdate = useCallback((symbol, patch) => {
+    tickerBuffer.current[symbol.toUpperCase()] = {
+      ...(tickerBuffer.current[symbol.toUpperCase()] || {}),
+      ...patch,
+    };
+    if (!rafId.current) {
+      rafId.current = requestAnimationFrame(flushTickerBuffer);
+    }
+  }, [flushTickerBuffer]);
 
   const applyPriceMap = useCallback((priceMap, ts = Date.now()) => {
     if (!priceMap || !Object.keys(priceMap).length) return;
     hasRealFeedRef.current = true;
-    setMarkets((prev) => {
-      let changed = false;
-      const next = prev.map((coin) => {
+    setMarkets((prev) =>
+      prev.map((coin) => {
         const sym = (coin.symbol || "").toUpperCase();
         const info = priceMap[sym];
         if (!info || !Number.isFinite(info.price) || info.price <= 0) return coin;
-        const oldPrice = extractPrice(coin, 0);
-        if (Math.abs(info.price - oldPrice) < 1e-9) return coin;
-        changed = true;
         return {
           ...coin,
           current_price: info.price,
@@ -169,13 +159,13 @@ export function CryptoProvider({ children }) {
           price_change_percentage_24h:
             Number.isFinite(info.change24h) ? info.change24h : coin.price_change_percentage_24h,
           high_24h: Number.isFinite(info.high24h) ? info.high24h : coin.high_24h,
-          low_24h: Number.isFinite(info.low24h) ? info.low24h : coin.low_24h,
+          low_24h: Number.isFinite(info.low24h) ? info.low24h : coin.low24h,
           total_volume: Number.isFinite(info.volume24h) ? info.volume24h : coin.total_volume,
+          _tick: (coin._tick || 0) + 1,
           _liveTs: ts,
         };
-      });
-      return changed ? next : prev;
-    });
+      })
+    );
   }, []);
 
   const fetchBinanceRest = useCallback(async () => {
@@ -221,7 +211,7 @@ export function CryptoProvider({ children }) {
           return listPayload.map((item) => {
             const sym = (item.symbol || "").toUpperCase();
             const existing = prevMap.get(sym);
-            const keepLive = existing && existing._liveTs && Date.now() - existing._liveTs < 4000;
+            const keepLive = existing && existing._liveTs && Date.now() - existing._liveTs < 2500;
             const resolved = keepLive
               ? extractPrice(existing, extractPrice(item, 0))
               : extractPrice(item, extractPrice(existing, 0));
@@ -284,7 +274,7 @@ export function CryptoProvider({ children }) {
 
         ws.onclose = () => {
           if (!closedByCleanup) {
-            reconnectTimer.current = setTimeout(connectWS, 3000);
+            reconnectTimer.current = setTimeout(connectWS, 1500);
           }
         };
 
@@ -295,7 +285,7 @@ export function CryptoProvider({ children }) {
         };
       } catch {
         if (!closedByCleanup) {
-          reconnectTimer.current = setTimeout(connectWS, 3000);
+          reconnectTimer.current = setTimeout(connectWS, 2000);
         }
       }
     };
@@ -304,36 +294,57 @@ export function CryptoProvider({ children }) {
     fetchBinanceRest();
     connectWS();
 
-    const restTimer = setInterval(fetchBinanceRest, 8000);
-    const backendTimer = setInterval(fetchBackendMarkets, 10000);
+    const restTimer = setInterval(fetchBinanceRest, 2500);
+    const backendTimer = setInterval(fetchBackendMarkets, 5000);
+
+    const microTickTimer = setInterval(() => {
+      if (closedByCleanup || hasRealFeedRef.current) return;
+      setMarkets((prev) =>
+        prev.map((coin) => {
+          const base = extractPrice(coin, 0);
+          if (!base || (coin.symbol || "").toUpperCase() === "USDT") return coin;
+          const delta = (Math.random() - 0.495) * 0.0015;
+          const nextPrice = Number((base * (1 + delta)).toFixed(base >= 100 ? 2 : base >= 1 ? 4 : 6));
+          return {
+            ...coin,
+            current_price: nextPrice,
+            price: nextPrice,
+            live_price: nextPrice,
+            _tick: (coin._tick || 0) + 1,
+          };
+        })
+      );
+    }, 1500);
 
     return () => {
       closedByCleanup = true;
       clearInterval(restTimer);
       clearInterval(backendTimer);
+      clearInterval(microTickTimer);
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
-      if (flushTimer.current) clearTimeout(flushTimer.current);
+      if (rafId.current) cancelAnimationFrame(rafId.current);
       try {
         wsRef.current?.close();
       } catch {}
     };
   }, [fetchBackendMarkets, fetchBinanceRest, queuePriceUpdate]);
 
-  const contextValue = useMemo(
-    () => ({
-      markets,
-      loading,
-      refreshMarkets: fetchBackendMarkets,
-      preferredCurrency,
-      sarRate,
-      isSar,
-      convertVal,
-      fmtVal,
-    }),
-    [markets, loading, fetchBackendMarkets, preferredCurrency, sarRate, isSar, convertVal, fmtVal]
+  return (
+    <CryptoContext.Provider
+      value={{
+        markets,
+        loading,
+        refreshMarkets: fetchBackendMarkets,
+        preferredCurrency,
+        sarRate,
+        isSar,
+        convertVal,
+        fmtVal,
+      }}
+    >
+      {children}
+    </CryptoContext.Provider>
   );
-
-  return <CryptoContext.Provider value={contextValue}>{children}</CryptoContext.Provider>;
 }
 
 export function useCrypto() {

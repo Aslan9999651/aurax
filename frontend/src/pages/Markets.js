@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
-import { useCrypto, fmtPrice, fmtNum } from "../context/CryptoContext";
+import { useCrypto, fmtNum } from "../context/CryptoContext";
 
 const TABS = ["الكل", "USDT", "Layer 1", "Meme", "DeFi"];
 const CATS = {
@@ -37,7 +37,7 @@ const getMarketPrice = (m) => {
 };
 
 export default function Markets() {
-  const { markets = [] } = useCrypto();
+  const { markets = [], preferredCurrency, isSar, convertVal, fmtVal } = useCrypto();
   const [q, setQ] = useState("");
   const [tab, setTab] = useState("الكل");
   const nav = useNavigate();
@@ -68,7 +68,12 @@ export default function Markets() {
   return (
     <div dir="rtl" className="max-w-[1400px] mx-auto px-4 lg:px-6 py-8">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-        <h1 className="font-heading text-2xl lg:text-3xl font-extrabold">الأسواق</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="font-heading text-2xl lg:text-3xl font-extrabold">الأسواق</h1>
+          <span className="text-xs px-2.5 py-1 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] mono text-cyan">
+            {preferredCurrency}
+          </span>
+        </div>
         <div className="relative w-full md:w-72">
           <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
           <input
@@ -106,7 +111,7 @@ export default function Markets() {
               <tr className="text-[var(--ax-text3)] text-xs border-b border-[var(--ax-border)]">
                 <th className="text-right font-medium px-4 py-3">#</th>
                 <th className="text-right font-medium px-4 py-3">الزوج</th>
-                <th className="text-left font-medium px-4 py-3">السعر</th>
+                <th className="text-left font-medium px-4 py-3">السعر ({preferredCurrency})</th>
                 <th className="text-left font-medium px-4 py-3">تغير 24س</th>
                 <th className="text-left font-medium px-4 py-3 hidden md:table-cell">أعلى/أدنى 24س</th>
                 <th className="text-left font-medium px-4 py-3 hidden lg:table-cell">حجم 24س</th>
@@ -139,23 +144,23 @@ export default function Markets() {
                         <div>
                           <div className="font-heading font-semibold">
                             {sym}
-                            <span className="text-[var(--ax-text3)] text-xs">/USDT</span>
+                            <span className="text-[var(--ax-text3)] text-xs">/{isSar ? "SAR" : "USDT"}</span>
                           </div>
                           <div className="text-xs text-[var(--ax-text3)]">{m.name}</div>
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-left mono">${fmtPrice(price)}</td>
+                    <td className="px-4 py-3 text-left mono">{fmtVal(price)}</td>
                     <td className={`px-4 py-3 text-left mono ${chg >= 0 ? "text-green" : "text-red"}`}>
                       {chg >= 0 ? "+" : ""}
                       {chg.toFixed(2)}%
                     </td>
                     <td className="px-4 py-3 text-left mono text-xs text-[var(--ax-text2)] hidden md:table-cell">
-                      ${fmtPrice(m.high_24h)}
-                      <br />${fmtPrice(m.low_24h)}
+                      {fmtVal(m.high_24h)}
+                      <br />{fmtVal(m.low_24h)}
                     </td>
                     <td className="px-4 py-3 text-left mono text-[var(--ax-text2)] hidden lg:table-cell">
-                      ${fmtNum(m.total_volume)}
+                      {isSar ? `${fmtNum(convertVal(m.total_volume))} SAR` : `$${fmtNum(m.total_volume)}`}
                     </td>
                     <td className="px-4 py-3 hidden sm:table-cell">
                       <div className="flex justify-center">

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import {
   Eye,
   EyeOff,
+  ShieldCheck,
   RefreshCw,
   Search,
   Copy,
@@ -13,18 +14,16 @@ import {
   Trash2,
   Share2,
   ArrowLeftRight,
-  FileText,
+  ChevronDown,
+  ChevronRight,
   Sun,
   Moon,
-  ChevronRight,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
 import { useCrypto, fmtPrice } from "../context/CryptoContext";
-import { applyAppTheme, getSavedAppTheme } from "../App";
-import BottomNav from "../components/BottomNav";
+import { useThemeMode } from "../components/Layout";
 
-const WALLET_TABS = ["نظرة عامة على المحفظة", "التمويل", "فورية"];
 const POPULAR_SYMBOLS = ["USDT", "BTC", "ETH", "BNB", "SOL", "TRX", "XRP", "USDC"];
 const FALLBACK_NETWORKS = [
   { id: "TRC20", name: "Tron (TRC20)" },
@@ -35,10 +34,15 @@ const FALLBACK_NETWORKS = [
   { id: "POLYGON", name: "Polygon" },
 ];
 
-const formatCommaVal = (n) => {
-  const num = Number(n || 0);
+const formatDisplayNum = (val, decimals = 2) => {
+  const num = Number(val);
   if (!Number.isFinite(num)) return "0,00";
-  return num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return num
+    .toLocaleString("en-US", {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    })
+    .replace(".", ",");
 };
 
 function AssetsCurrencyToggle({ user, onCurrencyChanged }) {
@@ -72,9 +76,9 @@ function AssetsCurrencyToggle({ user, onCurrencyChanged }) {
       disabled={busy}
       onClick={handleToggle}
       data-testid="assets-currency-switch-btn"
-      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#0ECB81] text-white hover:opacity-95 flex items-center gap-1.5 disabled:opacity-60"
+      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[var(--ax-amber)] text-[#1E2329] hover:opacity-95 flex items-center gap-1.5 disabled:opacity-60"
     >
-      <ArrowLeftRight size={13} />
+      <ArrowLeftRight size={14} />
       {busy ? "جارٍ التبديل…" : `${currentCurrency} → ${nextCurrency}`}
     </button>
   );
@@ -83,15 +87,17 @@ function AssetsCurrencyToggle({ user, onCurrencyChanged }) {
 export default function Wallet() {
   const { user, refresh, applyCurrencySwitch } = useAuth();
   const { markets = [], preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
+  const { isDark, toggleTheme } = useThemeMode();
 
-  const [themeMode, setThemeMode] = useState(() => getSavedAppTheme());
-  const [activeSubTab, setActiveSubTab] = useState("نظرة عامة على المحفظة");
+  const [walletTab, setWalletTab] = useState("funding"); // "overview" | "funding" | "spot"
+  const [hideBalance, setHideBalance] = useState(false);
+  const [assetSearchOpen, setAssetSearchOpen] = useState(false);
+  const [assetSearch, setAssetSearch] = useState("");
+  const [displayUnit, setDisplayUnit] = useState("USDT"); // "USDT" | "SAR" | "BTC"
+
   const [data, setData] = useState(null);
   const [orders, setOrders] = useState([]);
   const [hideZero, setHideZero] = useState(false);
-  const [hideBalances, setHideBalances] = useState(false);
-  const [assetSearchOpen, setAssetSearchOpen] = useState(false);
-  const [assetSearchQuery, setAssetSearchQuery] = useState("");
   const [loading, setLoading] = useState(false);
 
   const [depositStep, setDepositStep] = useState(null);
@@ -117,11 +123,9 @@ export default function Wallet() {
   const [feeBusy, setFeeBusy] = useState(false);
   const [copiedFeeAddr, setCopiedFeeAddr] = useState(false);
 
-  const toggleTheme = () => {
-    const next = themeMode === "dark" ? "light" : "dark";
-    applyAppTheme(next);
-    setThemeMode(next);
-  };
+  useEffect(() => {
+    setDisplayUnit(isSar ? "SAR" : "USDT");
+  }, [isSar]);
 
   const load = useCallback(
     async (showToast = false) => {
@@ -192,7 +196,7 @@ export default function Wallet() {
   };
 
   const priceBySymbol = useMemo(() => {
-    const map = { USDT: 1, SAR: 1 / (Number(sarRate) || 3.75) };
+    const map = { USDT: 1, SAR: 1 / (Number(sarRate) > 0 ? Number(sarRate) : 3.75) };
     (markets || []).forEach((m) => {
       if (m.symbol) {
         const p = Number(m.live_price ?? m.current_price ?? m.price ?? 0);
@@ -202,91 +206,61 @@ export default function Wallet() {
     return map;
   }, [markets, sarRate]);
 
-  const metaBySymbol = useMemo(() => {
-    const map = {
-      USDT: {
-        name: "USDT",
-        image: "https://assets.coingecko.com/coins/images/325/large/Tether.png",
-      },
-    };
-    (markets || []).forEach((m) => {
-      if (m.symbol) {
-        map[m.symbol.toUpperCase()] = {
-          name: m.name || m.symbol.toUpperCase(),
-          image: m.image || "",
-        };
-      }
-    });
-    return map;
-  }, [markets]);
-
-  // دمج 100% من العملات الموجودة في رصيد المستخدم (سواء من /wallet أو user.balances)
+  // إظهار العملات التي في رصيد المستخدم في قسم الأرصدة بنسبة 100%
   const rawAssets = useMemo(() => {
-    const mergedMap = new Map();
-
-    if (Array.isArray(data?.assets)) {
-      data.assets.forEach((a) => {
-        const cur = String(a.currency || "").toUpperCase();
-        if (!cur) return;
-        const amt = Number(a.amount || 0);
-        const unitPrice = Number(priceBySymbol[cur] ?? (cur === "USDT" ? 1 : 0));
-        const valUsdt =
-          typeof a.value_usdt === "number" && Number.isFinite(a.value_usdt)
-            ? a.value_usdt
-            : amt * unitPrice;
-        mergedMap.set(cur, {
-          currency: cur,
-          amount: amt,
-          value_usdt: valUsdt,
-        });
-      });
-    }
+    const map = new Map();
 
     if (user?.balances && typeof user.balances === "object") {
       Object.entries(user.balances).forEach(([currency, amount]) => {
-        const cur = String(currency || "").toUpperCase();
-        if (!cur) return;
-        const amt = Number(amount || 0);
-        const unitPrice = Number(priceBySymbol[cur] ?? (cur === "USDT" ? 1 : 0));
-        const valUsdt = amt * unitPrice;
-        if (!mergedMap.has(cur)) {
-          mergedMap.set(cur, {
-            currency: cur,
-            amount: amt,
-            value_usdt: valUsdt,
-          });
-        } else {
-          const existing = mergedMap.get(cur);
-          mergedMap.set(cur, {
-            ...existing,
-            amount: amt,
-            value_usdt: amt * unitPrice || existing.value_usdt,
+        const sym = String(currency || "").toUpperCase();
+        const num = Number(amount);
+        if (sym && Number.isFinite(num) && num > 0) {
+          const unitPrice = sym === "USDT" ? 1 : Number(priceBySymbol[sym] || 0);
+          map.set(sym, {
+            currency: sym,
+            amount: num,
+            value_usdt: num * unitPrice,
           });
         }
       });
     }
 
-    return Array.from(mergedMap.values());
+    if (Array.isArray(data?.assets)) {
+      data.assets.forEach((a) => {
+        const sym = String(a.currency || "").toUpperCase();
+        const num = Number(a.amount);
+        if (sym && Number.isFinite(num) && num > 0) {
+          const unitPrice = sym === "USDT" ? 1 : Number(priceBySymbol[sym] || 0);
+          const apiVal = Number(a.value_usdt);
+          map.set(sym, {
+            currency: sym,
+            amount: num,
+            value_usdt: Number.isFinite(apiVal) && apiVal > 0 ? apiVal : num * unitPrice,
+          });
+        }
+      });
+    }
+
+    return Array.from(map.values());
   }, [data?.assets, user?.balances, priceBySymbol]);
 
   const totalUsdt = useMemo(() => {
-    const computedSum = rawAssets.reduce((sum, a) => sum + Number(a.value_usdt || 0), 0);
-    if (computedSum > 0) return computedSum;
+    const sumFromAssets = rawAssets.reduce((sum, a) => sum + Number(a.value_usdt || 0), 0);
+    if (sumFromAssets > 0) return sumFromAssets;
     if (data && typeof data.total_usdt === "number") return data.total_usdt;
     return 0;
   }, [data, rawAssets]);
 
   const assets = useMemo(() => {
-    const q = assetSearchQuery.trim().toLowerCase();
     return rawAssets.filter((a) => {
       if (hideZero && Number(a.amount) <= 0) return false;
-      if (q) {
-        const metaName = (metaBySymbol[a.currency]?.name || "").toLowerCase();
-        return a.currency.toLowerCase().includes(q) || metaName.includes(q);
+      if (assetSearch.trim()) {
+        const q = assetSearch.trim().toLowerCase();
+        if (!a.currency.toLowerCase().includes(q)) return false;
       }
       return true;
     });
-  }, [rawAssets, hideZero, assetSearchQuery, metaBySymbol]);
+  }, [rawAssets, hideZero, assetSearch]);
 
   const balanceBySymbol = useMemo(() => {
     const map = {};
@@ -500,150 +474,169 @@ export default function Wallet() {
     }
   };
 
-  const sarEquivalent = formatCommaVal(totalUsdt * (Number(sarRate) || 3.75));
+  const rate = Number(sarRate) > 0 ? Number(sarRate) : 3.75;
+  const displayedTotalMain =
+    displayUnit === "SAR"
+      ? formatDisplayNum(totalUsdt * rate, 2)
+      : formatDisplayNum(totalUsdt, 2);
+  const secondarySarVal = formatDisplayNum(totalUsdt * rate, 2);
 
   return (
-    <div dir="rtl" className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24">
-      <div className="max-w-3xl mx-auto px-3.5 pt-3 space-y-4">
-        {/* Top Sub-Tabs matching screenshot (نظرة عامة على المحفظة | التمويل | فورية) + Theme Toggle */}
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--ax-border)] pb-2">
-          <div className="flex items-center gap-4 overflow-x-auto no-scrollbar text-sm">
-            {WALLET_TABS.map((t) => {
-              const active = activeSubTab === t;
-              return (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setActiveSubTab(t)}
-                  className={`relative pb-1 whitespace-nowrap transition ${
-                    active
-                      ? "font-extrabold text-[var(--ax-text)]"
-                      : "font-medium text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
-                  }`}
-                >
-                  {t}
-                  {active && (
-                    <span className="absolute -bottom-2 right-1/2 translate-x-1/2 w-5 h-[3px] rounded-full bg-[#F0B90B]" />
-                  )}
-                </button>
-              );
-            })}
+    <div className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24" dir="rtl">
+      <div className="max-w-[900px] mx-auto px-4 pt-4 space-y-5">
+        {/* Top Sub-tabs matching reference: نظرة عامة على المحفظة | التمويل | فورية */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-4 text-sm font-bold">
+            <button
+              type="button"
+              onClick={() => setWalletTab("overview")}
+              className={`transition ${
+                walletTab === "overview"
+                  ? "text-[var(--ax-text)] font-extrabold"
+                  : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+              }`}
+            >
+              نظرة عامة على المحفظة
+            </button>
+            <button
+              type="button"
+              onClick={() => setWalletTab("funding")}
+              className={`transition ${
+                walletTab === "funding"
+                  ? "text-[var(--ax-text)] font-extrabold"
+                  : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+              }`}
+            >
+              التمويل
+            </button>
+            <button
+              type="button"
+              onClick={() => setWalletTab("spot")}
+              className={`transition ${
+                walletTab === "spot"
+                  ? "text-[var(--ax-text)] font-extrabold"
+                  : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+              }`}
+            >
+              فورية
+            </button>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5">
             <AssetsCurrencyToggle user={user} onCurrencyChanged={handleCurrencyChanged} />
             <button
               type="button"
               onClick={toggleTheme}
               data-testid="wallet-theme-toggle"
               aria-label="تبديل الوضع الليلي والنهاري"
-              className="w-8 h-8 rounded-lg bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)]"
+              className="p-2 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-amber)]"
             >
-              {themeMode === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+              {isDark ? <Sun size={15} /> : <Moon size={15} />}
             </button>
             <button
               type="button"
               onClick={() => load(true)}
               disabled={loading}
               data-testid="wallet-refresh-btn"
-              aria-label="تحديث الرصيد"
-              className="w-8 h-8 rounded-lg bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+              className="p-2 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+              title="تحديث الرصيد"
             >
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+              <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
             </button>
           </div>
         </div>
 
-        {/* Estimated Total Value Header matching screenshot */}
-        <section className="space-y-2 pt-1">
+        {/* Estimated Total Value Block matching screenshot */}
+        <section className="space-y-2">
           <div className="flex items-center justify-between">
             <button
               type="button"
-              onClick={() => setHideBalances((v) => !v)}
+              onClick={() => setHideBalance((v) => !v)}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ax-text2)]"
             >
-              <span>القيمة الإجمالية المقدّرة</span>
-              {hideBalances ? <EyeOff size={13} /> : <Eye size={13} />}
+              <span>القيمة الإجمالية المُقدّرة</span>
+              {hideBalance ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
 
             <Link
               to="/verification-fees"
-              aria-label="سجل التحقق"
-              className="text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+              data-testid="wallet-verify-link"
+              className="text-xs font-bold text-[var(--ax-amber)] flex items-center gap-1"
             >
-              <FileText size={18} strokeWidth={1.8} />
+              <ShieldCheck size={14} /> رسوم التحقق
             </Link>
           </div>
 
-          <div className="flex items-baseline justify-between gap-2">
-            <div className="font-heading text-3xl sm:text-4xl font-extrabold mono tracking-tight text-[var(--ax-text)]">
-              {hideBalances ? "••••••" : formatCommaVal(totalUsdt)}
+          <div className="flex items-center justify-between gap-3">
+            <div className="font-heading text-4xl font-extrabold mono tracking-tight text-[var(--ax-text)]">
+              {hideBalance ? "••••••" : displayedTotalMain}
             </div>
-            <span className="text-xs font-bold mono text-[var(--ax-text2)]">
-              {preferredCurrency} ▾
-            </span>
+
+            <button
+              type="button"
+              onClick={() => setDisplayUnit((u) => (u === "USDT" ? "SAR" : "USDT"))}
+              className="inline-flex items-center gap-1 text-sm font-extrabold mono text-[var(--ax-text)]"
+            >
+              <span>{displayUnit}</span>
+              <ChevronDown size={15} className="text-[var(--ax-text2)]" />
+            </button>
           </div>
 
           <div className="text-xs mono text-[var(--ax-text3)]">
-            {hideBalances ? "••••••" : `≈ ${sarEquivalent} ر.س.`}
+            {hideBalance ? "••••••" : `≈ ${secondarySarVal} ر.س`}
           </div>
 
-          <div className="flex items-center justify-between text-xs pt-0.5">
-            <Link
-              to="/futures"
-              className="inline-flex items-center gap-1 font-bold text-[var(--ax-text)] hover:text-[#F0B90B]"
+          <button
+            type="button"
+            onClick={() => toast.info("ربح وخسارة اليوم: 0,00 USDT (0,00%)")}
+            className="inline-flex items-center gap-1 text-xs font-bold text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+          >
+            <span>ربح وخسارة اليوم 0,00 USDT (0,00%)</span>
+            <ChevronRight size={14} />
+          </button>
+
+          {/* 3 Action Buttons: أضف أموال (Gold) | إرسال | تحويل */}
+          <div className="grid grid-cols-3 gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={openDepositPicker}
+              data-testid="wallet-deposit-btn"
+              className="py-2.5 px-3 rounded-xl btn-gold font-heading font-extrabold text-xs sm:text-sm"
             >
-              <span>ربح وخسارة اليوم</span>
-              <ChevronRight size={14} className="text-[var(--ax-text3)]" />
+              أضف أموال
+            </button>
+            <button
+              type="button"
+              onClick={handleWithdrawClick}
+              data-testid="wallet-withdraw-btn"
+              className="py-2.5 px-3 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text)] font-heading font-bold text-xs sm:text-sm transition"
+            >
+              إرسال
+            </button>
+            <Link
+              to="/spot"
+              className="py-2.5 px-3 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text)] font-heading font-bold text-xs sm:text-sm text-center transition"
+            >
+              تحويل
             </Link>
-            <span className="mono font-semibold text-[var(--ax-text2)]">
-              {hideBalances ? "••••" : `0,00 ${preferredCurrency} (0,00%)`}
-            </span>
           </div>
         </section>
 
-        {/* Three Main Action Buttons matching screenshot: أضف أموال (Yellow) | إرسال | تحويل */}
-        <section className="grid grid-cols-3 gap-2.5 pt-1">
-          <button
-            type="button"
-            onClick={openDepositPicker}
-            data-testid="wallet-deposit-btn"
-            className="py-2.5 px-3 rounded-lg bg-[#F0B90B] hover:bg-[#F8C92A] text-[#1E2329] font-extrabold text-xs sm:text-sm transition"
-          >
-            أضف أموال
-          </button>
-
-          <button
-            type="button"
-            onClick={handleWithdrawClick}
-            data-testid="wallet-withdraw-btn"
-            className="py-2.5 px-3 rounded-lg bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text)] font-bold text-xs sm:text-sm transition"
-          >
-            إرسال
-          </button>
-
-          <Link
-            to="/spot"
-            className="py-2.5 px-3 rounded-lg bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text)] font-bold text-xs sm:text-sm flex items-center justify-center transition"
-          >
-            تحويل
-          </Link>
-        </section>
-
-        {/* Small Convert Banner matching screenshot: مبادلة مبلغ صغير */}
-        <Link
-          to="/spot"
+        {/* Small Convert Banner: مبادلة مبلغ صغير */}
+        <button
+          type="button"
+          onClick={() => toast.info("مبادلة الأرصدة الصغيرة متاحة عبر التداول الفوري")}
           className="w-full rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-4 py-3 flex items-center justify-center gap-2 text-xs font-bold text-[var(--ax-text)] hover:bg-[var(--ax-s2)] transition"
         >
-          <RefreshCw size={15} className="text-[var(--ax-text2)]" />
-          <span>مبادلة مبلغ صغير</span>
-        </Link>
+          <ArrowLeftRight size={15} className="text-[var(--ax-text2)]" />
+          <span>مُبادلة مبلغ صغير</span>
+        </button>
 
-        {/* الأرصدة Section showing 100% of user's currencies */}
+        {/* الأرصدة Section: يظهر العملات التي في رصيد المستخدم بنسبة 100% */}
         <section className="space-y-3 pt-1">
           <div className="flex items-center justify-between">
             <h2 className="font-heading text-base font-extrabold text-[var(--ax-text)]">
-              الأرصدة ({assets.length})
+              الأرصدة
             </h2>
 
             <div className="flex items-center gap-3 text-[var(--ax-text2)]">
@@ -651,18 +644,18 @@ export default function Wallet() {
                 type="button"
                 onClick={() => setAssetSearchOpen((v) => !v)}
                 aria-label="بحث في الأرصدة"
-                className="hover:text-[var(--ax-text)]"
+                className="p-1 hover:text-[var(--ax-text)]"
               >
-                <Search size={16} />
+                <Search size={17} />
               </button>
               <button
                 type="button"
                 onClick={() => setHideZero((v) => !v)}
                 data-testid="toggle-zero"
-                title={hideZero ? "إظهار الأرصدة الصفرية" : "إخفاء الأرصدة الصفرية"}
-                className="hover:text-[var(--ax-text)]"
+                aria-label="إخفاء الأرصدة الصفرية"
+                className="p-1 hover:text-[var(--ax-text)]"
               >
-                {hideZero ? <EyeOff size={16} /> : <Eye size={16} />}
+                {hideZero ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
             </div>
           </div>
@@ -671,66 +664,62 @@ export default function Wallet() {
             <div className="relative">
               <Search
                 size={15}
-                className="text-[var(--ax-text3)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]"
               />
               <input
-                type="text"
-                value={assetSearchQuery}
-                onChange={(e) => setAssetSearchQuery(e.target.value)}
-                placeholder="ابحث عن عملة في أرصدتك..."
-                className="w-full h-9 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] pr-9 pl-3 text-xs outline-none focus:border-[#F0B90B]"
+                value={assetSearch}
+                onChange={(e) => setAssetSearch(e.target.value)}
+                placeholder="ابحث عن عملة في رصيدك..."
+                className="w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-xs outline-none focus:border-[var(--ax-amber)]"
               />
             </div>
           )}
 
-          {/* All User Balances List */}
-          <div className="divide-y divide-[var(--ax-border)]">
+          {/* Assets Rows matching screenshot */}
+          <div className="divide-y divide-[var(--ax-border)]/60">
             {assets.map((a) => {
-              const meta = metaBySymbol[a.currency] || { name: a.currency, image: "" };
-              const amtNum = Number(a.amount || 0);
-              const valUsdt = Number(a.value_usdt || 0);
+              const coinMeta = availableCoins.find((c) => c.symbol === a.currency);
+              const valDisplay = isSar
+                ? formatDisplayNum(Number(a.value_usdt || 0) * rate, 2)
+                : formatDisplayNum(Number(a.value_usdt || 0), 2);
 
               return (
                 <div
                   key={a.currency}
                   data-testid={`asset-${a.currency}`}
-                  className="py-3 flex items-center justify-between gap-3 px-1"
+                  className="py-3 px-1 flex items-center justify-between gap-3 hover:bg-[var(--ax-s1)]/60 rounded-xl transition"
                 >
-                  {/* Left: Balance amount & USD/SAR value */}
-                  <div className="text-left mono">
-                    <div className="font-bold text-sm text-[var(--ax-text)]">
-                      {hideBalances
-                        ? "••••••"
-                        : amtNum.toLocaleString("en-US", {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 6,
-                          })}
-                    </div>
-                    <div className="text-[11px] text-[var(--ax-text3)]">
-                      {hideBalances ? "••••" : fmtVal(valUsdt)}
-                    </div>
-                  </div>
-
-                  {/* Right: Coin Symbol + Name + Icon */}
-                  <div className="flex items-center gap-2.5 justify-end">
-                    <div className="text-right">
-                      <div className="font-heading font-extrabold text-sm text-[var(--ax-text)]">
-                        {a.currency}
-                      </div>
-                      <div className="text-[11px] text-[var(--ax-text3)]">{meta.name}</div>
-                    </div>
-
-                    {meta.image ? (
+                  {/* Right: Coin Icon + Symbol + Subtitle */}
+                  <div className="flex items-center gap-3">
+                    {coinMeta?.image ? (
                       <img
-                        src={meta.image}
+                        src={coinMeta.image}
                         alt={a.currency}
                         className="w-8 h-8 rounded-full object-cover bg-[var(--ax-s2)] shrink-0"
                       />
                     ) : (
-                      <div className="w-8 h-8 rounded-full bg-[#009393]/15 text-[#009393] flex items-center justify-center text-xs font-extrabold mono shrink-0">
+                      <div className="w-8 h-8 rounded-full bg-[var(--ax-green)]/20 text-green flex items-center justify-center font-heading font-extrabold text-xs shrink-0">
                         {a.currency.slice(0, 2)}
                       </div>
                     )}
+                    <div>
+                      <div className="font-heading font-extrabold text-sm text-[var(--ax-text)] mono">
+                        {a.currency}
+                      </div>
+                      <div className="text-xs text-[var(--ax-text3)]">
+                        {coinMeta?.name || a.currency}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Left: Exact Balance Amount + Equivalent Value */}
+                  <div className="text-left">
+                    <div className="font-mono font-extrabold text-base text-[var(--ax-text)]">
+                      {hideBalance ? "••••••" : formatDisplayNum(a.amount, 2)}
+                    </div>
+                    <div className="font-mono text-[11px] text-[var(--ax-text3)]">
+                      {hideBalance ? "••••" : `${valDisplay} ${preferredCurrency}`}
+                    </div>
                   </div>
                 </div>
               );
@@ -738,55 +727,78 @@ export default function Wallet() {
 
             {!assets.length && (
               <div className="py-10 text-center text-xs text-[var(--ax-text3)]">
-                لا توجد أصول متاحة حالياً
+                لا توجد عملات في رصيدك حالياً
               </div>
             )}
           </div>
         </section>
 
-        {/* Referral & Verification Strip */}
+        {/* Referral Link Box (preserved) */}
         {referralLink && (
-          <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 space-y-1.5">
+          <div className="panel p-4 space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[var(--ax-text2)] font-bold flex items-center gap-1.5">
-                <Share2 size={14} className="text-[#F0B90B]" /> رابط إحالتك الخاص
+              <span className="text-[var(--ax-text2)] font-bold flex items-center gap-1">
+                <Share2 size={14} className="text-[var(--ax-amber)]" /> رابط إحالتك
               </span>
               <button
                 type="button"
                 onClick={handleCopyReferral}
-                className="text-[#F0B90B] font-bold flex items-center gap-1"
+                className="text-[var(--ax-amber)] font-bold flex items-center gap-1"
               >
                 <Copy size={12} /> نسخ
               </button>
             </div>
-            <div className="mono text-[11px] text-[var(--ax-text3)] break-all">{referralLink}</div>
+            <div className="mono text-[11px] text-[var(--ax-text3)] break-all bg-[var(--ax-s2)] rounded-lg p-2">
+              {referralLink}
+            </div>
           </div>
         )}
 
-        {/* Orders History Compact Card */}
-        {orders.length > 0 && (
-          <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-[var(--ax-border)] font-bold text-xs">
-              سجل الأوامر ({orders.length})
-            </div>
-            <div className="divide-y divide-[var(--ax-border)] text-xs mono">
-              {orders.slice(0, 10).map((o) => (
-                <div key={o.id} className="px-4 py-2.5 flex items-center justify-between">
-                  <div>
-                    <span className="font-bold">{o.pair}</span>{" "}
-                    <span className={["buy", "long"].includes(o.side) ? "text-[#0ECB81]" : "text-[#F6465D]"}>
-                      {{ buy: "شراء", sell: "بيع", long: "Long", short: "Short" }[o.side] || o.side}
-                    </span>
-                  </div>
-                  <div className="text-left">
-                    <div>{o.amount}</div>
-                    <div className="text-[11px] text-[var(--ax-text3)]">{fmtVal(o.price)}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
+        {/* Recent Orders Table (preserved) */}
+        <div className="panel overflow-hidden">
+          <div className="px-4 py-3 border-b border-[var(--ax-border)] font-semibold text-xs">
+            سجل الأوامر
           </div>
-        )}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-[var(--ax-text3)] border-b border-[var(--ax-border)]">
+                  <th className="text-right font-medium px-4 py-2.5">الزوج</th>
+                  <th className="text-right font-medium px-4 py-2.5">النوع</th>
+                  <th className="text-right font-medium px-4 py-2.5">الجهة</th>
+                  <th className="text-left font-medium px-4 py-2.5">السعر ({preferredCurrency})</th>
+                  <th className="text-left font-medium px-4 py-2.5">الكمية</th>
+                  <th className="text-left font-medium px-4 py-2.5">الوقت</th>
+                </tr>
+              </thead>
+              <tbody>
+                {orders.map((o) => (
+                  <tr key={o.id} className="border-b border-[var(--ax-border)]">
+                    <td className="px-4 py-2.5 font-heading font-semibold">{o.pair}</td>
+                    <td className="px-4 py-2.5 text-[var(--ax-text2)]">
+                      {o.market === "spot" ? "فوري" : `آجل ${o.leverage}x`}
+                    </td>
+                    <td className={`px-4 py-2.5 ${["buy", "long"].includes(o.side) ? "text-green" : "text-red"}`}>
+                      {{ buy: "شراء", sell: "بيع", long: "Long", short: "Short" }[o.side] || o.side}
+                    </td>
+                    <td className="px-4 py-2.5 text-left mono">{fmtVal(o.price)}</td>
+                    <td className="px-4 py-2.5 text-left mono">{o.amount}</td>
+                    <td className="px-4 py-2.5 text-left mono text-[var(--ax-text3)]">
+                      {new Date(o.created_at).toLocaleString("en-GB")}
+                    </td>
+                  </tr>
+                ))}
+                {!orders.length && (
+                  <tr>
+                    <td colSpan="6" className="text-center py-6 text-[var(--ax-text3)]">
+                      لا توجد أوامر بعد
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       {/* Deposit Modal */}
@@ -817,7 +829,7 @@ export default function Wallet() {
                     value={coinSearch}
                     onChange={(e) => setCoinSearch(e.target.value)}
                     placeholder="بحث"
-                    className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2.5 pr-9 pl-3 text-sm outline-none focus:border-[#F0B90B]"
+                    className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2.5 pr-9 pl-3 text-sm outline-none focus:border-[var(--ax-amber)]"
                   />
                 </div>
 
@@ -858,7 +870,7 @@ export default function Wallet() {
                         {coin.image ? (
                           <img src={coin.image} alt={coin.symbol} className="w-8 h-8 rounded-full object-cover" />
                         ) : (
-                          <div className="w-8 h-8 rounded-full bg-[var(--ax-s3)] flex items-center justify-center text-xs font-bold mono">
+                          <div className="w-8 h-8 rounded-full bg-[var(--ax-s3)] flex items-center justify-center text-xs font-bold mono text-[var(--ax-amber)]">
                             {coin.symbol.slice(0, 2)}
                           </div>
                         )}
@@ -868,10 +880,15 @@ export default function Wallet() {
                         </div>
                       </div>
                       {POPULAR_SYMBOLS.includes(coin.symbol) && (
-                        <span className="text-[11px] px-2 py-0.5 rounded bg-[var(--ax-s2)] font-bold">إيداع</span>
+                        <span className="text-[11px] px-2 py-0.5 rounded bg-[var(--ax-s2)] text-[var(--ax-amber)]">
+                          إيداع
+                        </span>
                       )}
                     </button>
                   ))}
+                  {!filteredCoins.length && (
+                    <div className="text-center py-6 text-sm text-[var(--ax-text3)]">لا توجد نتائج مطابقة</div>
+                  )}
                 </div>
               </>
             )}
@@ -882,7 +899,7 @@ export default function Wallet() {
                   <button
                     type="button"
                     onClick={() => setDepositStep("coin")}
-                    className="flex items-center gap-1.5 text-sm text-[var(--ax-text2)]"
+                    className="flex items-center gap-1.5 text-sm text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
                   >
                     <ArrowRight size={16} /> تغيير العملة
                   </button>
@@ -910,7 +927,7 @@ export default function Wallet() {
                         }}
                         className={`w-full flex items-center justify-between p-3.5 rounded-xl border text-right transition-colors ${
                           active
-                            ? "bg-[var(--ax-s3)] border-[#F0B90B] font-bold"
+                            ? "bg-[var(--ax-s3)] border-[var(--ax-amber)] text-[var(--ax-amber)]"
                             : "bg-[var(--ax-s2)] border-[var(--ax-border)] hover:bg-[var(--ax-s3)]"
                         }`}
                       >
@@ -930,7 +947,7 @@ export default function Wallet() {
                     setCopiedAddr(false);
                     setDepositStep("address");
                   }}
-                  className="w-full py-3 rounded-xl btn-cyan font-bold text-sm"
+                  className="w-full py-3 rounded-xl btn-gold font-bold text-sm"
                 >
                   عرض عنوان الإيداع
                 </button>
@@ -943,7 +960,7 @@ export default function Wallet() {
                   <button
                     type="button"
                     onClick={() => setDepositStep("network")}
-                    className="flex items-center gap-1.5 text-sm text-[var(--ax-text2)]"
+                    className="flex items-center gap-1.5 text-sm text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
                   >
                     <ArrowRight size={16} /> تغيير الشبكة
                   </button>
@@ -975,7 +992,7 @@ export default function Wallet() {
                       <button
                         type="button"
                         onClick={handleCopyAddress}
-                        className="shrink-0 px-3 py-1.5 rounded-lg bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-xs font-semibold flex items-center gap-1"
+                        className="shrink-0 px-3 py-1.5 rounded-lg bg-[var(--ax-s3)] hover:bg-[var(--ax-s2)] text-[var(--ax-amber)] text-xs font-semibold flex items-center gap-1"
                       >
                         {copiedAddr ? <Check size={14} /> : <Copy size={14} />}
                         {copiedAddr ? "تم النسخ" : "نسخ"}
@@ -1020,7 +1037,7 @@ export default function Wallet() {
                   <button
                     type="button"
                     onClick={() => setWithdrawStep(null)}
-                    className="flex items-center gap-1 text-sm text-[var(--ax-text2)]"
+                    className="flex items-center gap-1 text-sm text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
                   >
                     <ArrowRight size={16} />
                   </button>
@@ -1028,7 +1045,7 @@ export default function Wallet() {
                   <button
                     type="button"
                     onClick={() => setWithdrawStep(null)}
-                    className="text-xs font-semibold text-[var(--ax-text2)]"
+                    className="text-xs font-semibold text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
                   >
                     إلغاء
                   </button>
@@ -1040,7 +1057,7 @@ export default function Wallet() {
                     value={withdrawSearch}
                     onChange={(e) => setWithdrawSearch(e.target.value)}
                     placeholder="البحث عن التوكن/عنوان العقد"
-                    className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2.5 pr-9 pl-3 text-sm outline-none focus:border-[#F0B90B]"
+                    className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2.5 pr-9 pl-3 text-sm outline-none focus:border-[var(--ax-amber)]"
                   />
                 </div>
 
@@ -1093,7 +1110,7 @@ export default function Wallet() {
                         {coin.image ? (
                           <img src={coin.image} alt={coin.symbol} className="w-8 h-8 rounded-full object-cover" />
                         ) : (
-                          <div className="w-8 h-8 rounded-full bg-[var(--ax-s3)] flex items-center justify-center text-xs font-bold mono">
+                          <div className="w-8 h-8 rounded-full bg-[var(--ax-s3)] flex items-center justify-center text-xs font-bold mono text-[var(--ax-amber)]">
                             {coin.symbol.slice(0, 2)}
                           </div>
                         )}
@@ -1109,6 +1126,9 @@ export default function Wallet() {
                       </div>
                     </button>
                   ))}
+                  {!filteredWithdrawCoins.length && (
+                    <div className="text-center py-6 text-sm text-[var(--ax-text3)]">لا توجد نتائج مطابقة</div>
+                  )}
                 </div>
               </>
             )}
@@ -1119,7 +1139,7 @@ export default function Wallet() {
                   <button
                     type="button"
                     onClick={() => setWithdrawStep("coin")}
-                    className="flex items-center gap-1 text-sm text-[var(--ax-text2)]"
+                    className="flex items-center gap-1 text-sm text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
                   >
                     <ArrowRight size={16} /> تغيير العملة
                   </button>
@@ -1135,7 +1155,7 @@ export default function Wallet() {
 
                 <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] px-3.5 py-2.5 flex items-center justify-between text-xs">
                   <span className="text-[var(--ax-text3)]">الرصيد المتاح ({withdrawCoin.symbol})</span>
-                  <span className="mono font-bold">{withdrawCoin.balance}</span>
+                  <span className="mono font-bold text-[var(--ax-amber)]">{withdrawCoin.balance}</span>
                 </div>
 
                 <label className="block">
@@ -1143,7 +1163,7 @@ export default function Wallet() {
                   <select
                     value={withdrawNet}
                     onChange={(e) => setWithdrawNet(e.target.value)}
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none"
+                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-amber)]"
                   >
                     {networksList.map((n) => (
                       <option key={n.id} value={n.id}>
@@ -1159,7 +1179,7 @@ export default function Wallet() {
                     value={withdrawAddr}
                     onChange={(e) => setWithdrawAddr(e.target.value)}
                     placeholder="أدخل العنوان"
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none"
+                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
                   />
                 </label>
 
@@ -1169,14 +1189,14 @@ export default function Wallet() {
                     value={withdrawAmt}
                     onChange={(e) => setWithdrawAmt(e.target.value)}
                     placeholder="0.00"
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none"
+                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
                   />
                 </label>
 
                 <button
                   type="submit"
                   disabled={withdrawBusy}
-                  className="w-full py-2.5 rounded-xl btn-cyan font-bold text-sm disabled:opacity-60"
+                  className="w-full py-2.5 rounded-xl btn-gold font-bold text-sm disabled:opacity-60"
                 >
                   {withdrawBusy ? "جارٍ التنفيذ…" : "تأكيد السحب"}
                 </button>
@@ -1186,7 +1206,10 @@ export default function Wallet() {
             {withdrawStep === "fee" && (
               <form onSubmit={handleSubmitWithdrawFee} className="space-y-3">
                 <div className="flex items-center justify-between mb-1">
-                  <h2 className="font-heading text-lg font-extrabold">رسوم التحقق</h2>
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="text-[var(--ax-amber)]" size={20} />
+                    <h2 className="font-heading text-lg font-extrabold">رسوم التحقق</h2>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setWithdrawStep(null)}
@@ -1214,7 +1237,7 @@ export default function Wallet() {
                       setFeeNet(e.target.value);
                       setCopiedFeeAddr(false);
                     }}
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none"
+                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-amber)]"
                   >
                     {networksList.map((n) => (
                       <option key={n.id} value={n.id}>
@@ -1232,7 +1255,7 @@ export default function Wallet() {
                       <button
                         type="button"
                         onClick={handleCopyFeeAddr}
-                        className="shrink-0 px-2.5 py-1 rounded-lg bg-[var(--ax-s3)] text-xs font-semibold flex items-center gap-1"
+                        className="shrink-0 px-2.5 py-1 rounded-lg bg-[var(--ax-s3)] text-[var(--ax-amber)] text-xs font-semibold flex items-center gap-1"
                       >
                         {copiedFeeAddr ? <Check size={13} /> : <Copy size={13} />}
                         {copiedFeeAddr ? "تم النسخ" : "نسخ"}
@@ -1249,24 +1272,32 @@ export default function Wallet() {
                     value={feeTxid}
                     onChange={(e) => setFeeTxid(e.target.value)}
                     placeholder="أدخل TXID بعد التحويل"
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none"
+                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
                   />
                 </label>
 
                 <button
                   type="submit"
                   disabled={feeBusy}
-                  className="w-full py-2.5 rounded-xl btn-cyan font-bold text-sm disabled:opacity-60"
+                  className="w-full py-2.5 rounded-xl btn-gold font-bold text-sm disabled:opacity-60"
                 >
                   {feeBusy ? "جارٍ الإرسال…" : "إرسال تأكيد الدفع"}
                 </button>
+
+                <div className="text-center">
+                  <Link
+                    to="/verification-fees"
+                    onClick={() => setWithdrawStep(null)}
+                    className="text-xs text-[var(--ax-amber)] font-semibold"
+                  >
+                    فتح صفحة رسوم التحقق الكاملة ←
+                  </Link>
+                </div>
               </form>
             )}
           </div>
         </div>
       )}
-
-      <BottomNav />
     </div>
   );
 }

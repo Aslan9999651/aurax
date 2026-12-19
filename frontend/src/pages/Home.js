@@ -1,67 +1,28 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Search,
+  ScanLine,
   MessageSquare,
   Headphones,
-  Briefcase,
-  User,
+  Trophy,
+  ChevronUp,
   ChevronDown,
-  ChevronLeft,
-  Plus,
-  Zap,
-  Gift,
-  Percent,
-  Award,
-  Users,
-  Ticket,
-  Package,
-  Crown,
+  X,
+  Flame,
+  Sun,
+  Moon,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useCrypto, fmtPrice } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
+import { applyAppTheme, getSavedAppTheme } from "../App";
+import BottomNav from "../components/BottomNav";
 
-function MiniSpark({ values = [], positive = true }) {
-  const pts = values.length >= 2 ? values.slice(-18) : [10, 11, 10.6, 11.4, 11.1, 11.9];
-  const min = Math.min(...pts);
-  const max = Math.max(...pts);
-  const span = max - min || 1;
-  const coords = pts
-    .map((v, i) => {
-      const x = (i / (pts.length - 1)) * 74;
-      const y = 26 - ((v - min) / span) * 20;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
-
-  return (
-    <svg width="76" height="30" viewBox="0 0 76 30" className="shrink-0">
-      <polyline
-        fill="none"
-        stroke={positive ? "#0ECB81" : "#F6465D"}
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        points={coords}
-      />
-    </svg>
-  );
-}
-
-const QUICK_SHORTCUTS = [
-  { label: "USDT 13%APR", icon: Percent, badge: null, to: "/wallet" },
-  { label: "تقاسم $5M", icon: Gift, badge: null, to: "/markets" },
-  { label: "رسوم", icon: Zap, badge: "0", to: "/verification-fees" },
-  { label: "مكافآت التداول", icon: Award, badge: "$10K", to: "/futures" },
-  { label: "P2P", icon: Users, badge: null, to: "/wallet" },
-  { label: "مكافآتي", icon: Ticket, badge: null, to: "/wallet" },
-  { label: "M-Day", icon: Package, badge: "1", to: "/spot" },
-  { label: "VVIP", icon: Crown, badge: null, to: "/verification-fees" },
-];
-
-const MARKET_CATS = ["جديد", "الخاسرون", "الرابحون", "مميز", "Pre-IPO", "TradFi"];
-const TRADE_MODES = ["CFD", "العقود الآجلة", "العقود الفورية"];
-const FEED_TABS = ["الإعلانات", "الأحداث", "الاختيارات الذكية", "ميدان", "أخبار"];
+const TOP_TABS = ["منصة التداول", "المحفظة"];
+const MAIN_CATS = ["المفضلات", "رائج", "التمويل التقليدي", "Alpha", "جديدة"];
+const SUB_CATS = ["العملات الرقمية", "العقود الآجلة", "الأسهم الأمريكية"];
+const DISCOVERY_TABS = ["اكتشف", "المتابعات", "رائج", "الإعلانات", "الأخبار", "الأكاديمية"];
 
 const getRowPrice = (m) => {
   const candidates = [m?.live_price, m?.current_price, m?.price, m?.lastPrice, m?.last_price];
@@ -72,103 +33,49 @@ const getRowPrice = (m) => {
   return 0;
 };
 
+const formatCommaPrice = (num) => {
+  const n = Number(num || 0);
+  if (!Number.isFinite(n)) return "0,00";
+  if (n >= 1000) {
+    return n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  if (n >= 1) {
+    return n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  }
+  return n.toLocaleString("de-DE", { minimumFractionDigits: 4, maximumFractionDigits: 6 });
+};
+
 export default function Home() {
   const { markets = [], preferredCurrency, isSar, fmtVal } = useCrypto();
   const { user } = useAuth();
   const nav = useNavigate();
 
+  const [themeMode, setThemeMode] = useState(() => getSavedAppTheme());
+  const [topTab, setTopTab] = useState("منصة التداول");
   const [searchQuery, setSearchQuery] = useState("");
   const [hideAssets, setHideAssets] = useState(false);
-  const [activeCat, setActiveCat] = useState("مميز");
-  const [activeMode, setActiveMode] = useState("العقود الآجلة");
+  const [expandAssetChart, setExpandAssetChart] = useState(false);
+  const [showCountdownBanner, setShowCountdownBanner] = useState(true);
+  const [activeMainCat, setActiveMainCat] = useState("رائج");
+  const [activeSubCat, setActiveSubCat] = useState("العملات الرقمية");
   const [showAllRows, setShowAllRows] = useState(false);
-  const [activeFeedTab, setActiveFeedTab] = useState("أخبار");
+  const [activeDiscovery, setActiveDiscovery] = useState("رائج");
 
-  const usdtBalance = useMemo(() => {
+  useEffect(() => {
+    applyAppTheme(themeMode);
+  }, [themeMode]);
+
+  const toggleTheme = () => {
+    setThemeMode((prev) => (prev === "dark" ? "light" : "dark"));
+  };
+
+  const totalPortfolioVal = useMemo(() => {
     const raw = user?.balances?.USDT ?? 0;
     const num = Number(raw);
     return Number.isFinite(num) ? num : 0;
   }, [user]);
 
-  const btcCoin = useMemo(
-    () => markets.find((m) => (m.symbol || "").toLowerCase() === "btc") || markets[0],
-    [markets]
-  );
-
-  const miniCards = useMemo(() => {
-    const bySym = (sym) => markets.find((m) => (m.symbol || "").toLowerCase() === sym.toLowerCase());
-    const btc = bySym("btc") || markets[0];
-    const eth = bySym("eth") || markets[1];
-    const bnb = bySym("bnb") || markets[2];
-
-    return [
-      {
-        title: "الكريبتو",
-        sym: btc ? `${btc.symbol.toUpperCase()}` : "BTC",
-        chg: Number(btc?.price_change_percentage_24h ?? 2.3),
-        spark: btc?.sparkline_in_7d?.price,
-        to: btc ? `/chart?symbol=${btc.symbol.toUpperCase()}&coin=${btc.id}` : "/chart?symbol=BTC&coin=bitcoin",
-      },
-      {
-        title: "المعادن",
-        sym: "GOLD(XAU)",
-        chg: Number(
-          btc?.price_change_percentage_24h
-            ? -(Math.abs(Number(btc.price_change_percentage_24h)) * 0.08).toFixed(2)
-            : -0.14
-        ),
-        spark: btc?.sparkline_in_7d?.price
-          ? [...btc.sparkline_in_7d.price].reverse()
-          : [102, 101.8, 102.1, 101.5, 101.7, 101.3],
-        to: "/futures",
-      },
-      {
-        title: "الأسهم",
-        sym: eth ? `${eth.symbol.toUpperCase()}` : "ETH",
-        chg: Number(eth?.price_change_percentage_24h ?? 2.4),
-        spark: eth?.sparkline_in_7d?.price,
-        to: "/futures",
-      },
-      {
-        title: "الأسهم",
-        sym: bnb ? `${bnb.symbol.toUpperCase()}` : "BNB",
-        chg: Number(bnb?.price_change_percentage_24h ?? -0.75),
-        spark: bnb?.sparkline_in_7d?.price,
-        to: "/futures",
-      },
-    ];
-  }, [markets]);
-
-  const newsItems = useMemo(() => {
-    const btcPrice = getRowPrice(btcCoin) || 67250;
-    const btcChg = Number(btcCoin?.price_change_percentage_24h ?? 1.85);
-    return [
-      {
-        id: "n1",
-        tag: "فلاش",
-        time: "منذ 53 د",
-        title: "ترتفع أسهم IBM بدعم الأمن السيبراني؛ وRBC ترفع الهدف من $270 إلى $300.",
-        body: "الإشارة ليست مجرد تثبيت للتصنيف: أصبح التعرض للأمن السيبراني أوضح في أطروحة IBM الاستثمارية، ويعيد الهدف الأعلى التدقيق في التقييم.",
-        ticker: "IBM",
-        price: "285.04",
-        change: "+2.60%",
-        up: true,
-        path: "/chart?symbol=BTC&coin=bitcoin",
-      },
-      {
-        id: "n2",
-        tag: "فلاش",
-        time: "منذ 24 د",
-        title: `بيتكوين يتحرك ${btcChg >= 0 ? "+" : ""}${btcChg.toFixed(2)}% مع متابعة السيولة العالمية في العقود الآجلة`,
-        body: "تراقب الأسواق حركة السيولة في العقود الفورية والآجلة مع تباين أحجام التداول عبر الأزواج الرئيسية.",
-        ticker: "BTC",
-        price: fmtVal(btcPrice),
-        change: `${btcChg >= 0 ? "+" : ""}${btcChg.toFixed(2)}%`,
-        up: btcChg >= 0,
-        path: "/chart?symbol=BTC&coin=bitcoin",
-      },
-    ];
-  }, [btcCoin, fmtVal]);
+  const priorityOrder = ["bnb", "btc", "eth", "sol", "mmt", "xrp", "doge", "ada"];
 
   const filteredRows = useMemo(() => {
     let list = Array.isArray(markets) ? [...markets] : [];
@@ -180,396 +87,406 @@ export default function Home() {
           (m.symbol || "").toLowerCase().includes(q) ||
           (m.name || "").toLowerCase().includes(q)
       );
+    } else if (activeMainCat === "رائج") {
+      list.sort((a, b) => {
+        const ia = priorityOrder.indexOf((a.symbol || "").toLowerCase());
+        const ib = priorityOrder.indexOf((b.symbol || "").toLowerCase());
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return Number(b.market_cap || 0) - Number(a.market_cap || 0);
+      });
+    } else if (activeMainCat === "جديدة") {
+      list = [...list].reverse();
+    } else if (activeMainCat === "المفضلات") {
+      list = list.slice(0, 8);
     }
 
-    if (activeCat === "الرابحون") {
-      const gainers = list.filter((m) => Number(m.price_change_percentage_24h || 0) > 0);
-      list = (gainers.length ? gainers : list).sort(
-        (a, b) => Number(b.price_change_percentage_24h || 0) - Number(a.price_change_percentage_24h || 0)
-      );
-    } else if (activeCat === "الخاسرون") {
-      const losers = list.filter((m) => Number(m.price_change_percentage_24h || 0) < 0);
-      list = (losers.length ? losers : list).sort(
-        (a, b) => Number(a.price_change_percentage_24h || 0) - Number(b.price_change_percentage_24h || 0)
-      );
-    } else if (activeCat === "جديد") {
-      list = list.reverse();
-    }
-
-    return showAllRows ? list.slice(0, 12) : list.slice(0, 6);
-  }, [markets, searchQuery, activeCat, showAllRows]);
-
-  const topSearchHint = markets[4]?.symbol?.toUpperCase() || "RIVER";
-  const quoteSuffix = isSar ? "SAR" : "USDT";
+    return showAllRows ? list.slice(0, 12) : list.slice(0, 5);
+  }, [markets, searchQuery, activeMainCat, showAllRows]);
 
   const handleRowClick = (m) => {
     const sym = (m.symbol || "").toUpperCase();
-    if (activeMode === "العقود الفورية") {
-      nav(`/spot?coin=${m.id}`);
+    if (activeSubCat === "العقود الآجلة") {
+      nav(`/futures?symbol=${sym}`);
     } else {
       nav(`/chart?symbol=${sym}&coin=${m.id}`);
     }
   };
 
+  const displayTotalLabel = isSar
+    ? `${formatCommaPrice(totalPortfolioVal * 3.75)} SAR`
+    : `$${formatCommaPrice(totalPortfolioVal)}`;
+
   return (
-    <div dir="rtl" className="min-h-screen bg-[#0B0E11] text-[#EAECEF] pb-24">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-[#0B0E11]/95 backdrop-blur border-b border-[#2B3139] px-3 py-2.5">
-        <div className="max-w-3xl mx-auto flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => nav(user ? "/wallet" : "/login")}
-            aria-label="الحساب"
-            className="w-8 h-8 rounded-full bg-[#1E2329] border border-[#2B3139] flex items-center justify-center text-[#EAECEF] hover:border-[#F0B90B] shrink-0"
-          >
-            <User size={16} />
-          </button>
-
-          <Link
-            to="/wallet"
-            aria-label="المحفظة"
-            className="w-8 h-8 rounded-full bg-[#1E2329] border border-[#2B3139] flex items-center justify-center text-[#EAECEF] hover:border-[#F0B90B] shrink-0"
-          >
-            <Briefcase size={15} />
-          </Link>
-
-          <div className="flex-1 relative">
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={topSearchHint}
-              className="w-full h-9 rounded-full bg-[#1E2329] border border-[#2B3139] pr-9 pl-4 text-xs text-right text-[#EAECEF] placeholder-[#848E9C] focus:border-[#F0B90B] outline-none"
-            />
-            <Search
-              size={14}
-              className="w-3.5 h-3.5 text-[#848E9C] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
-            />
+    <div dir="rtl" className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24">
+      {/* Top Bar matching reference screenshots */}
+      <header className="sticky top-0 z-30 bg-[var(--ax-s1)]/95 backdrop-blur border-b border-[var(--ax-border)] px-3.5 py-2.5">
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <Link
+              to="/markets"
+              aria-label="الإشعارات"
+              className="text-[var(--ax-text)] hover:text-[var(--ax-amber)] transition"
+            >
+              <MessageSquare size={20} strokeWidth={1.8} />
+            </Link>
+            <Link
+              to="/verification-fees"
+              aria-label="الرسائل"
+              className="text-[var(--ax-text)] hover:text-[var(--ax-amber)] transition"
+            >
+              <span className="w-5 h-5 rounded-full border border-current inline-flex items-center justify-center text-[10px] font-extrabold">
+                A
+              </span>
+            </Link>
           </div>
 
-          <Link
-            to="/verification-fees"
-            aria-label="الدعم"
-            className="w-8 h-8 rounded-full bg-[#1E2329] border border-[#2B3139] flex items-center justify-center text-[#EAECEF] hover:border-[#F0B90B] shrink-0"
-          >
-            <Headphones size={15} />
-          </Link>
+          {/* Center pill switcher: منصة التداول | المحفظة */}
+          <div className="flex items-center bg-[var(--ax-s2)] rounded-full p-0.5 border border-[var(--ax-border)]">
+            {TOP_TABS.map((t) => {
+              const active = topTab === t;
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => {
+                    setTopTab(t);
+                    if (t === "المحفظة") nav("/wallet");
+                  }}
+                  className={`px-3.5 py-1 rounded-full text-xs font-bold transition ${
+                    active
+                      ? "bg-[var(--ax-s1)] text-[var(--ax-text)] shadow-2xs"
+                      : "text-[var(--ax-text3)] hover:text-[var(--ax-text)]"
+                  }`}
+                >
+                  {t}
+                </button>
+              );
+            })}
+          </div>
 
-          <Link
-            to="/markets"
-            aria-label="الإشعارات"
-            className="w-8 h-8 rounded-full bg-[#1E2329] border border-[#2B3139] flex items-center justify-center text-[#EAECEF] hover:border-[#F0B90B] shrink-0"
-          >
-            <MessageSquare size={15} />
-          </Link>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              data-testid="theme-toggle-btn"
+              aria-label="تبديل الوضع الليلي والنهاري"
+              title={themeMode === "dark" ? "الوضع النهاري" : "الوضع الليلي"}
+              className="w-7 h-7 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)] hover:bg-[var(--ax-s3)] transition"
+            >
+              {themeMode === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+            </button>
+            <Link
+              to="/verification-fees"
+              aria-label="الدعم"
+              className="text-[var(--ax-text)] hover:text-[var(--ax-amber)] transition"
+            >
+              <Headphones size={20} strokeWidth={1.8} />
+            </Link>
+            <button
+              type="button"
+              onClick={() => nav(user ? "/wallet" : "/login")}
+              aria-label="الحساب"
+              className="w-7 h-7 rounded-full bg-gradient-to-br from-[#F0B90B] to-[#C98A00] flex items-center justify-center text-[#1E2329] shadow-2xs"
+            >
+              <Trophy size={14} strokeWidth={2.2} />
+            </button>
+          </div>
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-3 pt-4 space-y-5">
-        {/* Assets Summary & Actions */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
+      <main className="max-w-3xl mx-auto px-3.5 pt-3 space-y-3.5">
+        {/* Search Bar: BTC رائج الآن */}
+        <div className="relative flex items-center">
+          <Search
+            size={17}
+            className="text-[var(--ax-text3)] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="BTC رائج الآن"
+            data-testid="home-search-input"
+            className="w-full h-10 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] pr-10 pl-10 text-xs font-medium text-right text-[var(--ax-text)] placeholder-[var(--ax-text2)] focus:border-[#F0B90B] outline-none transition"
+          />
+          <Flame
+            size={15}
+            className="text-[#F0B90B] absolute right-24 top-1/2 -translate-y-1/2 pointer-events-none"
+          />
+          <button
+            type="button"
+            onClick={() => nav("/markets")}
+            aria-label="مسح"
+            className="text-[var(--ax-text2)] hover:text-[var(--ax-text)] absolute left-3.5 top-1/2 -translate-y-1/2"
+          >
+            <ScanLine size={17} />
+          </button>
+        </div>
+
+        {/* Estimated Total Value + Yellow Action Button (إضافة أموال) */}
+        <section className="pt-1 space-y-2">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setHideAssets((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#B7BDC6]"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ax-text2)]"
             >
-              <span>إجمالي الأصول</span>
-              <ChevronDown
-                size={14}
-                className={hideAssets ? "-rotate-90 transition-transform" : "transition-transform"}
-              />
+              <span>القيمة الإجمالية المقدّرة ({isSar ? "SAR" : "USD"})</span>
+              {hideAssets ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
             </button>
-            <span className="text-xs font-mono text-[#EAECEF] font-semibold">
-              {hideAssets ? `•••••• ${preferredCurrency}` : fmtVal(usdtBalance)}
-            </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="font-heading text-3xl font-extrabold mono tracking-tight text-[var(--ax-text)]">
+              {hideAssets ? "••••••" : displayTotalLabel}
+            </div>
+
             <Link
               to="/wallet"
-              className="h-10 rounded-md bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20] font-bold text-sm flex items-center justify-center transition"
+              data-testid="home-add-funds-btn"
+              className="px-5 py-2 rounded-lg bg-[#F0B90B] hover:bg-[#F8C92A] text-[#1E2329] font-extrabold text-xs shadow-2xs transition"
             >
-              إيداع
-            </Link>
-            <Link
-              to="/futures"
-              className="h-10 rounded-md bg-[#1E2329] border border-[#2B3139] text-[#EAECEF] font-bold text-sm flex items-center justify-center hover:bg-[#2B3139] transition"
-            >
-              تداول
+              إضافة أموال
             </Link>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setExpandAssetChart((v) => !v)}
+            className="inline-flex items-center gap-1 text-xs text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+          >
+            <span>توسيع الرسم البياني لاتجاه الأصل</span>
+            {expandAssetChart ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
+
+          {expandAssetChart && (
+            <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 text-xs flex items-center justify-between">
+              <span className="text-[var(--ax-text2)]">الرصيد المتاح للتداول ({preferredCurrency})</span>
+              <span className="font-mono font-bold">{fmtVal(totalPortfolioVal)}</span>
+            </div>
+          )}
         </section>
 
-        {/* Quick Shortcuts Grid */}
-        <section className="grid grid-cols-4 gap-y-4 gap-x-2 pt-1">
-          {QUICK_SHORTCUTS.map((item) => {
-            const IconComp = item.icon;
-            return (
-              <Link key={item.label} to={item.to} className="flex flex-col items-center gap-1.5 group">
-                <div className="relative w-12 h-12 rounded-xl bg-[#181A20] border border-[#2B3139] flex items-center justify-center text-[#EAECEF] group-hover:border-[#F0B90B] transition">
-                  <IconComp size={20} className="text-[#F0B90B]" />
-                  {item.badge && (
-                    <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#F0B90B] text-[#181A20] leading-none">
-                      {item.badge}
-                    </span>
-                  )}
-                </div>
-                <span className="text-[11px] text-[#B7BDC6] text-center leading-tight">{item.label}</span>
-              </Link>
-            );
-          })}
-        </section>
-
-        <div className="flex justify-center gap-1.5">
-          <span className="w-3.5 h-1 rounded-full bg-[#F0B90B]" />
-          <span className="w-1.5 h-1 rounded-full bg-[#2B3139]" />
-        </div>
-
-        {/* 2x2 Mini Market Cards */}
-        <section className="grid grid-cols-2 gap-2.5">
-          {miniCards.map((card, idx) => {
-            const isUp = card.chg >= 0;
-            return (
+        {/* Trading Countdown Card */}
+        {showCountdownBanner && (
+          <section className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-3.5 py-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
-                key={`${card.sym}-${idx}`}
                 type="button"
-                onClick={() => nav(card.to)}
-                className="rounded-lg bg-[#181A20] border border-[#2B3139] px-3.5 py-3 text-right hover:border-[#F0B90B]/60 transition flex flex-col justify-between gap-2"
+                onClick={() => setShowCountdownBanner(false)}
+                aria-label="إغلاق"
+                className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] shrink-0"
               >
-                <div className="text-[11px] text-[#848E9C]">{card.title}</div>
-                <div className="flex items-center justify-between gap-2">
-                  <MiniSpark values={card.spark} positive={isUp} />
-                  <div className="text-left">
-                    <div
-                      className={`text-xs font-mono font-semibold ${
-                        isUp ? "text-[#0ECB81]" : "text-[#F6465D]"
-                      }`}
-                    >
-                      {isUp ? `+${card.chg.toFixed(2)}%` : `${card.chg.toFixed(2)}%`}
-                    </div>
-                    <div className="text-[11px] font-bold text-[#EAECEF]">{card.sym}</div>
-                  </div>
-                </div>
+                <X size={15} />
               </button>
-            );
-          })}
-        </section>
+              <Link
+                to="/markets"
+                className="px-3 py-1 rounded-md bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text)] text-xs font-bold shrink-0"
+              >
+                عرض
+              </Link>
+            </div>
 
-        {/* Promo Banner Strip */}
-        <section className="grid grid-cols-2 gap-2.5">
-          <Link
-            to="/markets"
-            className="rounded-lg bg-[#181A20] border border-[#2B3139] px-3.5 py-3 flex items-center justify-between text-xs font-bold text-[#EAECEF] hover:border-[#F0B90B]/50"
-          >
-            <ChevronLeft size={15} className="text-[#848E9C]" />
-            <span>الإدراجات الجديدة</span>
-          </Link>
-          <Link
-            to="/futures"
-            className="rounded-lg bg-[#181A20] border border-[#2B3139] px-3.5 py-3 flex items-center justify-between text-xs font-bold text-[#EAECEF] hover:border-[#F0B90B]/50"
-          >
-            <ChevronLeft size={15} className="text-[#848E9C]" />
-            <span>صفر رسوم</span>
-          </Link>
-        </section>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="text-right min-w-0">
+                <div className="text-[11px] text-[var(--ax-text3)]">العد التنازلي للتداول</div>
+                <div className="text-xs font-extrabold text-[var(--ax-text)] truncate">
+                  سيتم إدراج 4 من الأصول قريبًا
+                </div>
+              </div>
+              <div className="flex items-center -space-x-1.5 shrink-0">
+                <span className="w-5 h-5 rounded-full bg-[#1E2329] text-[#F0B90B] text-[9px] font-extrabold flex items-center justify-center ring-2 ring-[var(--ax-s1)]">
+                  AX
+                </span>
+                <span className="w-5 h-5 rounded-full bg-[#0ECB81] text-[#05120C] text-[9px] font-extrabold flex items-center justify-center ring-2 ring-[var(--ax-s1)]">
+                  +4
+                </span>
+              </div>
+            </div>
+          </section>
+        )}
 
-        {/* Category Tabs */}
-        <section className="space-y-3">
-          <div className="flex items-center gap-4 overflow-x-auto pb-1 border-b border-[#2B3139] text-sm">
-            {MARKET_CATS.map((cat) => {
-              const active = activeCat === cat;
+        {/* Main Market Card Container */}
+        <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 space-y-3">
+          {/* Primary Category Tabs: المفضلات | رائج | التمويل التقليدي | Alpha | جديدة */}
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--ax-border)] pb-2">
+            <div className="flex items-center gap-4 overflow-x-auto no-scrollbar text-sm">
+              {MAIN_CATS.map((cat) => {
+                const active = activeMainCat === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setActiveMainCat(cat)}
+                    className={`relative pb-1 whitespace-nowrap transition ${
+                      active
+                        ? "font-extrabold text-[var(--ax-text)]"
+                        : "font-medium text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+                    }`}
+                  >
+                    {cat}
+                    {active && (
+                      <span className="absolute -bottom-2 right-1/2 translate-x-1/2 w-4 h-[3px] rounded-full bg-[#F0B90B]" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => nav("/markets")}
+              className="text-[var(--ax-text2)] hover:text-[var(--ax-text)] shrink-0"
+              aria-label="تصفية"
+            >
+              <SlidersHorizontal size={15} />
+            </button>
+          </div>
+
+          {/* Secondary Category Tabs: العملات الرقمية | العقود الآجلة | الأسهم الأمريكية */}
+          <div className="flex items-center gap-4 text-xs">
+            {SUB_CATS.map((sub) => {
+              const active = activeSubCat === sub;
               return (
                 <button
-                  key={cat}
+                  key={sub}
                   type="button"
-                  onClick={() => setActiveCat(cat)}
-                  className={`pb-2 whitespace-nowrap font-bold transition relative ${
-                    active ? "text-[#F0B90B]" : "text-[#848E9C] hover:text-[#EAECEF]"
+                  onClick={() => setActiveSubCat(sub)}
+                  className={`transition whitespace-nowrap ${
+                    active
+                      ? "font-bold text-[var(--ax-text)]"
+                      : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
                   }`}
                 >
-                  {cat}
-                  {active && (
-                    <span className="absolute bottom-0 right-1/2 translate-x-1/2 w-5 h-0.5 rounded-full bg-[#F0B90B]" />
-                  )}
+                  {sub}
                 </button>
               );
             })}
           </div>
 
-          {/* Sub-mode Tabs */}
-          <div className="flex items-center justify-between text-xs">
-            <div className="flex items-center gap-3">
-              {TRADE_MODES.map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setActiveMode(mode)}
-                  className={`font-semibold transition ${
-                    activeMode === mode ? "text-[#EAECEF]" : "text-[#848E9C] hover:text-[#B7BDC6]"
-                  }`}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-6 text-[#848E9C]">
+          {/* Table Column Headers matching screenshot */}
+          <div className="flex items-center justify-between text-[11px] text-[var(--ax-text3)] pt-1 px-0.5">
+            <span>% التغير 24س</span>
+            <div className="flex items-center gap-10">
               <span>آخر سعر</span>
-              <span>تغيير</span>
+              <span>الاسم</span>
             </div>
           </div>
 
-          {/* Market Pairs List */}
-          <div className="rounded-lg bg-[#181A20] border border-[#2B3139] divide-y divide-[#2B3139] overflow-hidden">
+          {/* Coin Rows */}
+          <div className="divide-y divide-[var(--ax-border)]">
             {filteredRows.map((m, idx) => {
               const chg = Number(m.price_change_percentage_24h || 0);
               const isUp = chg >= 0;
-              const lastPrice = getRowPrice(m);
+              const price = getRowPrice(m);
+              const sym = (m.symbol || "").toUpperCase();
+              const isHot = idx < 3;
 
               return (
                 <div
-                  key={m.id || m.symbol || idx}
+                  key={m.id || sym || idx}
                   onClick={() => handleRowClick(m)}
-                  className="py-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#1E2329] px-3 transition"
+                  data-testid={`home-row-${sym}`}
+                  className="py-2.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--ax-s2)]/70 rounded-lg px-1 transition"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <img
-                      src={m.image}
-                      alt={m.name}
-                      className="w-7 h-7 rounded-full object-cover bg-[#1E2329] shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-sm text-[#EAECEF] truncate">
-                          {(m.symbol || "").toUpperCase()}
-                          {quoteSuffix}
-                        </span>
-                        {m.market_cap_rank <= 5 && (
-                          <span className="w-2 h-2 rounded-full bg-[#F0B90B] shrink-0" />
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="text-[11px] text-[#848E9C]">دائم</span>
-                        <span className="px-1.5 py-0.2 rounded bg-[#1E2329] text-[10px] text-[#B7BDC6] font-mono">
-                          200x
-                        </span>
-                      </div>
+                  {/* Left: % Change Badge */}
+                  <span
+                    className={`min-w-[74px] h-7 px-2.5 rounded-md font-mono text-xs font-bold flex items-center justify-center shrink-0 ${
+                      isUp
+                        ? "bg-[#0ECB81] text-[#FFFFFF]"
+                        : "bg-[#F6465D] text-[#FFFFFF]"
+                    }`}
+                  >
+                    {isUp ? `+${chg.toFixed(2).replace(".", ",")}%` : `${chg.toFixed(2).replace(".", ",")}%`}
+                  </span>
+
+                  {/* Middle: Last Price + USD sub-price */}
+                  <div className="text-left mono">
+                    <div className="font-bold text-sm text-[var(--ax-text)]">
+                      {formatCommaPrice(price)}
+                    </div>
+                    <div className="text-[11px] text-[var(--ax-text3)]">
+                      ${formatCommaPrice(price)}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3 shrink-0">
-                    <div className="text-left">
-                      <div className="font-mono font-bold text-sm text-[#EAECEF]">
-                        {fmtVal(lastPrice)}
+                  {/* Right: Icon + Symbol + Flame + Full Name */}
+                  <div className="flex items-center gap-2.5 justify-end min-w-0">
+                    <div className="text-right min-w-0">
+                      <div className="flex items-center justify-end gap-1">
+                        {isHot && <Flame size={13} className="text-[#F0B90B] shrink-0" />}
+                        <span className="font-heading font-extrabold text-sm text-[var(--ax-text)] truncate">
+                          {sym}
+                        </span>
                       </div>
-                      <div className="font-mono text-[11px] text-[#848E9C]">
-                        {isSar ? `$${fmtPrice(lastPrice * 0.999)} USDT` : `$${fmtPrice(lastPrice * 0.999)}`}
+                      <div className="text-[11px] text-[var(--ax-text3)] truncate">
+                        {m.name}
                       </div>
                     </div>
 
-                    <span
-                      className={`min-w-[68px] h-7 px-2 rounded font-mono text-xs font-bold flex items-center justify-center ${
-                        isUp ? "bg-[#0ECB81] text-[#181A20]" : "bg-[#F6465D] text-[#FFFFFF]"
-                      }`}
-                    >
-                      {isUp ? `+${chg.toFixed(2)}%` : `${chg.toFixed(2)}%`}
-                    </span>
+                    {m.image ? (
+                      <img
+                        src={m.image}
+                        alt={m.name}
+                        className="w-8 h-8 rounded-full object-cover bg-[var(--ax-s2)] shrink-0"
+                      />
+                    ) : (
+                      <div className="w-8 h-8 rounded-full bg-[var(--ax-s2)] flex items-center justify-center text-xs font-bold mono shrink-0">
+                        {sym.slice(0, 2)}
+                      </div>
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
 
-          <div className="pt-2 flex justify-center">
+          {/* عرض المزيد */}
+          <div className="pt-1 flex justify-center">
             <button
               type="button"
               onClick={() => setShowAllRows((prev) => !prev)}
-              className="px-6 py-2 rounded-md bg-[#181A20] border border-[#2B3139] text-xs font-bold text-[#EAECEF] hover:bg-[#1E2329] transition"
+              className="px-5 py-1.5 text-xs font-bold text-[var(--ax-text2)] hover:text-[var(--ax-text)] transition"
             >
               {showAllRows ? "عرض أقل" : "عرض المزيد"}
             </button>
           </div>
-
-          <Link
-            to="/markets"
-            className="w-full h-10 rounded-md bg-[#181A20] border border-[#2B3139] text-xs font-bold text-[#EAECEF] flex items-center justify-center gap-2 hover:bg-[#1E2329] transition"
-          >
-            <Plus size={15} className="text-[#F0B90B]" />
-            <span>إضافة أداة</span>
-          </Link>
         </section>
 
-        {/* News / Feed Tabs */}
-        <section className="space-y-3 pt-1">
-          <div className="flex items-center gap-4 overflow-x-auto pb-1 border-b border-[#2B3139] text-xs font-bold">
-            {FEED_TABS.map((tab) => {
-              const active = activeFeedTab === tab;
+        {/* Bottom Discovery Bar matching screenshot */}
+        <section className="pt-1">
+          <div className="flex items-center justify-between gap-2 text-xs font-bold overflow-x-auto no-scrollbar pb-1">
+            {DISCOVERY_TABS.map((tab) => {
+              const active = activeDiscovery === tab;
               return (
                 <button
                   key={tab}
                   type="button"
-                  onClick={() => setActiveFeedTab(tab)}
-                  className={`pb-2 whitespace-nowrap flex items-center gap-1 transition relative ${
-                    active ? "text-[#F0B90B]" : "text-[#848E9C] hover:text-[#EAECEF]"
+                  onClick={() => setActiveDiscovery(tab)}
+                  className={`whitespace-nowrap transition ${
+                    active
+                      ? "text-[var(--ax-text)] font-extrabold"
+                      : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
                   }`}
                 >
-                  <span>{tab}</span>
-                  {tab === "ميدان" && (
-                    <span className="px-1 py-0.5 rounded bg-[#F0B90B] text-[9px] text-[#181A20] leading-none font-extrabold">
-                      NEW
-                    </span>
-                  )}
-                  {active && (
-                    <span className="absolute bottom-0 right-1/2 translate-x-1/2 w-5 h-0.5 rounded-full bg-[#F0B90B]" />
-                  )}
+                  {tab}
                 </button>
               );
             })}
-          </div>
-
-          <div className="space-y-3">
-            {newsItems.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-lg bg-[#181A20] border border-[#2B3139] p-4 space-y-2.5"
-              >
-                <div className="flex items-center justify-between text-[11px] text-[#848E9C]">
-                  <span className="inline-flex items-center gap-1 text-[#F0B90B] font-bold">
-                    <Zap size={12} /> {item.tag}
-                  </span>
-                  <span>{item.time}</span>
-                </div>
-
-                <h3 className="font-bold text-sm leading-relaxed text-[#EAECEF]">{item.title}</h3>
-
-                <p className="text-xs leading-relaxed text-[#B7BDC6] line-clamp-2">{item.body}</p>
-
-                <div className="pt-2 border-t border-[#2B3139] flex items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => nav(item.path)}
-                    className="px-4 py-1.5 rounded-md bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20] text-xs font-bold transition"
-                  >
-                    تداول
-                  </button>
-
-                  <div className="flex items-center gap-2 text-xs font-mono">
-                    <div className="text-left">
-                      <div className="font-bold text-[#EAECEF]">{item.ticker}</div>
-                      <div className="text-[11px]">
-                        <span className="text-[#EAECEF]">{item.price}</span>{" "}
-                        <span className={item.up ? "text-[#0ECB81]" : "text-[#F6465D]"}>
-                          {item.change}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
+            <button
+              type="button"
+              onClick={() => nav("/markets")}
+              aria-label="المزيد"
+              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] shrink-0"
+            >
+              <ChevronUp size={15} />
+            </button>
           </div>
         </section>
       </main>
+
+      <BottomNav />
     </div>
   );
 }

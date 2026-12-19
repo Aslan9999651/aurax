@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 
 export default function Spot() {
-  const { markets } = useCrypto();
+  const { markets, preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -66,15 +66,19 @@ export default function Spot() {
   const currentPrice = Number(selectedCoin?.live_price || 59.09);
   const chg = Number(selectedCoin?.price_change_percentage_24h || 0.52);
   const symbolUpper = (selectedCoin?.symbol || "SOL").toUpperCase();
+  const quoteLabel = isSar ? "SAR" : "USDT";
+  const pairLabel = `${symbolUpper}/${quoteLabel}`;
   const availableUsdt = Number(user?.balances?.USDT ?? 0);
+  const availableDisplayQuote = convertVal(availableUsdt);
   const availableCoin = Number(user?.balances?.[symbolUpper] ?? 0);
 
   useEffect(() => {
     if (currentPrice > 0) {
-      setPriceInput(currentPrice.toFixed(currentPrice >= 100 ? 2 : 2));
+      const disp = convertVal(currentPrice);
+      setPriceInput(disp.toFixed(disp >= 100 ? 2 : 2));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbolUpper]);
+  }, [symbolUpper, preferredCurrency, sarRate]);
 
   const filteredMarkets = useMemo(
     () =>
@@ -86,35 +90,44 @@ export default function Spot() {
     [markets, searchQuery]
   );
 
-  const execPrice = orderType === "Limit" ? parseFloat(priceInput) || currentPrice : currentPrice;
+  const parsedPriceInput = parseFloat(priceInput);
+  const execPriceUsdt =
+    orderType === "Limit" && Number.isFinite(parsedPriceInput) && parsedPriceInput > 0
+      ? isSar
+        ? parsedPriceInput / sarRate
+        : parsedPriceInput
+      : currentPrice;
+
+  const execPriceDisplay = convertVal(execPriceUsdt);
 
   const asks = useMemo(
     () => [
-      { price: currentPrice * 1.0005, amount: 326.682 },
-      { price: currentPrice * 1.0002, amount: 186.478 },
+      { price: convertVal(currentPrice * 1.0005), amount: 326.682 },
+      { price: convertVal(currentPrice * 1.0002), amount: 186.478 },
     ],
-    [currentPrice]
+    [currentPrice, convertVal]
   );
 
   const bids = useMemo(
     () => [
-      { price: currentPrice * 0.9998, amount: 412.190 },
-      { price: currentPrice * 0.9995, amount: 785.410 },
+      { price: convertVal(currentPrice * 0.9998), amount: 412.190 },
+      { price: convertVal(currentPrice * 0.9995), amount: 785.410 },
     ],
-    [currentPrice]
+    [currentPrice, convertVal]
   );
 
   const handlePercent = (pct) => {
     setSliderPct(pct);
     if (side === "buy") {
       if (availableUsdt <= 0) {
-        toast.error("رصيد USDT المتاح 0.00");
+        toast.error(`رصيد ${quoteLabel} المتاح 0.00`);
         return;
       }
       const usdtAlloc = (availableUsdt * pct) / 100;
-      setTotalUsdt(usdtAlloc.toFixed(2));
-      if (execPrice > 0) {
-        setAmount((usdtAlloc / execPrice).toFixed(4));
+      const displayAlloc = convertVal(usdtAlloc);
+      setTotalUsdt(displayAlloc.toFixed(2));
+      if (execPriceUsdt > 0) {
+        setAmount((usdtAlloc / execPriceUsdt).toFixed(4));
       }
     } else {
       if (availableCoin <= 0) {
@@ -123,7 +136,7 @@ export default function Spot() {
       }
       const coinAlloc = (availableCoin * pct) / 100;
       setAmount(coinAlloc.toFixed(4));
-      setTotalUsdt((coinAlloc * execPrice).toFixed(2));
+      setTotalUsdt(convertVal(coinAlloc * execPriceUsdt).toFixed(2));
     }
   };
 
@@ -131,8 +144,8 @@ export default function Spot() {
     setAmount(val);
     setSliderPct(0);
     const n = parseFloat(val);
-    if (!isNaN(n) && n >= 0 && execPrice > 0) {
-      setTotalUsdt((n * execPrice).toFixed(2));
+    if (!isNaN(n) && n >= 0 && execPriceDisplay > 0) {
+      setTotalUsdt((n * execPriceDisplay).toFixed(2));
     } else {
       setTotalUsdt("");
     }
@@ -142,15 +155,15 @@ export default function Spot() {
     setTotalUsdt(val);
     setSliderPct(0);
     const n = parseFloat(val);
-    if (!isNaN(n) && n >= 0 && execPrice > 0) {
-      setAmount((n / execPrice).toFixed(4));
+    if (!isNaN(n) && n >= 0 && execPriceDisplay > 0) {
+      setAmount((n / execPriceDisplay).toFixed(4));
     } else {
       setAmount("");
     }
   };
 
   const stepPrice = (dir) => {
-    const cur = parseFloat(priceInput) || currentPrice;
+    const cur = parseFloat(priceInput) || execPriceDisplay;
     const step = cur >= 100 ? 1 : 0.02;
     setPriceInput(Math.max(0.01, cur + dir * step).toFixed(2));
   };
@@ -159,8 +172,8 @@ export default function Spot() {
     const cur = parseFloat(amount) || 0;
     const next = Math.max(0, cur + dir * 0.1);
     setAmount(next === 0 ? "" : next.toFixed(2));
-    if (next > 0 && execPrice > 0) {
-      setTotalUsdt((next * execPrice).toFixed(2));
+    if (next > 0 && execPriceDisplay > 0) {
+      setTotalUsdt((next * execPriceDisplay).toFixed(2));
     }
   };
 
@@ -177,14 +190,16 @@ export default function Spot() {
       return;
     }
 
+    const totalUsdtVal = qty * execPriceUsdt;
+
     const record = {
       id: Date.now(),
-      pair: `${symbolUpper}/USDT`,
+      pair: pairLabel,
       side: side === "buy" ? "شراء" : "بيع",
       type: orderType === "Limit" ? "الحد" : "السوق",
-      price: execPrice,
+      priceUsdt: execPriceUsdt,
       amount: qty,
-      total: (qty * execPrice).toFixed(2),
+      totalUsdt: totalUsdtVal,
       time: new Date().toLocaleTimeString("ar-EG"),
     };
 
@@ -204,7 +219,6 @@ export default function Spot() {
   return (
     <div dir="rtl" className="min-h-screen bg-[#06080b] text-[#eef2f6] pb-24 text-right select-none">
       <div className="max-w-[540px] mx-auto px-3 pt-2.5 space-y-2.5">
-        {/* Top Tabs */}
         <div className="flex items-center gap-4 overflow-x-auto no-scrollbar border-b border-[#141b24] pb-1.5 text-xs">
           <button type="button" className="text-white font-bold border-b-2 border-[#16c784] pb-1 whitespace-nowrap">
             العقود الفورية
@@ -240,7 +254,6 @@ export default function Spot() {
           </button>
         </div>
 
-        {/* Pair Header */}
         <div className="flex items-center justify-between gap-2 py-0.5">
           <div className="flex items-center gap-2">
             <button
@@ -248,7 +261,7 @@ export default function Spot() {
               onClick={() => setShowCoinModal(true)}
               className="flex items-center gap-1.5 font-extrabold text-lg text-white"
             >
-              <span className="mono">{symbolUpper}/USDT</span>
+              <span className="mono">{pairLabel}</span>
               <ChevronDown size={16} className="text-[#8e99a8]" />
             </button>
             <span className={`text-xs font-bold mono ${chg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"}`}>
@@ -284,7 +297,6 @@ export default function Spot() {
           </div>
         </div>
 
-        {/* Buy / Sell Switch */}
         <div className="grid grid-cols-2 bg-[#11151d] p-0.5 rounded-lg border border-[#1c2430]">
           <button
             type="button"
@@ -307,7 +319,6 @@ export default function Spot() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-2.5">
-          {/* Order Type */}
           <button
             type="button"
             onClick={() => setShowOrderTypeModal(true)}
@@ -320,7 +331,6 @@ export default function Spot() {
             <span className="text-white">{orderType === "Limit" ? "الحد" : "السوق"}</span>
           </button>
 
-          {/* Price Input */}
           {orderType === "Limit" ? (
             <div>
               <div className="w-full bg-[#12161f] border border-[#1e2736] focus-within:border-[#16c784] rounded-lg px-3 py-2.5 flex items-center justify-between gap-2">
@@ -339,17 +349,16 @@ export default function Spot() {
                 </button>
               </div>
               <div className="text-xs mono text-[#8e99a8] mt-1 px-0.5">
-                ${fmtPrice(execPrice * 0.999)}
+                {fmtVal(execPriceUsdt * 0.999)}
               </div>
             </div>
           ) : (
             <div className="w-full bg-[#10141c] border border-[#1a222f] rounded-lg px-3.5 py-2.5 text-xs text-[#7d8794] font-semibold flex items-center justify-between">
-              <span className="mono">{fmtPrice(currentPrice)}</span>
+              <span className="mono">{fmtVal(currentPrice)}</span>
               <span>سعر السوق</span>
             </div>
           )}
 
-          {/* Amount Input */}
           <div className="w-full bg-[#12161f] border border-[#1e2736] focus-within:border-[#16c784] rounded-lg px-3 py-2.5 flex items-center justify-between gap-2">
             <button type="button" onClick={() => stepAmount(-1)} className="p-0.5 text-[#9aa5b4] hover:text-white">
               <Minus size={15} />
@@ -367,7 +376,6 @@ export default function Spot() {
             </button>
           </div>
 
-          {/* Slider & Percentages */}
           <div className="space-y-1 px-0.5">
             <input
               type="range"
@@ -392,19 +400,17 @@ export default function Spot() {
             </div>
           </div>
 
-          {/* Total USDT Input */}
           <div className="w-full bg-[#12161f] border border-[#1e2736] focus-within:border-[#16c784] rounded-lg px-3.5 py-2.5">
             <input
               type="number"
               step="any"
-              placeholder="المجموع(USDT)"
+              placeholder={`المجموع(${quoteLabel})`}
               value={totalUsdt}
               onChange={(e) => handleTotalInput(e.target.value)}
               className="w-full bg-transparent text-center text-xs font-bold mono text-white placeholder:text-[#6d7785] outline-none"
             />
           </div>
 
-          {/* TP/SL */}
           <label className="flex items-center gap-2 text-xs text-[#d7dee8] cursor-pointer pt-0.5">
             <input
               type="checkbox"
@@ -415,7 +421,6 @@ export default function Spot() {
             <span className="border-b border-dotted border-[#556173]">TP/SL</span>
           </label>
 
-          {/* Available & Best Offer */}
           <div className="flex items-start justify-between text-xs pt-0.5">
             <div className="space-y-1 mono">
               <button
@@ -427,15 +432,17 @@ export default function Spot() {
                   ⊕
                 </span>
                 <span>
-                  USDT {side === "buy" ? fmtPrice(availableUsdt) : fmtPrice(availableCoin)}
+                  {side === "buy"
+                    ? `${quoteLabel} ${fmtPrice(availableDisplayQuote)}`
+                    : `${symbolUpper} ${fmtPrice(availableCoin)}`}
                 </span>
               </button>
               <button
                 type="button"
-                onClick={() => setPriceInput((currentPrice * 1.02).toFixed(2))}
+                onClick={() => setPriceInput(convertVal(currentPrice * 1.02).toFixed(2))}
                 className="font-bold text-white block hover:text-[#16c784]"
               >
-                USDT {(currentPrice * 1.02).toFixed(2)}
+                {quoteLabel} {convertVal(currentPrice * 1.02).toFixed(2)}
               </button>
             </div>
 
@@ -447,7 +454,6 @@ export default function Spot() {
             </div>
           </div>
 
-          {/* Submit CTA */}
           <button
             type="submit"
             className={`w-full py-3 rounded-full font-extrabold text-sm transition-all ${
@@ -460,12 +466,11 @@ export default function Spot() {
           </button>
         </form>
 
-        {/* Orderbook */}
         <div className="bg-[#080b0f] border border-[#161d27] rounded-xl p-3 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-[#8e99a8] pb-1.5 border-b border-[#141b24]">
             <div>
               <div>السعر</div>
-              <div>(USDT)</div>
+              <div>({quoteLabel})</div>
             </div>
             <div className="text-left">
               <div>المبلغ</div>
@@ -490,7 +495,7 @@ export default function Spot() {
 
           <div className="py-1.5 my-1 border-y border-[#141b24] flex items-center justify-between px-1 text-xs mono">
             <span className={`font-extrabold text-sm ${chg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"}`}>
-              {fmtPrice(currentPrice)}
+              {fmtVal(currentPrice)}
             </span>
             <span className="text-[#8e99a8]">≈ ${fmtPrice(currentPrice)}</span>
           </div>
@@ -511,7 +516,6 @@ export default function Spot() {
           ))}
         </div>
 
-        {/* Orders Drawer */}
         <div className="bg-[#080b0f] border border-[#161d27] rounded-xl p-3 space-y-2.5">
           <div className="flex items-center justify-between border-b border-[#141b24] pb-2 text-xs font-bold">
             <div className="flex items-center gap-4">
@@ -525,14 +529,18 @@ export default function Spot() {
               <button
                 type="button"
                 onClick={() => setActiveTab("positions")}
-                className={activeTab === "positions" ? "text-white border-b-2 border-white pb-1" : "text-[#7d8794] pb-1"}
+                className={
+                  activeTab === "positions" ? "text-white border-b-2 border-white pb-1" : "text-[#7d8794] pb-1"
+                }
               >
                 الصفقات ({executedOrders.length})
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("strategies")}
-                className={activeTab === "strategies" ? "text-white border-b-2 border-white pb-1" : "text-[#7d8794] pb-1"}
+                className={
+                  activeTab === "strategies" ? "text-white border-b-2 border-white pb-1" : "text-[#7d8794] pb-1"
+                }
               >
                 الاستراتيجيات (0)
               </button>
@@ -563,7 +571,7 @@ export default function Spot() {
                   <span className="font-bold text-white">{o.pair}</span> —{" "}
                   <span className={o.side === "شراء" ? "text-[#16c784]" : "text-[#f6465d]"}>{o.side}</span>
                   <div className="text-[#8e99a8] mt-0.5">
-                    السعر: ${fmtPrice(o.price)} | الكمية: {o.amount} | المجموع: ${o.total}
+                    السعر: {fmtVal(o.priceUsdt)} | الكمية: {o.amount} | المجموع: {fmtVal(o.totalUsdt)}
                   </div>
                 </div>
                 <button
@@ -589,7 +597,7 @@ export default function Spot() {
                   <span className="font-bold text-white">{tr.pair}</span> —{" "}
                   <span className={tr.side === "شراء" ? "text-[#16c784]" : "text-[#f6465d]"}>{tr.side}</span>
                   <div className="text-[#8e99a8] mt-0.5">
-                    الكمية: {tr.amount} | السعر: ${fmtPrice(tr.price)} | المجموع: ${tr.total}
+                    الكمية: {tr.amount} | السعر: {fmtVal(tr.priceUsdt)} | المجموع: {fmtVal(tr.totalUsdt)}
                   </div>
                 </div>
                 <span className="text-[#7d8794]">{tr.time}</span>
@@ -601,7 +609,6 @@ export default function Spot() {
           )}
         </div>
 
-        {/* Bottom Chart Link Bar */}
         <button
           type="button"
           onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
@@ -612,13 +619,12 @@ export default function Spot() {
             <span>عرض</span>
           </span>
           <span className="flex items-center gap-2 font-bold text-white mono">
-            <span>رسم بياني {symbolUpper}/USDT</span>
+            <span>رسم بياني {pairLabel}</span>
             <CandlestickChart size={15} className="text-[#9aa5b4]" />
           </span>
         </button>
       </div>
 
-      {/* Bottom Nav */}
       <div className="fixed bottom-0 inset-x-0 z-40 bg-[#0b0e14]/95 backdrop-blur border-t border-[#171f2b]">
         <div className="max-w-[540px] mx-auto grid grid-cols-5 py-2 text-[10px] font-semibold text-[#7d8794]">
           <button type="button" onClick={() => navigate("/")} className="flex flex-col items-center gap-1">
@@ -644,7 +650,6 @@ export default function Spot() {
         </div>
       </div>
 
-      {/* Coin Modal */}
       {showCoinModal && (
         <div
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
@@ -686,10 +691,12 @@ export default function Spot() {
                   >
                     <div className="flex items-center gap-2">
                       {m.image && <img src={m.image} alt={m.symbol} className="w-6 h-6 rounded-full" />}
-                      <span className="font-bold text-sm text-white mono">{(m.symbol || "").toUpperCase()}/USDT</span>
+                      <span className="font-bold text-sm text-white mono">
+                        {(m.symbol || "").toUpperCase()}/{quoteLabel}
+                      </span>
                     </div>
                     <div className="text-left mono text-xs">
-                      <div className="text-white">${fmtPrice(m.live_price)}</div>
+                      <div className="text-white">{fmtVal(m.live_price)}</div>
                       <div className={mChg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"}>
                         {mChg >= 0 ? "+" : ""}
                         {mChg.toFixed(2)}%
@@ -703,7 +710,6 @@ export default function Spot() {
         </div>
       )}
 
-      {/* Order Type Modal */}
       {showOrderTypeModal && (
         <div
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"

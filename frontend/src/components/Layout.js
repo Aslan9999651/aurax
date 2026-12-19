@@ -24,22 +24,27 @@ const getTickerPrice = (m) => {
 };
 
 function Ticker() {
-  const { markets = [] } = useCrypto();
+  const { markets = [], fmtVal } = useCrypto();
   const items = markets.slice(0, 18);
   const row = [...items, ...items];
   return (
     <div
-      className="ticker-wrap overflow-hidden border-b border-[var(--ax-border)] bg-[var(--ax-s1)]"
+      className="ticker-wrap overflow-hidden border-b border-[#2B3139] bg-[#181A20]"
       data-testid="price-ticker"
     >
       <div className="ticker-track py-2">
         {row.map((m, i) => {
           const chg = Number(m.price_change_percentage_24h || 0);
+          const price = getTickerPrice(m);
           return (
-            <span key={i} className="inline-flex items-center gap-2 px-5 text-sm">
-              <span className="font-heading font-semibold">{(m.symbol || "").toUpperCase()}</span>
-              <span className="mono text-[var(--ax-text2)]">${fmtPrice(getTickerPrice(m))}</span>
-              <span className={`mono text-xs ${chg >= 0 ? "text-green" : "text-red"}`}>
+            <span key={i} className="inline-flex items-center gap-2 px-5 text-xs sm:text-sm">
+              <span className="font-heading font-semibold text-[#EAECEF]">
+                {(m.symbol || "").toUpperCase()}
+              </span>
+              <span className="mono text-[#B7BDC6]">
+                {typeof fmtVal === "function" ? fmtVal(price) : `$${fmtPrice(price)}`}
+              </span>
+              <span className={`mono text-xs font-semibold ${chg >= 0 ? "text-[#0ECB81]" : "text-[#F6465D]"}`}>
                 {chg >= 0 ? "+" : ""}
                 {chg.toFixed(2)}%
               </span>
@@ -112,20 +117,20 @@ export default function Layout({ children }) {
   const isActive = (to) => (to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(to));
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--ax-bg)] text-[var(--ax-text)] pb-16 md:pb-0">
+    <div className="min-h-screen flex flex-col bg-[#0B0E11] text-[#EAECEF] pb-16 md:pb-0">
       {!isHome && (
         <>
-          <header className="sticky top-0 z-50 bg-[var(--ax-bg)]/95 backdrop-blur border-b border-[var(--ax-border)]">
+          <header className="sticky top-0 z-50 bg-[#0B0E11]/95 backdrop-blur border-b border-[#2B3139]">
             <div className="max-w-[1400px] mx-auto px-4 lg:px-6 flex items-center gap-6 h-16">
               <Link to="/" className="flex items-center gap-2" data-testid="logo-link">
                 <div
-                  className="w-9 h-9 rounded-lg flex items-center justify-center font-heading font-extrabold text-[#041016] text-lg"
-                  style={{ background: "linear-gradient(135deg,#00E5FF,#00B8CC)" }}
+                  className="w-8 h-8 rounded-md flex items-center justify-center font-heading font-black text-[#181A20] text-lg"
+                  style={{ background: "linear-gradient(135deg,#F0B90B,#FCD535)" }}
                 >
-                  A
+                  B
                 </div>
-                <span className="font-heading text-xl font-extrabold tracking-tight">
-                  Aura<span className="text-cyan">X</span>
+                <span className="font-heading text-xl font-extrabold tracking-tight text-[#F0B90B]">
+                  BINANCE<span className="text-[#EAECEF]">X</span>
                 </span>
               </Link>
 
@@ -135,10 +140,10 @@ export default function Layout({ children }) {
                     key={n.to}
                     to={n.to}
                     data-testid={`nav-${n.to === "/" ? "home" : n.to.slice(1)}`}
-                    className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${
                       isActive(n.to)
-                        ? "text-cyan bg-[var(--ax-s2)]"
-                        : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+                        ? "text-[#F0B90B] bg-[#1E2329]"
+                        : "text-[#B7BDC6] hover:text-[#F0B90B]"
                     }`}
                   >
                     {n.label}
@@ -147,10 +152,10 @@ export default function Layout({ children }) {
                 <Link
                   to="/verification-fees"
                   data-testid="nav-verification"
-                  className={`px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-1 transition-colors ${
+                  className={`px-3 py-2 rounded-md text-sm font-medium flex items-center gap-1 transition-colors ${
                     isActive("/verification-fees")
-                      ? "text-[var(--ax-amber)] bg-[var(--ax-s2)]"
-                      : "text-[var(--ax-amber)] hover:opacity-80"
+                      ? "text-[#F0B90B] bg-[#1E2329]"
+                      : "text-[#F0B90B] hover:opacity-85"
                   }`}
                 >
                   <ShieldCheck size={15} /> رسوم التحقق
@@ -163,29 +168,29 @@ export default function Layout({ children }) {
                     <button
                       onClick={() => setMenu((v) => !v)}
                       data-testid="user-menu-btn"
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-sm"
+                      className="flex items-center gap-2 px-3 py-2 rounded-md bg-[#1E2329] hover:bg-[#2B3139] border border-[#2B3139] text-sm"
                     >
-                      <User size={16} className="text-cyan" />
+                      <User size={16} className="text-[#F0B90B]" />
                       <span className="hidden sm:inline max-w-[120px] truncate">{user.name || user.email}</span>
-                      <ChevronDown size={14} />
+                      <ChevronDown size={14} className="text-[#848E9C]" />
                     </button>
                     {menu && (
                       <div
-                        className="absolute left-0 mt-2 w-52 panel p-1 z-50 bg-[var(--ax-s1)]"
+                        className="absolute left-0 mt-2 w-52 rounded-md p-1 z-50 bg-[#1E2329] border border-[#2B3139] shadow-xl"
                         onMouseLeave={() => setMenu(false)}
                       >
                         <Link
                           to="/wallet"
                           onClick={() => setMenu(false)}
-                          className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-[var(--ax-s2)] text-sm"
+                          className="flex items-center gap-2 px-3 py-2 rounded text-sm hover:bg-[#2B3139]"
                           data-testid="menu-wallet"
                         >
-                          <Wallet size={15} /> الأصول والمحفظة
+                          <Wallet size={15} className="text-[#F0B90B]" /> الأصول والمحفظة
                         </Link>
                         <Link
                           to="/verification-fees"
                           onClick={() => setMenu(false)}
-                          className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-[var(--ax-s2)] text-sm text-[var(--ax-amber)]"
+                          className="flex items-center gap-2 px-3 py-2 rounded text-sm text-[#F0B90B] hover:bg-[#2B3139]"
                         >
                           <ShieldCheck size={15} /> رسوم التحقق
                         </Link>
@@ -193,7 +198,7 @@ export default function Layout({ children }) {
                           <Link
                             to="/admin"
                             onClick={() => setMenu(false)}
-                            className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-[var(--ax-s2)] text-sm text-cyan"
+                            className="flex items-center gap-2 px-3 py-2 rounded text-sm text-[#F0B90B] hover:bg-[#2B3139]"
                             data-testid="menu-admin"
                           >
                             <ShieldCheck size={15} /> لوحة الآدمن
@@ -205,7 +210,7 @@ export default function Layout({ children }) {
                             logout();
                             nav("/");
                           }}
-                          className="w-full flex items-center gap-2 px-3 py-2 rounded-md hover:bg-[var(--ax-s2)] text-sm text-red"
+                          className="w-full flex items-center gap-2 px-3 py-2 rounded text-sm text-[#F6465D] hover:bg-[#2B3139]"
                           data-testid="logout-btn"
                         >
                           <LogOut size={15} /> تسجيل الخروج
@@ -218,21 +223,21 @@ export default function Layout({ children }) {
                     <Link
                       to="/login"
                       data-testid="login-nav-btn"
-                      className="px-4 py-2 rounded-lg text-sm font-medium text-[var(--ax-text)] hover:text-cyan"
+                      className="px-4 py-2 rounded-md text-sm font-medium text-[#EAECEF] hover:text-[#F0B90B]"
                     >
                       تسجيل الدخول
                     </Link>
                     <Link
                       to="/register"
                       data-testid="register-nav-btn"
-                      className="px-4 py-2 rounded-lg text-sm font-semibold btn-cyan"
+                      className="px-4 py-2 rounded-md text-sm font-bold bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20]"
                     >
                       إنشاء حساب
                     </Link>
                   </>
                 )}
                 <button
-                  className="lg:hidden p-2"
+                  className="lg:hidden p-2 text-[#B7BDC6] hover:text-white"
                   onClick={() => setOpen((v) => !v)}
                   data-testid="mobile-menu-btn"
                 >
@@ -242,13 +247,13 @@ export default function Layout({ children }) {
             </div>
 
             {open && (
-              <div className="lg:hidden border-t border-[var(--ax-border)] bg-[var(--ax-s1)] px-4 py-2">
+              <div className="lg:hidden border-t border-[#2B3139] bg-[#181A20] px-4 py-2">
                 {[...NAV, { to: "/verification-fees", label: "رسوم التحقق" }].map((n) => (
                   <Link
                     key={n.to}
                     to={n.to}
                     onClick={() => setOpen(false)}
-                    className="block px-3 py-2.5 rounded-lg text-sm text-[var(--ax-text2)] hover:bg-[var(--ax-s2)]"
+                    className="block px-3 py-2.5 rounded-md text-sm text-[#B7BDC6] hover:bg-[#1E2329] hover:text-[#F0B90B]"
                   >
                     {n.label}
                   </Link>
@@ -257,7 +262,7 @@ export default function Layout({ children }) {
                   <Link
                     to="/admin"
                     onClick={() => setOpen(false)}
-                    className="block px-3 py-2.5 rounded-lg text-sm text-cyan"
+                    className="block px-3 py-2.5 rounded-md text-sm text-[#F0B90B] hover:bg-[#1E2329]"
                   >
                     لوحة الآدمن
                   </Link>
@@ -273,44 +278,44 @@ export default function Layout({ children }) {
       <main className="flex-1">{children}</main>
 
       {!isHome && (
-        <footer className="border-t border-[var(--ax-border)] bg-[var(--ax-s1)] mt-10">
+        <footer className="border-t border-[#2B3139] bg-[#181A20] mt-10">
           <div className="max-w-[1400px] mx-auto px-4 lg:px-6 py-8 grid grid-cols-2 md:grid-cols-4 gap-6 text-sm">
             <div>
-              <div className="font-heading text-lg font-extrabold mb-2">
-                Aura<span className="text-cyan">X</span>
+              <div className="font-heading text-lg font-extrabold mb-2 text-[#F0B90B]">
+                BINANCE<span className="text-[#EAECEF]">X</span>
               </div>
-              <p className="text-[var(--ax-text3)] leading-relaxed">
+              <p className="text-[#848E9C] leading-relaxed">
                 منصة تداول العملات الرقمية الأسرع. تداول فوري وعقود آجلة بأمان تام.
               </p>
             </div>
             <div>
-              <div className="font-semibold mb-3">المنتجات</div>
-              <ul className="space-y-2 text-[var(--ax-text2)]">
+              <div className="font-semibold mb-3 text-[#EAECEF]">المنتجات</div>
+              <ul className="space-y-2 text-[#B7BDC6]">
                 <li>
-                  <Link to="/spot">التداول الفوري</Link>
+                  <Link to="/spot" className="hover:text-[#F0B90B]">التداول الفوري</Link>
                 </li>
                 <li>
-                  <Link to="/futures">العقود الآجلة</Link>
+                  <Link to="/futures" className="hover:text-[#F0B90B]">العقود الآجلة</Link>
                 </li>
                 <li>
-                  <Link to="/markets">الأسواق</Link>
-                </li>
-              </ul>
-            </div>
-            <div>
-              <div className="font-semibold mb-3">الحساب</div>
-              <ul className="space-y-2 text-[var(--ax-text2)]">
-                <li>
-                  <Link to="/wallet">الأصول</Link>
-                </li>
-                <li>
-                  <Link to="/verification-fees">رسوم التحقق</Link>
+                  <Link to="/markets" className="hover:text-[#F0B90B]">الأسواق</Link>
                 </li>
               </ul>
             </div>
             <div>
-              <div className="font-semibold mb-3">الدعم</div>
-              <p className="text-[var(--ax-text3)]">© 2026 AuraX. جميع الحقوق محفوظة.</p>
+              <div className="font-semibold mb-3 text-[#EAECEF]">الحساب</div>
+              <ul className="space-y-2 text-[#B7BDC6]">
+                <li>
+                  <Link to="/wallet" className="hover:text-[#F0B90B]">الأصول</Link>
+                </li>
+                <li>
+                  <Link to="/verification-fees" className="hover:text-[#F0B90B]">رسوم التحقق</Link>
+                </li>
+              </ul>
+            </div>
+            <div>
+              <div className="font-semibold mb-3 text-[#EAECEF]">الدعم</div>
+              <p className="text-[#848E9C]">© 2026 BinanceX. جميع الحقوق محفوظة.</p>
             </div>
           </div>
         </footer>

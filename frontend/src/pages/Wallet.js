@@ -16,6 +16,7 @@ import {
   ArrowRight,
   Trash2,
   Share2,
+  ArrowLeftRight,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
@@ -31,9 +32,48 @@ const FALLBACK_NETWORKS = [
   { id: "POLYGON", name: "Polygon" },
 ];
 
+function AssetsCurrencyToggle({ user, onCurrencyChanged }) {
+  const [busy, setBusy] = useState(false);
+
+  if (!user?.currency_switch_enabled) {
+    return null;
+  }
+
+  const currentCurrency = (user?.preferred_currency || "USDT").toUpperCase();
+  const nextCurrency = currentCurrency === "SAR" ? "USDT" : "SAR";
+
+  const handleToggle = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post("/wallet/switch-currency", { currency: nextCurrency });
+      toast.success(`تم تبديل عرض المنصة والأسعار والعقود إلى ${data.preferred_currency}`);
+      if (typeof onCurrencyChanged === "function") {
+        onCurrencyChanged(data);
+      }
+    } catch (e) {
+      toast.error(apiErr(e?.response?.data?.detail || e?.message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={handleToggle}
+      data-testid="assets-currency-switch-btn"
+      className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[var(--ax-green)] text-[#041016] hover:opacity-95 flex items-center gap-2 shadow-sm disabled:opacity-60"
+    >
+      <ArrowLeftRight size={15} />
+      {busy ? "جارٍ التبديل…" : `تبديل (${currentCurrency} → ${nextCurrency})`}
+    </button>
+  );
+}
+
 export default function Wallet() {
-  const { user, refresh } = useAuth();
-  const { markets = [] } = useCrypto();
+  const { user, refresh, applyCurrencySwitch } = useAuth();
+  const { markets = [], preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
 
   const [data, setData] = useState(null);
   const [orders, setOrders] = useState([]);
@@ -105,6 +145,16 @@ export default function Wallet() {
   useEffect(() => {
     load(false);
   }, [load]);
+
+  const handleCurrencyChanged = useCallback(
+    async (switchData) => {
+      applyCurrencySwitch(switchData);
+      if (typeof refresh === "function") {
+        await refresh();
+      }
+    },
+    [applyCurrencySwitch, refresh]
+  );
 
   const referralLink = useMemo(() => {
     if (!user?.referral_code) return "";
@@ -368,18 +418,21 @@ export default function Wallet() {
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 lg:px-6 py-8" dir="rtl">
-      <div className="flex items-center justify-between gap-3 mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <h1 className="font-heading text-2xl lg:text-3xl font-extrabold">الأصول والمحفظة</h1>
-        <button
-          type="button"
-          onClick={() => load(true)}
-          disabled={loading}
-          data-testid="wallet-refresh-btn"
-          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-xs font-semibold text-cyan disabled:opacity-60"
-        >
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-          {loading ? "جارٍ التحديث…" : "تحديث الرصيد"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <AssetsCurrencyToggle user={user} onCurrencyChanged={handleCurrencyChanged} />
+          <button
+            type="button"
+            onClick={() => load(true)}
+            disabled={loading}
+            data-testid="wallet-refresh-btn"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-xs font-semibold text-cyan disabled:opacity-60"
+          >
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+            {loading ? "جارٍ التحديث…" : "تحديث الرصيد"}
+          </button>
+        </div>
       </div>
 
       <div className="grid lg:grid-cols-3 gap-4 mb-6">
@@ -388,9 +441,18 @@ export default function Wallet() {
             className="absolute -top-10 -left-10 w-44 h-44 rounded-full"
             style={{ background: "radial-gradient(circle,rgba(0,229,255,0.12),transparent 70%)" }}
           />
-          <div className="text-sm text-[var(--ax-text3)]">إجمالي قيمة الأصول</div>
-          <div className="font-heading text-4xl font-extrabold mono mt-1">${fmtPrice(totalUsdt)}</div>
-          <div className="text-[var(--ax-text2)] text-sm mono mt-1">≈ {fmtPrice(totalUsdt)} USDT</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-sm text-[var(--ax-text3)]">إجمالي قيمة الأصول</div>
+            <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] mono text-cyan">
+              العملة: {preferredCurrency} {isSar ? `(1 USDT = ${sarRate} SAR)` : ""}
+            </span>
+          </div>
+          <div className="font-heading text-4xl font-extrabold mono mt-1">
+            {fmtVal(totalUsdt)}
+          </div>
+          <div className="text-[var(--ax-text2)] text-sm mono mt-1">
+            {isSar ? `≈ $${fmtPrice(totalUsdt)} USDT` : `≈ ${fmtPrice(totalUsdt)} USDT`}
+          </div>
           <div className="flex flex-wrap gap-2 mt-6">
             <button
               type="button"
@@ -468,7 +530,7 @@ export default function Wallet() {
               <tr className="text-[var(--ax-text3)] text-xs border-b border-[var(--ax-border)]">
                 <th className="text-right font-medium px-4 py-2.5">العملة</th>
                 <th className="text-left font-medium px-4 py-2.5">الرصيد</th>
-                <th className="text-left font-medium px-4 py-2.5">القيمة (USDT)</th>
+                <th className="text-left font-medium px-4 py-2.5">القيمة ({preferredCurrency})</th>
               </tr>
             </thead>
             <tbody>
@@ -476,7 +538,12 @@ export default function Wallet() {
                 <tr key={a.currency} className="border-b border-[var(--ax-border)]" data-testid={`asset-${a.currency}`}>
                   <td className="px-4 py-3 font-heading font-semibold">{a.currency}</td>
                   <td className="px-4 py-3 text-left mono">{a.amount}</td>
-                  <td className="px-4 py-3 text-left mono text-[var(--ax-text2)]">${fmtPrice(a.value_usdt)}</td>
+                  <td className="px-4 py-3 text-left mono text-[var(--ax-text2)]">
+                    <div>{fmtVal(a.value_usdt)}</div>
+                    {isSar && (
+                      <div className="text-[11px] text-[var(--ax-text3)]">${fmtPrice(a.value_usdt)} USDT</div>
+                    )}
+                  </td>
                 </tr>
               ))}
               {!assets.length && (
@@ -500,7 +567,7 @@ export default function Wallet() {
                 <th className="text-right font-medium px-4 py-2.5">الزوج</th>
                 <th className="text-right font-medium px-4 py-2.5">النوع</th>
                 <th className="text-right font-medium px-4 py-2.5">الجهة</th>
-                <th className="text-left font-medium px-4 py-2.5">السعر</th>
+                <th className="text-left font-medium px-4 py-2.5">السعر ({preferredCurrency})</th>
                 <th className="text-left font-medium px-4 py-2.5">الكمية</th>
                 <th className="text-left font-medium px-4 py-2.5">الوقت</th>
               </tr>
@@ -515,7 +582,7 @@ export default function Wallet() {
                   <td className={`px-4 py-3 ${["buy", "long"].includes(o.side) ? "text-green" : "text-red"}`}>
                     {{ buy: "شراء", sell: "بيع", long: "Long", short: "Short" }[o.side] || o.side}
                   </td>
-                  <td className="px-4 py-3 text-left mono">${fmtPrice(o.price)}</td>
+                  <td className="px-4 py-3 text-left mono">{fmtVal(o.price)}</td>
                   <td className="px-4 py-3 text-left mono">{o.amount}</td>
                   <td className="px-4 py-3 text-left mono text-xs text-[var(--ax-text3)]">
                     {new Date(o.created_at).toLocaleString("en-GB")}
@@ -851,7 +918,7 @@ export default function Wallet() {
 
                       <div className="text-left mono">
                         <div className="text-sm font-semibold">{coin.balance}</div>
-                        <div className="text-xs text-[var(--ax-text3)]">≈ ${fmtPrice(coin.usdValue)}</div>
+                        <div className="text-xs text-[var(--ax-text3)]">≈ {fmtVal(coin.usdValue)}</div>
                       </div>
                     </button>
                   ))}

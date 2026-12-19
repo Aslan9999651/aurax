@@ -10,8 +10,6 @@ import {
   Search,
   CandlestickChart,
   MoreHorizontal,
-  Plus,
-  Minus,
   RefreshCw,
   SlidersHorizontal,
   Menu,
@@ -20,25 +18,61 @@ import BottomNav from "../components/BottomNav";
 
 const LEVERAGES = ["10x", "20x", "50x", "75x", "100x", "125x", "200x"];
 
+const DEFAULT_COIN = {
+  id: "bitcoin",
+  symbol: "btc",
+  name: "Bitcoin",
+  live_price: 67250.0,
+  current_price: 67250.0,
+  price_change_percentage_24h: 1.85,
+};
+
+const safeNum = (v, fallback = 0) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+};
+
 export default function Futures() {
-  const { markets, preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
-  const { user, refresh } = useAuth();
+  const cryptoCtx = useCrypto() || {};
+  const markets = Array.isArray(cryptoCtx.markets) ? cryptoCtx.markets : [];
+  const preferredCurrency = cryptoCtx.preferredCurrency || "USDT";
+  const sarRate = safeNum(cryptoCtx.sarRate, 3.75) || 3.75;
+  const isSar = Boolean(cryptoCtx.isSar);
+
+  const convertVal = useCallback(
+    (val) => {
+      const num = safeNum(val, 0);
+      if (typeof cryptoCtx.convertVal === "function") {
+        const res = safeNum(cryptoCtx.convertVal(num), NaN);
+        if (Number.isFinite(res)) return res;
+      }
+      return isSar ? num * sarRate : num;
+    },
+    [cryptoCtx.convertVal, isSar, sarRate]
+  );
+
+  const fmtVal = useCallback(
+    (val) => {
+      const num = safeNum(val, 0);
+      if (typeof cryptoCtx.fmtVal === "function") {
+        const out = cryptoCtx.fmtVal(num);
+        if (typeof out === "string" && out.trim()) return out;
+      }
+      const converted = convertVal(num);
+      return `${fmtPrice(converted)} ${isSar ? "SAR" : "USDT"}`;
+    },
+    [cryptoCtx.fmtVal, convertVal, isSar]
+  );
+
+  const { user, refresh } = useAuth() || {};
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
   const initialSymbol = (searchParams.get("symbol") || "BTC").toUpperCase();
 
   const [selectedCoin, setSelectedCoin] = useState(() => {
-    const found = (markets || []).find((m) => (m.symbol || "").toUpperCase() === initialSymbol);
-    return (
-      found || {
-        id: "bitcoin",
-        symbol: "btc",
-        name: "Bitcoin",
-        live_price: 47173.2,
-        price_change_percentage_24h: 7.47,
-      }
-    );
+    const found = markets.find((m) => (m?.symbol || "").toUpperCase() === initialSymbol);
+    return found || DEFAULT_COIN;
   });
 
   const [side, setSide] = useState("buy"); // buy | sell
@@ -46,7 +80,7 @@ export default function Futures() {
   const [leverage, setLeverage] = useState("20x");
   const [orderType, setOrderType] = useState("Limit");
   const [amount, setAmount] = useState("");
-  const [priceInput, setPriceInput] = useState("47164.4");
+  const [priceInput, setPriceInput] = useState("67236.5");
   const [sliderPct, setSliderPct] = useState(0);
   const [reduceOnly, setReduceOnly] = useState(false);
   const [tpSlEnabled, setTpSlEnabled] = useState(false);
@@ -67,29 +101,47 @@ export default function Futures() {
   const [closingId, setClosingId] = useState(null);
   const [loadingPos, setLoadingPos] = useState(false);
 
+  // Sync selected coin when symbol query changes or markets list updates safely
   useEffect(() => {
-    if (!markets?.length) return;
+    if (!markets.length) return;
     setSelectedCoin((prev) => {
-      const updated = markets.find((m) => m.id === prev?.id || m.symbol === prev?.symbol);
-      return updated || prev || markets[0];
+      const targetByQuery = markets.find((m) => (m?.symbol || "").toUpperCase() === initialSymbol);
+      const updatedPrev = markets.find(
+        (m) =>
+          (prev?.id && m?.id === prev.id) ||
+          (prev?.symbol && (m?.symbol || "").toUpperCase() === (prev.symbol || "").toUpperCase())
+      );
+      const next = targetByQuery || updatedPrev || markets[0];
+      if (
+        prev &&
+        next &&
+        prev.id === next.id &&
+        safeNum(prev.live_price ?? prev.current_price) === safeNum(next.live_price ?? next.current_price) &&
+        safeNum(prev.price_change_percentage_24h) === safeNum(next.price_change_percentage_24h)
+      ) {
+        return prev;
+      }
+      return next || prev;
     });
-  }, [markets]);
+  }, [markets, initialSymbol]);
 
-  const livePrice = Number(selectedCoin?.live_price || 47173.2);
-  const chg = Number(selectedCoin?.price_change_percentage_24h || 7.47);
+  const rawPrice = safeNum(selectedCoin?.live_price ?? selectedCoin?.current_price, 67250.0);
+  const livePrice = rawPrice > 0 ? rawPrice : 67250.0;
+  const chg = safeNum(selectedCoin?.price_change_percentage_24h, 0);
   const symbolUpper = (selectedCoin?.symbol || "BTC").toUpperCase();
   const quoteLabel = isSar ? "SAR" : "USDT";
   const pairLabel = `${symbolUpper}${quoteLabel}`;
-  const availableUsdt = Number(user?.balances?.USDT ?? 0);
+  const availableUsdt = safeNum(user?.balances?.USDT, 0);
   const levNum = Math.max(1, parseInt(String(leverage).replace(/x/i, ""), 10) || 20);
 
   useEffect(() => {
     if (livePrice > 0) {
       const displayBase = convertVal(livePrice * 0.9998);
-      setPriceInput(displayBase.toFixed(displayBase >= 100 ? 1 : 2));
+      if (Number.isFinite(displayBase) && displayBase > 0) {
+        setPriceInput(displayBase.toFixed(displayBase >= 100 ? 1 : 2));
+      }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbolUpper, preferredCurrency, sarRate]);
+  }, [symbolUpper, preferredCurrency, sarRate, livePrice, convertVal]);
 
   const loadPositions = useCallback(async () => {
     if (!user) {
@@ -111,21 +163,25 @@ export default function Futures() {
     loadPositions();
   }, [loadPositions]);
 
-  const getMarketPriceForSymbol = (sym) => {
-    const clean = (sym || "").replace(/(USDT|SAR)$/i, "").toUpperCase();
-    const found = (markets || []).find((m) => (m.symbol || "").toUpperCase() === clean);
-    if (found?.live_price) return Number(found.live_price);
-    if (clean === symbolUpper && livePrice > 0) return livePrice;
-    return null;
-  };
+  const getMarketPriceForSymbol = useCallback(
+    (sym) => {
+      const clean = (sym || "").replace(/(USDT|SAR)$/i, "").toUpperCase();
+      const found = markets.find((m) => (m?.symbol || "").toUpperCase() === clean);
+      const p = safeNum(found?.live_price ?? found?.current_price, 0);
+      if (p > 0) return p;
+      if (clean === symbolUpper && livePrice > 0) return livePrice;
+      return null;
+    },
+    [markets, symbolUpper, livePrice]
+  );
 
   const calcPositionPnl = (pos) => {
-    const entry = Number(pos.entry_price || 0);
-    const qty = Number(pos.amount || 0);
-    const lev = Math.max(1, Number(pos.leverage || 1));
-    const margin = Number(pos.margin || (entry * qty) / lev || 1);
-    const mktPrice = getMarketPriceForSymbol(pos.symbol || pos.pair) ?? entry;
-    const isLong = ["buy", "long"].includes((pos.side || "").toLowerCase());
+    const entry = safeNum(pos?.entry_price, 0);
+    const qty = safeNum(pos?.amount, 0);
+    const lev = Math.max(1, safeNum(pos?.leverage, 1));
+    const margin = safeNum(pos?.margin, (entry * qty) / lev || 1);
+    const mktPrice = getMarketPriceForSymbol(pos?.symbol || pos?.pair) ?? entry;
+    const isLong = ["buy", "long"].includes((pos?.side || "").toLowerCase());
     const rawPnl = isLong ? (mktPrice - entry) * qty : (entry - mktPrice) * qty;
     const pnl = Number.isFinite(rawPnl) ? rawPnl : 0;
     const roePct = margin > 0 ? (pnl / margin) * 100 : 0;
@@ -134,10 +190,10 @@ export default function Futures() {
 
   const filteredMarkets = useMemo(
     () =>
-      (markets || []).filter(
+      markets.filter(
         (m) =>
-          (m.symbol || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (m.name || "").toLowerCase().includes(searchQuery.toLowerCase())
+          (m?.symbol || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (m?.name || "").toLowerCase().includes(searchQuery.toLowerCase())
       ),
     [markets, searchQuery]
   );
@@ -195,7 +251,7 @@ export default function Futures() {
     setClosingId(pos.id);
     try {
       const { data } = await api.post(`/positions/${pos.id}/close`);
-      const pnlVal = convertVal(Number(data?.pnl || 0));
+      const pnlVal = convertVal(safeNum(data?.pnl, 0));
       if (typeof refresh === "function") await refresh();
       await loadPositions();
       toast.success(`تم إغلاق الصفقة (${pnlVal >= 0 ? "+" : ""}${pnlVal.toFixed(2)} ${quoteLabel})`);
@@ -266,7 +322,7 @@ export default function Futures() {
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24 text-right select-none">
       <div className="max-w-3xl mx-auto px-3 pt-2.5 space-y-2">
-        {/* Top Futures Bar matching screenshot */}
+        {/* Top Futures Bar */}
         <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-[var(--ax-border)] pb-2 text-xs">
           <div className="flex items-center gap-4 whitespace-nowrap">
             <button
@@ -346,11 +402,10 @@ export default function Futures() {
           </div>
         </div>
 
-        {/* 2-Column Futures Layout matching screenshot */}
+        {/* 2-Column Futures Layout */}
         <div className="grid grid-cols-12 gap-3 items-start">
           {/* Right: Buy/Sell + Margin/Leverage + Inputs */}
           <form onSubmit={handleSubmit} className="col-span-7 space-y-2">
-            {/* شراء | بيع */}
             <div className="grid grid-cols-2 bg-[var(--ax-s2)] p-0.5 rounded-lg border border-[var(--ax-border)]">
               <button
                 type="button"
@@ -376,7 +431,6 @@ export default function Futures() {
               </button>
             </div>
 
-            {/* المتبادل | 20x */}
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
@@ -394,7 +448,6 @@ export default function Futures() {
               </button>
             </div>
 
-            {/* طلب حدي */}
             <button
               type="button"
               onClick={() => setShowOrderTypeModal(true)}
@@ -404,7 +457,6 @@ export default function Futures() {
               <span>{orderType === "Limit" ? "طلب حدي" : "طلب السوق"}</span>
             </button>
 
-            {/* BBO + Price Box */}
             <div className="grid grid-cols-12 gap-1.5">
               <button
                 type="button"
@@ -425,7 +477,6 @@ export default function Futures() {
               </div>
             </div>
 
-            {/* Amount Box */}
             <div className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] focus-within:border-[#0ECB81] rounded-md px-2.5 py-2 flex items-center justify-between gap-1">
               <button
                 type="button"
@@ -448,7 +499,6 @@ export default function Futures() {
               />
             </div>
 
-            {/* Slider */}
             <div className="px-0.5 py-0.5">
               <input
                 type="range"
@@ -461,7 +511,6 @@ export default function Futures() {
               />
             </div>
 
-            {/* متاح + TP/SL + تخفيض فقط */}
             <div className="space-y-1.5 text-xs">
               <div className="flex items-center justify-between">
                 <button
@@ -498,7 +547,6 @@ export default function Futures() {
               </label>
             </div>
 
-            {/* حد أقصى + التكلفة */}
             <div className="space-y-1 text-xs mono pt-0.5">
               <div className="flex items-center justify-between">
                 <span className="font-bold">
@@ -793,7 +841,7 @@ export default function Futures() {
             </div>
             <div className="flex-1 overflow-y-auto divide-y divide-[var(--ax-border)]">
               {filteredMarkets.map((m) => {
-                const mChg = Number(m.price_change_percentage_24h || 0);
+                const mChg = safeNum(m?.price_change_percentage_24h, 0);
                 return (
                   <button
                     type="button"
@@ -812,7 +860,7 @@ export default function Futures() {
                       </span>
                     </div>
                     <div className="text-left mono text-xs">
-                      <div>{fmtVal(m.live_price)}</div>
+                      <div>{fmtVal(m.live_price ?? m.current_price)}</div>
                       <div className={mChg >= 0 ? "text-[#0ECB81]" : "text-[#F6465D]"}>
                         {mChg >= 0 ? "+" : ""}
                         {mChg.toFixed(2)}%

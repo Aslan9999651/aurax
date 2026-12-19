@@ -53,6 +53,28 @@ export function AuthProvider({ children }) {
     setUser((prev) => (prev ? { ...prev, balances: { ...(prev.balances || {}), ...nextBalances } } : prev));
   }, []);
 
+  const applyCurrencySwitch = useCallback((payload) => {
+    if (!payload) return;
+    setUser((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        ...(payload.user || {}),
+        preferred_currency: (
+          payload.preferred_currency ||
+          payload.user?.preferred_currency ||
+          prev.preferred_currency ||
+          "USDT"
+        ).toUpperCase(),
+        currency_switch_enabled:
+          typeof payload.currency_switch_enabled === "boolean"
+            ? payload.currency_switch_enabled
+            : prev.currency_switch_enabled,
+        sar_rate: Number(payload.sar_rate ?? payload.user?.sar_rate ?? prev.sar_rate) || prev.sar_rate,
+      };
+    });
+  }, []);
+
   const logout = async () => {
     try {
       await api.post("/auth/logout");
@@ -65,7 +87,16 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, applyAuth, logout, refresh, setUser, updateBalances }}
+      value={{
+        user,
+        loading,
+        applyAuth,
+        logout,
+        refresh,
+        setUser,
+        updateBalances,
+        applyCurrencySwitch,
+      }}
     >
       {children}
     </AuthContext.Provider>

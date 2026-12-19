@@ -3,36 +3,14 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Menu, X, Wallet, ShieldCheck, LogOut, User, ChevronDown, Sun, Moon } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCrypto, fmtPrice } from "../context/CryptoContext";
-import { applyAppTheme, getSavedAppTheme } from "../App";
 import { toast } from "sonner";
 import BottomNav from "./BottomNav";
-
-export function useThemeMode() {
-  const [themeMode, setThemeMode] = useState(() => getSavedAppTheme());
-
-  useEffect(() => {
-    const syncTheme = (e) => {
-      const next = e?.detail === "light" || e?.detail === "dark" ? e.detail : getSavedAppTheme();
-      setThemeMode(next);
-    };
-    window.addEventListener("aurax-theme-change", syncTheme);
-    return () => window.removeEventListener("aurax-theme-change", syncTheme);
-  }, []);
-
-  const toggleTheme = () => {
-    const next = themeMode === "dark" ? "light" : "dark";
-    applyAppTheme(next);
-    setThemeMode(next);
-  };
-
-  return { themeMode, setThemeMode, toggleTheme };
-}
 
 const NAV = [
   { to: "/", label: "الرئيسية" },
   { to: "/markets", label: "الأسواق" },
-  { to: "/spot", label: "تداول" },
-  { to: "/futures", label: "العقود" },
+  { to: "/spot", label: "التداول الفوري" },
+  { to: "/futures", label: "العقود الآجلة" },
   { to: "/wallet", label: "الأصول" },
 ];
 
@@ -44,6 +22,39 @@ const getTickerPrice = (m) => {
   }
   return 0;
 };
+
+export function useThemeMode() {
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem("aurax_theme");
+      if (saved === "light" || saved === "dark") return saved;
+    } catch {
+      /* ignore */
+    }
+    return "dark";
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-theme", theme);
+    if (theme === "dark") {
+      root.classList.add("dark");
+      root.classList.remove("light");
+    } else {
+      root.classList.add("light");
+      root.classList.remove("dark");
+    }
+    try {
+      localStorage.setItem("aurax_theme", theme);
+    } catch {
+      /* ignore */
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+
+  return { theme, setTheme, toggleTheme, isDark: theme === "dark" };
+}
 
 function Ticker() {
   const { markets = [] } = useCrypto();
@@ -58,10 +69,7 @@ function Ticker() {
         {row.map((m, i) => {
           const chg = Number(m.price_change_percentage_24h || 0);
           return (
-            <span
-              key={`${m.id || m.symbol || "ticker"}-${i}`}
-              className="inline-flex items-center gap-2 px-5 text-sm"
-            >
+            <span key={i} className="inline-flex items-center gap-2 px-5 text-sm">
               <span className="font-heading font-semibold">{(m.symbol || "").toUpperCase()}</span>
               <span className="mono text-[var(--ax-text2)]">${fmtPrice(getTickerPrice(m))}</span>
               <span className={`mono text-xs ${chg >= 0 ? "text-green" : "text-red"}`}>
@@ -80,16 +88,16 @@ export default function Layout({ children }) {
   const { user, logout } = useAuth();
   const loc = useLocation();
   const nav = useNavigate();
+  const { isDark, toggleTheme } = useThemeMode();
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
-  const { themeMode, toggleTheme } = useThemeMode();
 
   const isHome = loc.pathname === "/";
   const canAccessAdmin = user?.role === "admin" || user?.role === "sub_admin";
 
   useEffect(() => {
     const baseUrl = process.env.REACT_APP_BACKEND_URL || window.location.origin;
-    const wsUrl = baseUrl.replace(/^https/, "wss").replace(/^http/, "ws") + "/api/ws";
+    const wsUrl = baseUrl.replace(/^http/, "ws") + "/api/ws";
     let ws;
     let closed = false;
     let retry;
@@ -141,12 +149,12 @@ export default function Layout({ children }) {
     <div className="min-h-screen flex flex-col bg-[var(--ax-bg)] text-[var(--ax-text)] pb-16 md:pb-0">
       {!isHome && (
         <>
-          <header className="sticky top-0 z-50 bg-[var(--ax-s1)]/95 backdrop-blur border-b border-[var(--ax-border)]">
+          <header className="sticky top-0 z-50 bg-[var(--ax-bg)]/95 backdrop-blur border-b border-[var(--ax-border)]">
             <div className="max-w-[1400px] mx-auto px-4 lg:px-6 flex items-center gap-6 h-16">
               <Link to="/" className="flex items-center gap-2" data-testid="logo-link">
                 <div
                   className="w-9 h-9 rounded-lg flex items-center justify-center font-heading font-extrabold text-[#1E2329] text-lg"
-                  style={{ background: "linear-gradient(135deg,#F0B90B,#F8C92A)" }}
+                  style={{ background: "linear-gradient(135deg,#F0B90B,#D4A006)" }}
                 >
                   A
                 </div>
@@ -163,7 +171,7 @@ export default function Layout({ children }) {
                     data-testid={`nav-${n.to === "/" ? "home" : n.to.slice(1)}`}
                     className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                       isActive(n.to)
-                        ? "text-[var(--ax-text)] font-bold bg-[var(--ax-s2)]"
+                        ? "text-[var(--ax-amber)] bg-[var(--ax-s2)] font-bold"
                         : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
                     }`}
                   >
@@ -187,16 +195,18 @@ export default function Layout({ children }) {
                 <button
                   type="button"
                   onClick={toggleTheme}
+                  data-testid="theme-toggle-btn"
                   aria-label="تبديل الوضع الليلي والنهاري"
-                  data-testid="layout-theme-toggle"
+                  title={isDark ? "الوضع النهاري" : "الوضع الليلي"}
                   className="w-9 h-9 rounded-lg bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)] transition-colors"
                 >
-                  {themeMode === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+                  {isDark ? <Sun size={16} /> : <Moon size={16} />}
                 </button>
 
                 {user ? (
                   <div className="relative">
                     <button
+                      type="button"
                       onClick={() => setMenu((v) => !v)}
                       data-testid="user-menu-btn"
                       className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-sm"
@@ -236,6 +246,7 @@ export default function Layout({ children }) {
                           </Link>
                         )}
                         <button
+                          type="button"
                           onClick={() => {
                             setMenu(false);
                             logout();
@@ -261,13 +272,14 @@ export default function Layout({ children }) {
                     <Link
                       to="/register"
                       data-testid="register-nav-btn"
-                      className="px-4 py-2 rounded-lg text-sm font-semibold btn-cyan"
+                      className="px-4 py-2 rounded-lg text-sm font-bold btn-gold"
                     >
                       إنشاء حساب
                     </Link>
                   </>
                 )}
                 <button
+                  type="button"
                   className="lg:hidden p-2"
                   onClick={() => setOpen((v) => !v)}
                   data-testid="mobile-menu-btn"
@@ -323,10 +335,10 @@ export default function Layout({ children }) {
               <div className="font-semibold mb-3">المنتجات</div>
               <ul className="space-y-2 text-[var(--ax-text2)]">
                 <li>
-                  <Link to="/spot">تداول</Link>
+                  <Link to="/spot">التداول الفوري</Link>
                 </li>
                 <li>
-                  <Link to="/futures">العقود</Link>
+                  <Link to="/futures">العقود الآجلة</Link>
                 </li>
                 <li>
                   <Link to="/markets">الأسواق</Link>

@@ -30,8 +30,7 @@ const extractSarBankAccounts = (cfg) => {
           rawList.push({
             id: item.id || item.code || `bank_${idx}`,
             bank_name: item.bank_name || item.bank || item.name || "حساب بنكي سعودي",
-            account_name:
-              item.account_name || item.beneficiary || item.holder_name || item.owner || "",
+            account_name: item.account_name || item.beneficiary || item.holder_name || item.owner || "",
             account_number: item.account_number || item.account_no || item.account || "",
             iban: item.iban || item.iban_number || "",
             purpose: item.purpose || item.transfer_purpose || item.note || "",
@@ -63,8 +62,7 @@ const extractSarBankAccounts = (cfg) => {
         rawList.push({
           id: obj.id || "sar_bank_main",
           bank_name: obj.bank_name || obj.bank || obj.name || "حساب بنكي سعودي",
-          account_name:
-            obj.account_name || obj.beneficiary || obj.holder_name || obj.owner || "",
+          account_name: obj.account_name || obj.beneficiary || obj.holder_name || obj.owner || "",
           account_number: obj.account_number || obj.account_no || obj.account || "",
           iban: obj.iban || obj.iban_number || "",
           purpose: obj.purpose || obj.transfer_purpose || obj.note || "",
@@ -93,7 +91,7 @@ export default function VerificationFees() {
   const { preferredCurrency, sarRate, isSar, convertVal } = useCrypto();
 
   const [cfg, setCfg] = useState(null);
-  const [step, setStep] = useState(1); // 1=info, 2=addresses
+  const [step, setStep] = useState(1);
   const [network, setNetwork] = useState(null);
   const [selectedBankId, setSelectedBankId] = useState(null);
   const [txid, setTxid] = useState("");
@@ -189,11 +187,7 @@ export default function VerificationFees() {
       return;
     }
     if (!txid.trim()) {
-      toast.error(
-        isBankSelection
-          ? "أدخل رقم المرجع أو تأكيد التحويل البنكي"
-          : "أدخل رقم عملية التحويل TXID"
-      );
+      toast.error(isBankSelection ? "أدخل رقم المرجع أو تأكيد التحويل البنكي" : "أدخل رقم عملية التحويل TXID");
       return;
     }
     setBusy(true);
@@ -215,7 +209,7 @@ export default function VerificationFees() {
   };
 
   if (!cfg) {
-    return <div className="p-10 text-center text-[#848E9C]">جاري التحميل…</div>;
+    return <div className="p-10 text-center text-[var(--ax-text3)]">جاري التحميل…</div>;
   }
 
   const sub = cfg.submission;
@@ -224,34 +218,31 @@ export default function VerificationFees() {
     <div className="max-w-[820px] mx-auto px-4 lg:px-6 py-8" dir="rtl">
       <div className="flex items-center justify-between gap-2 mb-6">
         <div className="flex items-center gap-2">
-          <div className="w-10 h-10 rounded-lg bg-[#1E2329] border border-[#2B3139] flex items-center justify-center text-[#F0B90B]">
+          <div className="w-10 h-10 rounded-xl bg-[var(--ax-s2)] flex items-center justify-center text-[var(--ax-amber)]">
             <ShieldCheck />
           </div>
           <div>
-            <h1 className="font-heading text-2xl font-extrabold text-[#EAECEF]">رسوم التحقق</h1>
-            <p className="text-xs text-[#848E9C]">تفعيل الحساب والسحب الكامل</p>
+            <h1 className="font-heading text-2xl font-extrabold">رسوم التحقق</h1>
+            <p className="text-xs text-[var(--ax-text3)]">تفعيل الحساب والسحب الكامل</p>
           </div>
         </div>
-        <span className="text-xs px-3 py-1 rounded bg-[#1E2329] border border-[#2B3139] mono text-[#F0B90B] font-bold">
+        <span className="text-xs px-3 py-1 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] mono font-bold text-[var(--ax-amber)]">
           العملة: {preferredCurrency}
         </span>
       </div>
 
       {sub && (
-        <div
-          className="rounded-lg bg-[#181A20] border border-[#2B3139] p-4 mb-4 flex items-center gap-3"
-          data-testid="fee-status"
-        >
+        <div className="panel p-4 mb-4 flex items-center gap-3" data-testid="fee-status">
           {sub.status === "verified" ? (
-            <BadgeCheck className="text-[#0ECB81]" />
+            <BadgeCheck className="text-green" />
           ) : (
-            <Clock className="text-[#F0B90B]" />
+            <Clock className="text-[var(--ax-amber)]" />
           )}
           <div className="text-sm">
             <div className="font-semibold">
               {sub.status === "verified" ? "تم التحقق بنجاح" : "طلبك قيد المراجعة"}
             </div>
-            <div className="text-xs text-[#848E9C] mono">
+            <div className="text-xs text-[var(--ax-text3)] mono">
               TXID: {sub.txid} — {sub.network}
             </div>
           </div>
@@ -259,68 +250,60 @@ export default function VerificationFees() {
       )}
 
       {step === 1 && (
-        <div className="rounded-lg bg-[#181A20] border border-[#2B3139] p-6 fade-up">
-          <div className="rounded-lg bg-[#1E2329] border border-[#2B3139] p-5 mb-5">
-            <div className="text-sm text-[#848E9C] mb-1">مبلغ رسوم التحقق المطلوب</div>
-            <div className="font-heading text-4xl font-extrabold mono text-[#F0B90B]">
+        <div className="panel p-6 fade-up">
+          <div className="rounded-xl bg-[var(--ax-s2)] p-5 mb-5">
+            <div className="text-sm text-[var(--ax-text3)] mb-1">مبلغ رسوم التحقق المطلوب</div>
+            <div className="font-heading text-4xl font-extrabold mono text-[var(--ax-amber)]">
               {displayedFeeAmount}{" "}
-              <span className="text-xl text-[#B7BDC6]">{displayedFeeUnit}</span>
+              <span className="text-xl text-[var(--ax-text2)]">{displayedFeeUnit}</span>
             </div>
             {isSar && (
-              <div className="text-xs text-[#848E9C] mono mt-1">
+              <div className="text-xs text-[var(--ax-text3)] mono mt-1">
                 ≈ ${fmtPrice(baseFeeUsdt)} USDT (سعر الصرف: {sarRate} SAR)
               </div>
             )}
           </div>
 
           {isSar && activeBank && (
-            <div className="rounded-lg bg-[#1E2329] border border-[#2B3139] p-4 mb-5">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#F0B90B] mb-2">
+            <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-4 mb-5">
+              <div className="flex items-center gap-2 text-sm font-bold text-[var(--ax-amber)] mb-2">
                 <Landmark size={16} />
                 <span>الحساب البنكي المعتمد للتحويل ({activeBank.bank_name})</span>
               </div>
               <div className="grid sm:grid-cols-2 gap-2 text-xs">
                 {activeBank.account_name && (
-                  <div className="bg-[#181A20] border border-[#2B3139] rounded p-2.5">
-                    <span className="text-[#848E9C] block">اسم المستفيد</span>
+                  <div className="bg-[var(--ax-s1)] rounded-lg p-2.5">
+                    <span className="text-[var(--ax-text3)] block">اسم المستفيد</span>
                     <span className="font-semibold">{activeBank.account_name}</span>
                   </div>
                 )}
                 {activeBank.account_number && (
-                  <div className="bg-[#181A20] border border-[#2B3139] rounded p-2.5 flex items-center justify-between gap-2">
+                  <div className="bg-[var(--ax-s1)] rounded-lg p-2.5 flex items-center justify-between gap-2">
                     <div>
-                      <span className="text-[#848E9C] block">رقم الحساب</span>
+                      <span className="text-[var(--ax-text3)] block">رقم الحساب</span>
                       <span className="font-semibold mono">{activeBank.account_number}</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => copyText(activeBank.account_number, "info_acc")}
-                      className="p-1.5 rounded bg-[#1E2329] text-[#F0B90B]"
+                      className="p-1.5 rounded bg-[var(--ax-s2)]"
                     >
-                      {copiedKey === "info_acc" ? (
-                        <Check size={14} className="text-[#0ECB81]" />
-                      ) : (
-                        <Copy size={14} />
-                      )}
+                      {copiedKey === "info_acc" ? <Check size={14} className="text-green" /> : <Copy size={14} />}
                     </button>
                   </div>
                 )}
                 {activeBank.iban && (
-                  <div className="sm:col-span-2 bg-[#181A20] border border-[#2B3139] rounded p-2.5 flex items-center justify-between gap-2">
+                  <div className="sm:col-span-2 bg-[var(--ax-s1)] rounded-lg p-2.5 flex items-center justify-between gap-2">
                     <div>
-                      <span className="text-[#848E9C] block">رقم الآيبان (IBAN)</span>
+                      <span className="text-[var(--ax-text3)] block">رقم الآيبان (IBAN)</span>
                       <span className="font-semibold mono break-all">{activeBank.iban}</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => copyText(activeBank.iban, "info_iban")}
-                      className="p-1.5 rounded bg-[#1E2329] text-[#F0B90B] shrink-0"
+                      className="p-1.5 rounded bg-[var(--ax-s2)] shrink-0"
                     >
-                      {copiedKey === "info_iban" ? (
-                        <Check size={14} className="text-[#0ECB81]" />
-                      ) : (
-                        <Copy size={14} />
-                      )}
+                      {copiedKey === "info_iban" ? <Check size={14} className="text-green" /> : <Copy size={14} />}
                     </button>
                   </div>
                 )}
@@ -328,17 +311,14 @@ export default function VerificationFees() {
             </div>
           )}
 
-          <p
-            className="text-sm text-[#B7BDC6] leading-relaxed mb-6 whitespace-pre-line"
-            data-testid="fee-message"
-          >
+          <p className="text-sm text-[var(--ax-text2)] leading-relaxed mb-6 whitespace-pre-line" data-testid="fee-message">
             {cfg.message}
           </p>
           <button
             type="button"
             onClick={() => setStep(2)}
             data-testid="pay-fees-btn"
-            className="w-full py-3 rounded-md bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20] font-bold flex items-center justify-center gap-2"
+            className="w-full py-3 rounded-xl btn-cyan font-bold flex items-center justify-center gap-2"
           >
             دفع الرسوم <ChevronLeft size={18} />
           </button>
@@ -346,18 +326,18 @@ export default function VerificationFees() {
       )}
 
       {step === 2 && (
-        <div className="rounded-lg bg-[#181A20] border border-[#2B3139] p-6 fade-up">
+        <div className="panel p-6 fade-up">
           <button
             type="button"
             onClick={() => setStep(1)}
-            className="text-xs text-[#848E9C] hover:text-[#F0B90B] mb-4"
+            className="text-xs text-[var(--ax-text3)] mb-4"
           >
             → رجوع
           </button>
 
           {isSar && sarBanks.length > 1 && (
             <div className="mb-4">
-              <div className="text-xs text-[#848E9C] mb-2">اختر الحساب البنكي السعودي</div>
+              <div className="text-xs text-[var(--ax-text3)] mb-2">اختر الحساب البنكي السعودي</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {sarBanks.map((b) => (
                   <button
@@ -367,16 +347,14 @@ export default function VerificationFees() {
                       setSelectedBankId(b.id);
                       setNetwork(`SAR_BANK_${b.id}`);
                     }}
-                    className={`p-3 rounded-md border text-right text-xs ${
+                    className={`p-3 rounded-xl border text-right text-xs ${
                       activeBank?.id === b.id
-                        ? "border-[#F0B90B] bg-[#1E2329] text-[#F0B90B] font-bold"
-                        : "border-[#2B3139] text-[#B7BDC6] hover:bg-[#1E2329]"
+                        ? "border-[#F0B90B] bg-[var(--ax-s2)] font-bold"
+                        : "border-[var(--ax-border)] text-[var(--ax-text2)] hover:bg-[var(--ax-s2)]"
                     }`}
                   >
                     <div>{b.bank_name}</div>
-                    {b.iban && (
-                      <div className="mono text-[11px] text-[#848E9C] mt-0.5">{b.iban}</div>
-                    )}
+                    {b.iban && <div className="mono text-[11px] text-[var(--ax-text3)] mt-0.5">{b.iban}</div>}
                   </button>
                 ))}
               </div>
@@ -384,7 +362,7 @@ export default function VerificationFees() {
           )}
 
           <div className="text-sm font-semibold mb-2 flex items-center gap-2">
-            <Wallet size={16} className="text-[#F0B90B]" /> اختر الشبكة أو وسيلة التحويل
+            <Wallet size={16} className="text-[var(--ax-amber)]" /> اختر الشبكة أو وسيلة التحويل
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-5">
             {networks.map((n) => (
@@ -393,90 +371,81 @@ export default function VerificationFees() {
                 key={n.id}
                 onClick={() => setNetwork(n.id)}
                 data-testid={`network-${n.id}`}
-                className={`px-3 py-2.5 rounded-md text-sm border ${
+                className={`px-3 py-2.5 rounded-lg text-sm border ${
                   network === n.id
-                    ? "border-[#F0B90B] bg-[#1E2329] text-[#F0B90B] font-bold"
-                    : "border-[#2B3139] text-[#B7BDC6] hover:bg-[#1E2329]"
+                    ? "border-[#F0B90B] bg-[var(--ax-s2)] font-bold"
+                    : "border-[var(--ax-border)] text-[var(--ax-text2)] hover:bg-[var(--ax-s2)]"
                 }`}
               >
                 {n.name}
               </button>
             ))}
             {!networks.length && (
-              <div className="col-span-3 text-sm text-[#848E9C]">
+              <div className="col-span-3 text-sm text-[var(--ax-text3)]">
                 لم يتم ضبط عناوين المحافظ أو الحسابات بعد.
               </div>
             )}
           </div>
 
           {isBankSelection && activeBank && (
-            <div className="fade-up rounded-lg bg-[#1E2329] border border-[#2B3139] p-4 mb-5 space-y-2.5">
+            <div className="fade-up rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-4 mb-5 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-bold text-[#F0B90B] flex items-center gap-1.5">
+                <span className="text-sm font-bold flex items-center gap-1.5">
                   <Landmark size={16} /> بيانات التحويل البنكي ({activeBank.bank_name})
                 </span>
-                <span className="text-xs mono font-bold text-[#F0B90B]">
+                <span className="text-xs mono font-bold text-[var(--ax-amber)]">
                   {displayedFeeAmount} {displayedFeeUnit}
                 </span>
               </div>
 
               {activeBank.account_name && (
-                <div className="flex items-center justify-between bg-[#181A20] border border-[#2B3139] rounded p-2.5 text-xs">
-                  <span className="text-[#848E9C]">اسم المستفيد</span>
+                <div className="flex items-center justify-between bg-[var(--ax-s1)] rounded-lg p-2.5 text-xs">
+                  <span className="text-[var(--ax-text3)]">اسم المستفيد</span>
                   <span className="font-semibold">{activeBank.account_name}</span>
                 </div>
               )}
 
               {activeBank.account_number && (
-                <div className="flex items-center justify-between gap-2 bg-[#181A20] border border-[#2B3139] rounded p-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2 bg-[var(--ax-s1)] rounded-lg p-2.5 text-xs">
                   <div>
-                    <span className="text-[#848E9C] block">رقم الحساب</span>
+                    <span className="text-[var(--ax-text3)] block">رقم الحساب</span>
                     <span className="font-semibold mono">{activeBank.account_number}</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => copyText(activeBank.account_number, "bank_acc")}
-                    className="p-2 rounded bg-[#1E2329] hover:bg-[#2B3139] text-[#F0B90B]"
+                    className="p-2 rounded-lg bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)]"
                   >
-                    {copiedKey === "bank_acc" ? (
-                      <Check size={15} className="text-[#0ECB81]" />
-                    ) : (
-                      <Copy size={15} />
-                    )}
+                    {copiedKey === "bank_acc" ? <Check size={15} className="text-green" /> : <Copy size={15} />}
                   </button>
                 </div>
               )}
 
               {activeBank.iban && (
-                <div className="flex items-center justify-between gap-2 bg-[#181A20] border border-[#2B3139] rounded p-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2 bg-[var(--ax-s1)] rounded-lg p-2.5 text-xs">
                   <div>
-                    <span className="text-[#848E9C] block">الآيبان (IBAN)</span>
+                    <span className="text-[var(--ax-text3)] block">الآيبان (IBAN)</span>
                     <span className="font-semibold mono break-all">{activeBank.iban}</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => copyText(activeBank.iban, "bank_iban")}
-                    className="p-2 rounded bg-[#1E2329] hover:bg-[#2B3139] text-[#F0B90B] shrink-0"
+                    className="p-2 rounded-lg bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] shrink-0"
                   >
-                    {copiedKey === "bank_iban" ? (
-                      <Check size={15} className="text-[#0ECB81]" />
-                    ) : (
-                      <Copy size={15} />
-                    )}
+                    {copiedKey === "bank_iban" ? <Check size={15} className="text-green" /> : <Copy size={15} />}
                   </button>
                 </div>
               )}
 
               {activeBank.purpose && (
-                <div className="text-xs text-[#B7BDC6] bg-[#181A20] border border-[#2B3139] rounded p-2.5">
-                  <span className="text-[#848E9C]">غرض الحوالة: </span>
+                <div className="text-xs text-[var(--ax-text2)] bg-[var(--ax-s1)] rounded-lg p-2.5">
+                  <span className="text-[var(--ax-text3)]">غرض الحوالة: </span>
                   <span>{activeBank.purpose}</span>
                 </div>
               )}
 
-              <div className="text-[11px] text-[#F0B90B]">
-                حوّل مبلغ {displayedFeeAmount} {displayedFeeUnit} إلى الحساب أعلاه ثم أدخل رقم المرجع
-                أو تأكيد التحويل.
+              <div className="text-[11px] text-[var(--ax-amber)]">
+                حوّل مبلغ {displayedFeeAmount} {displayedFeeUnit} إلى الحساب أعلاه ثم أدخل رقم المرجع أو تأكيد التحويل.
               </div>
             </div>
           )}
@@ -486,15 +455,13 @@ export default function VerificationFees() {
               <div className="flex flex-col items-center gap-3 mb-4">
                 <img
                   alt="qr"
-                  className="w-40 h-40 rounded-lg bg-white p-2"
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-                    activeAddr
-                  )}`}
+                  className="w-40 h-40 rounded-xl bg-white p-2"
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(activeAddr)}`}
                 />
-                <div className="text-xs text-[#848E9C]">امسح الرمز أو انسخ العنوان أدناه</div>
+                <div className="text-xs text-[var(--ax-text3)]">امسح الرمز أو انسخ العنوان أدناه</div>
               </div>
-              <div className="text-xs text-[#848E9C] mb-1">عنوان الإيداع ({network})</div>
-              <div className="flex items-center gap-2 bg-[#1E2329] border border-[#2B3139] rounded-md p-3 mb-1">
+              <div className="text-xs text-[var(--ax-text3)] mb-1">عنوان الإيداع ({network})</div>
+              <div className="flex items-center gap-2 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg p-3 mb-1">
                 <span className="mono text-xs break-all flex-1" data-testid="deposit-address">
                   {activeAddr}
                 </span>
@@ -502,39 +469,30 @@ export default function VerificationFees() {
                   type="button"
                   onClick={() => copyText(activeAddr, "crypto_addr")}
                   data-testid="copy-address-btn"
-                  className="p-2 rounded bg-[#2B3139] hover:bg-[#3a424d] text-[#F0B90B]"
+                  className="p-2 rounded-lg bg-[var(--ax-s3)] hover:bg-[var(--ax-border-active)]"
                 >
-                  {copiedKey === "crypto_addr" ? (
-                    <Check size={16} className="text-[#0ECB81]" />
-                  ) : (
-                    <Copy size={16} />
-                  )}
+                  {copiedKey === "crypto_addr" ? <Check size={16} className="text-green" /> : <Copy size={16} />}
                 </button>
               </div>
-              <div className="text-[11px] text-[#F0B90B] mb-5">
-                أرسل بالضبط {displayedFeeAmount} {displayedFeeUnit} إلى هذا العنوان عبر شبكة {network}{" "}
-                فقط.
+              <div className="text-[11px] text-[var(--ax-amber)] mb-5">
+                أرسل بالضبط {displayedFeeAmount} {displayedFeeUnit} إلى هذا العنوان عبر شبكة {network} فقط.
               </div>
             </div>
           )}
 
           {(activeAddr || isBankSelection) && (
-            <div className="border-t border-[#2B3139] pt-5">
+            <div className="border-t border-[var(--ax-border)] pt-5">
               <div className="text-sm font-semibold mb-2">تأكيد الدفع</div>
               <label className="block mb-3">
-                <span className="text-xs text-[#848E9C]">
-                  {isBankSelection
-                    ? "رقم المرجع البنكي / تأكيد العملية"
-                    : "رقم عملية التحويل (TXID)"}
+                <span className="text-xs text-[var(--ax-text3)]">
+                  {isBankSelection ? "رقم المرجع البنكي / تأكيد العملية" : "رقم عملية التحويل (TXID)"}
                 </span>
                 <input
                   data-testid="txid-input"
                   value={txid}
                   onChange={(e) => setTxid(e.target.value)}
-                  placeholder={
-                    isBankSelection ? "ألصق رقم مرجع الحوالة هنا" : "ألصق رقم العملية هنا"
-                  }
-                  className="w-full mt-1 bg-[#1E2329] border border-[#2B3139] rounded-md px-3 py-2.5 mono text-sm outline-none focus:border-[#F0B90B]"
+                  placeholder={isBankSelection ? "ألصق رقم مرجع الحوالة هنا" : "ألصق رقم العملية هنا"}
+                  className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-3 py-2.5 mono text-sm outline-none focus:border-[#F0B90B]"
                 />
               </label>
               <button
@@ -542,7 +500,7 @@ export default function VerificationFees() {
                 onClick={submit}
                 disabled={busy}
                 data-testid="submit-txid-btn"
-                className="w-full py-3 rounded-md bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20] font-bold disabled:opacity-60"
+                className="w-full py-3 rounded-xl btn-cyan font-bold disabled:opacity-60"
               >
                 {busy ? "جارٍ الإرسال…" : "لقد أتممت الدفع"}
               </button>

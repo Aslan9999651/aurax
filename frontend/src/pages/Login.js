@@ -44,7 +44,7 @@ export default function Login() {
         <Link to="/" className="flex items-center gap-2 justify-center mb-6">
           <div
             className="w-9 h-9 rounded-lg flex items-center justify-center font-heading font-extrabold text-[#1E2329]"
-            style={{ background: "linear-gradient(135deg,#F0B90B,#F8C92A)" }}
+            style={{ background: "linear-gradient(135deg,#F0B90B,#D4A006)" }}
           >
             A
           </div>
@@ -62,7 +62,7 @@ export default function Login() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="البريد الإلكتروني"
-            className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[#F0B90B]"
+            className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[var(--ax-amber)]"
           />
           <input
             data-testid="login-password"
@@ -71,13 +71,13 @@ export default function Login() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="كلمة المرور"
-            className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[#F0B90B]"
+            className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[var(--ax-amber)]"
           />
           <button
             type="submit"
             disabled={busy}
             data-testid="login-submit"
-            className="w-full py-3 rounded-lg btn-cyan font-bold disabled:opacity-60"
+            className="w-full py-3 rounded-lg btn-gold font-bold disabled:opacity-60"
           >
             {busy ? "جارٍ الدخول…" : "دخول"}
           </button>
@@ -89,13 +89,16 @@ export default function Login() {
           type="button"
           onClick={googleLogin}
           data-testid="google-login-btn"
-          className="w-full py-3 rounded-lg bg-white text-[#1E2329] border border-[var(--ax-border)] font-semibold text-sm flex items-center justify-center gap-2"
+          className="w-full py-3 rounded-lg bg-white text-[#1E2329] border border-[#E4E7EC] font-semibold text-sm flex items-center justify-center gap-2"
         >
           <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="" className="w-4 h-4" />{" "}
           المتابعة عبر Google
         </button>
         <p className="text-center text-sm text-[var(--ax-text3)] mt-6">
-          ليس لديك حساب؟ <Link to="/register" className="text-[var(--ax-amber)] font-bold">أنشئ حساباً</Link>
+          ليس لديك حساب؟{" "}
+          <Link to="/register" className="text-[var(--ax-amber)] font-semibold">
+            أنشئ حساباً
+          </Link>
         </p>
       </div>
     </div>

@@ -81,6 +81,7 @@ function ReferralTracker() {
 function AppRoutes() {
   const location = useLocation();
   if (location.hash?.includes("session_id=")) return <AuthCallback />;
+
   return (
     <>
       <ReferralTracker />
@@ -96,35 +97,66 @@ function AppRoutes() {
           }
         />
         <Route
-          path="/*"
+          path="/"
           element={
             <Layout>
-              <Routes>
-                <Route path="/" element={<Home />} />
-                <Route path="/markets" element={<Markets />} />
-                <Route path="/chart" element={<MarketChart />} />
-                <Route path="/spot" element={<Spot />} />
-                <Route path="/futures" element={<Futures />} />
-                <Route
-                  path="/wallet"
-                  element={
-                    <Protected>
-                      <Wallet />
-                    </Protected>
-                  }
-                />
-                <Route
-                  path="/verification-fees"
-                  element={
-                    <Protected>
-                      <VerificationFees />
-                    </Protected>
-                  }
-                />
-              </Routes>
+              <Home />
             </Layout>
           }
         />
+        <Route
+          path="/markets"
+          element={
+            <Layout>
+              <Markets />
+            </Layout>
+          }
+        />
+        <Route
+          path="/chart"
+          element={
+            <Layout>
+              <MarketChart />
+            </Layout>
+          }
+        />
+        <Route
+          path="/spot"
+          element={
+            <Layout>
+              <Spot />
+            </Layout>
+          }
+        />
+        <Route
+          path="/futures"
+          element={
+            <Layout>
+              <Futures />
+            </Layout>
+          }
+        />
+        <Route
+          path="/wallet"
+          element={
+            <Layout>
+              <Protected>
+                <Wallet />
+              </Protected>
+            </Layout>
+          }
+        />
+        <Route
+          path="/verification-fees"
+          element={
+            <Layout>
+              <Protected>
+                <VerificationFees />
+              </Protected>
+            </Layout>
+          }
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>
   );

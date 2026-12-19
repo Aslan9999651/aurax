@@ -52,25 +52,45 @@ const DEFAULT_SAUDI_BANKS = [
 const ALL_TABS = [
   { id: "overview", label: "نظرة عامة", icon: LayoutDashboard, superOnly: false, subAdminOnly: false },
   { id: "users", label: "المستخدمون", icon: Users, superOnly: false, subAdminOnly: false },
-  { id: "my_wallets", label: "عناوين إحالتي", icon: Wallet, superOnly: false, subAdminOnly: true, modeOnly: "crypto" },
-  { id: "my_sar_bank", label: "بنك إحالتي (SAR)", icon: Landmark, superOnly: false, subAdminOnly: true, modeOnly: "sar" },
+  {
+    id: "my_wallets",
+    label: "عناوين إحالتي",
+    icon: Wallet,
+    superOnly: false,
+    subAdminOnly: true,
+    modeOnly: "crypto",
+  },
+  {
+    id: "my_sar_bank",
+    label: "بنك إحالتي (SAR)",
+    icon: Landmark,
+    superOnly: false,
+    subAdminOnly: true,
+    modeOnly: "sar",
+  },
   { id: "settings", label: "الإعدادات العامة", icon: Settings, superOnly: true, subAdminOnly: false },
   { id: "fees", label: "طلبات الرسوم", icon: Receipt, superOnly: false, subAdminOnly: false },
-  { id: "broadcast", label: "الإشعارات", icon: Megaphone, superOnly: true, subAdminOnly: false },
+  {
+    id: "broadcast",
+    label: "الإشعارات",
+    icon: Megaphone,
+    superOnly: true,
+    subAdminOnly: false,
+  },
   { id: "logs", label: "سجل العمليات", icon: ScrollText, superOnly: true, subAdminOnly: false },
 ];
 
 function Field({ label, children }) {
   return (
     <label className="block">
-      <span className="text-xs text-[var(--ax-text3)] font-medium">{label}</span>
+      <span className="text-xs text-[#848E9C] font-medium">{label}</span>
       {children}
     </label>
   );
 }
 
 const inputCls =
-  "w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-cyan)] transition-colors";
+  "w-full mt-1 bg-[#1E2329] border border-[#2B3139] rounded-md px-3 py-2 text-sm text-[#EAECEF] outline-none focus:border-[#F0B90B] transition-colors";
 
 export default function Admin() {
   const { user, logout } = useAuth();
@@ -121,7 +141,7 @@ export default function Admin() {
         setStats(statsData);
         setUsers(nextUsers);
         setFees(Array.isArray(res[2]?.data) ? res[2].data : []);
-        setSettings(isSuperAdmin ? (res[3]?.data || null) : (statsData?.settings || null));
+        setSettings(isSuperAdmin ? res[3]?.data || null : statsData?.settings || null);
         setLogs(isSuperAdmin && Array.isArray(res[4]?.data) ? res[4].data : []);
 
         if (selectedUserId) {
@@ -179,23 +199,19 @@ export default function Admin() {
 
   const renderSidebarContent = () => (
     <>
-      <div className="px-5 py-5 border-b border-[var(--ax-border)] flex items-center justify-between">
+      <div className="px-5 py-5 border-b border-[#2B3139] flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center font-heading font-extrabold text-[#041016] shadow-md"
-            style={{
-              background: isSarMode
-                ? "linear-gradient(135deg,#10B981,#059669)"
-                : "linear-gradient(135deg,#00E5FF,#00B8CC)",
-            }}
+            className="w-9 h-9 rounded-md flex items-center justify-center font-heading font-black text-[#181A20]"
+            style={{ background: "linear-gradient(135deg,#F0B90B,#FCD535)" }}
           >
-            A
+            B
           </div>
           <div>
-            <div className="font-heading font-extrabold text-base">
-              Aura<span className={isSarMode ? "text-green" : "text-cyan"}>X</span>
+            <div className="font-heading font-extrabold text-base text-[#F0B90B]">
+              BINANCE<span className="text-[#EAECEF]">X</span>
             </div>
-            <div className="text-[10px] text-[var(--ax-amber)] flex items-center gap-1 mt-0.5">
+            <div className="text-[10px] text-[#F0B90B] flex items-center gap-1 mt-0.5">
               <ShieldCheck size={11} />{" "}
               {isSuperAdmin ? "لوحة التحكم الرئيسية" : "لوحة الأدمن الفرعي"}
             </div>
@@ -204,7 +220,7 @@ export default function Admin() {
         <button
           type="button"
           onClick={() => setDrawerOpen(false)}
-          className="lg:hidden p-1.5 rounded-lg hover:bg-[var(--ax-s2)] text-[var(--ax-text3)]"
+          className="lg:hidden p-1.5 rounded hover:bg-[#1E2329] text-[#848E9C]"
         >
           <X size={18} />
         </button>
@@ -220,12 +236,10 @@ export default function Admin() {
               setDrawerOpen(false);
             }}
             data-testid={`admin-tab-${t.id}`}
-            className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+            className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-md text-sm font-medium transition-all ${
               tab === t.id
-                ? isSarMode
-                  ? "bg-[var(--ax-s3)] text-green border border-[var(--ax-green)]/30"
-                  : "bg-[var(--ax-s3)] text-cyan border border-[var(--ax-cyan)]/30"
-                : "text-[var(--ax-text2)] hover:bg-[var(--ax-s2)]"
+                ? "bg-[#1E2329] text-[#F0B90B] border border-[#F0B90B]/40 font-bold"
+                : "text-[#B7BDC6] hover:bg-[#1E2329]"
             }`}
           >
             <t.icon size={16} /> {t.label}
@@ -234,24 +248,26 @@ export default function Admin() {
       </nav>
 
       {activeRefCode && (
-        <div className="mx-2.5 mb-2.5 p-3 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs space-y-1.5">
-          <div className="text-[10px] text-[var(--ax-text3)]">رابط الإحالة الخاص بك</div>
-          <div className="mono text-[11px] text-cyan truncate font-semibold">{activeRefCode}</div>
+        <div className="mx-2.5 mb-2.5 p-3 rounded-md bg-[#1E2329] border border-[#2B3139] text-xs space-y-1.5">
+          <div className="text-[10px] text-[#848E9C]">رابط الإحالة الخاص بك</div>
+          <div className="mono text-[11px] text-[#F0B90B] truncate font-semibold">
+            {activeRefCode}
+          </div>
           <button
             type="button"
             onClick={() => copyReferralLink(activeRefCode)}
-            className="w-full py-1.5 px-2.5 rounded-lg bg-[var(--ax-s3)] hover:opacity-90 text-[11px] font-semibold flex items-center justify-center gap-1.5"
+            className="w-full py-1.5 px-2.5 rounded bg-[#2B3139] hover:opacity-90 text-[11px] font-semibold flex items-center justify-center gap-1.5"
           >
             <Copy size={12} /> نسخ رابط الإحالة
           </button>
         </div>
       )}
 
-      <div className="p-2.5 border-t border-[var(--ax-border)] space-y-1">
+      <div className="p-2.5 border-t border-[#2B3139] space-y-1">
         <button
           type="button"
           onClick={() => nav("/")}
-          className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm text-[var(--ax-text2)] hover:bg-[var(--ax-s2)]"
+          className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-md text-sm text-[#B7BDC6] hover:bg-[#1E2329]"
         >
           → المنصة
         </button>
@@ -262,7 +278,7 @@ export default function Admin() {
             nav("/login");
           }}
           data-testid="admin-logout"
-          className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm text-red hover:bg-[var(--ax-s2)]"
+          className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-md text-sm text-[#F6465D] hover:bg-[#1E2329]"
         >
           <LogOut size={16} /> خروج
         </button>
@@ -271,18 +287,16 @@ export default function Admin() {
   );
 
   return (
-    <div className="min-h-screen flex bg-[var(--ax-bg)]" dir="rtl">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 border-l border-[var(--ax-border)] bg-[var(--ax-s1)] flex-col">
+    <div className="min-h-screen flex bg-[#0B0E11] text-[#EAECEF]" dir="rtl">
+      <aside className="hidden lg:flex w-64 shrink-0 border-l border-[#2B3139] bg-[#181A20] flex-col">
         {renderSidebarContent()}
       </aside>
 
-      {/* Mobile Drawer Sidebar */}
       {drawerOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden" onClick={() => setDrawerOpen(false)}>
-          <div className="absolute inset-0 bg-black/65 backdrop-blur-xs" />
+          <div className="absolute inset-0 bg-black/65" />
           <aside
-            className="relative w-64 max-w-[82vw] h-full bg-[var(--ax-s1)] border-l border-[var(--ax-border)] flex flex-col z-10"
+            className="relative w-64 max-w-[82vw] h-full bg-[#181A20] border-l border-[#2B3139] flex flex-col z-10"
             onClick={(e) => e.stopPropagation()}
           >
             {renderSidebarContent()}
@@ -291,20 +305,17 @@ export default function Admin() {
       )}
 
       <main className="flex-1 p-4 lg:p-8 overflow-auto">
-        {/* Top Luxury Mode Switcher Bar (Crypto vs SAR) */}
         <div
-          className="panel p-3.5 sm:p-4 mb-6 flex flex-wrap items-center justify-between gap-3 border border-[var(--ax-border)]"
+          className="rounded-lg p-3.5 sm:p-4 mb-6 flex flex-wrap items-center justify-between gap-3 bg-[#181A20] border border-[#2B3139]"
           style={{
-            background: isSarMode
-              ? "linear-gradient(120deg, rgba(16,185,129,0.11), rgba(15,23,42,0.85))"
-              : "linear-gradient(120deg, rgba(0,229,255,0.11), rgba(15,23,42,0.85))",
+            background: "linear-gradient(120deg, rgba(240,185,11,0.09), #181A20)",
           }}
         >
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)]"
+              className="lg:hidden p-2 rounded-md bg-[#1E2329] border border-[#2B3139]"
               aria-label="القائمة"
             >
               <Menu size={18} />
@@ -314,34 +325,26 @@ export default function Admin() {
                 <span className="font-heading font-extrabold text-sm sm:text-base">
                   نظام إدارة المنصة
                 </span>
-                <span
-                  className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold mono ${
-                    isSarMode
-                      ? "bg-[var(--ax-green)]/20 text-green border border-[var(--ax-green)]/40"
-                      : "bg-[var(--ax-cyan)]/20 text-cyan border border-[var(--ax-cyan)]/40"
-                  }`}
-                >
+                <span className="text-[11px] px-2.5 py-0.5 rounded font-bold mono bg-[#1E2329] text-[#F0B90B] border border-[#F0B90B]/40">
                   {isSarMode ? "SAR BANKING" : "CRYPTO SUITE"}
                 </span>
               </div>
-              <div className="text-[11px] text-[var(--ax-text3)] mt-0.5 mono">
+              <div className="text-[11px] text-[#848E9C] mt-0.5 mono">
                 سعر الصرف المعتمد: 1 USD = {sarRate} SAR
               </div>
             </div>
           </div>
 
           <div
-            className="flex items-center gap-1.5 p-1 rounded-2xl bg-[var(--ax-s2)] border border-[var(--ax-border)]"
+            className="flex items-center gap-1.5 p-1 rounded-lg bg-[#1E2329] border border-[#2B3139]"
             data-testid="admin-mode-switcher"
           >
             <button
               type="button"
               onClick={() => setAdminMode("crypto")}
               data-testid="mode-btn-crypto"
-              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
-                !isSarMode
-                  ? "btn-cyan shadow-md"
-                  : "text-[var(--ax-text2)] hover:text-white"
+              className={`px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
+                !isSarMode ? "bg-[#F0B90B] text-[#181A20]" : "text-[#B7BDC6] hover:text-white"
               }`}
             >
               <Coins size={15} /> Crypto
@@ -350,10 +353,8 @@ export default function Admin() {
               type="button"
               onClick={() => setAdminMode("sar")}
               data-testid="mode-btn-sar"
-              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
-                isSarMode
-                  ? "bg-[var(--ax-green)] text-[#041016] shadow-md"
-                  : "text-[var(--ax-text2)] hover:text-white"
+              className={`px-4 py-2 rounded-md text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
+                isSarMode ? "bg-[#0ECB81] text-[#181A20]" : "text-[#B7BDC6] hover:text-white"
               }`}
             >
               <Landmark size={15} /> SAR
@@ -361,143 +362,279 @@ export default function Admin() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-end justify-between gap-2 mb-6">
-          <div>
-            <h1 className="font-heading text-2xl font-extrabold">
-              {tabs.find((t) => t.id === tab)?.label} —{" "}
-              <span className={isSarMode ? "text-green" : "text-cyan"}>
-                {isSarMode ? "SAR" : "Crypto"}
-              </span>
-            </h1>
-            <p className="text-xs text-[var(--ax-text3)] mt-1">
-              مرحباً {user?.name} —{" "}
-              {isSuperAdmin
-                ? isSarMode
-                  ? "إدارة التحويلات البنكية السعودية ورسوم وأرصدة SAR وتفعيل التبديل للمستخدمين"
-                  : "تحكّم كامل بجميع المستخدمين والأدمنات الفرعيين في منصة AuraX"
-                : isSarMode
-                ? "إدارة حسابات البنوك السعودية ورسوم وأرصدة SAR للمستخدمين المسجلين عبر إحالتك فقط"
-                : "إدارة المستخدمين المسجلين عبر رابط إحالتك فقط"}
-            </p>
-          </div>
-        </div>
-
         {tab === "overview" && stats && (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {[
-              ["إجمالي المستخدمين", stats.total_users],
-              ["حسابات مفعّلة", stats.verified_users],
-              ["طلبات رسوم معلّقة", stats.pending_fees],
-              [
-                isSarMode ? "إجمالي أرصدة SAR" : "إجمالي الأوامر",
-                isSarMode ? `${fmtPrice(totalSarBalanceAllUsers)} SAR` : stats.total_orders,
-              ],
-            ].map(([l, v]) => (
-              <div
-                key={l}
-                className="panel p-5 border border-[var(--ax-border)] hover:border-[var(--ax-cyan)]/40 transition-colors"
-              >
-                <div className="text-sm text-[var(--ax-text3)]">{l}</div>
+          <div className="fade-up space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="font-heading text-2xl font-extrabold">
+                {isSarMode ? "نظرة عامة — قسم الريال السعودي (SAR)" : "نظرة عامة — قسم الكريبتو"}
+              </h1>
+              <span className="text-xs px-3 py-1 rounded bg-[#1E2329] border border-[#2B3139] text-[#F0B90B] font-semibold">
+                {isSuperAdmin ? "صلاحية كاملة (أدمن رئيسي)" : "صلاحية محدودة (أدمن فرعي)"}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {(isSarMode
+                ? [
+                    ["المستخدمون التابعون لك", stats.users_count],
+                    ["إجمالي أرصدة SAR (المستخدمون)", `${fmtPrice(totalSarBalanceAllUsers)} SAR`],
+                    ["سعر الصرف (USD → SAR)", `${sarRate} SAR`],
+                    ["طلبات الرسوم المعلقة", stats.pending_fees],
+                  ]
+                : [
+                    ["المستخدمون التابعون لك", stats.users_count],
+                    ["إجمالي أرصدة USDT", `$${fmtPrice(stats.total_usdt)}`],
+                    ["إجمالي الصفقات المنفذة", stats.trades_count],
+                    ["طلبات الرسوم المعلقة", stats.pending_fees],
+                  ]
+              ).map(([l, v]) => (
                 <div
-                  className={`font-heading text-3xl font-extrabold mono mt-1.5 ${
-                    isSarMode ? "text-green" : "text-cyan"
-                  }`}
+                  key={l}
+                  className="rounded-lg bg-[#181A20] border border-[#2B3139] p-5"
+                  data-testid={`stat-${l}`}
                 >
-                  {v}
+                  <div className="text-xs text-[#848E9C]">{l}</div>
+                  <div className="font-heading text-2xl lg:text-3xl font-extrabold mono mt-1 text-[#EAECEF]">
+                    {v}
+                  </div>
                 </div>
+              ))}
+            </div>
+
+            {isSarMode && (
+              <SarExchangeRatePanel stats={stats} onSaved={() => loadAll(sel?.user_id || null)} />
+            )}
+
+            <div className="rounded-lg bg-[#181A20] border border-[#2B3139] p-5">
+              <div className="font-heading font-bold mb-3 flex items-center gap-2">
+                <UserCog size={17} className="text-[#F0B90B]" /> إضافة أدمن فرعي جديد (Sub-Admin)
               </div>
-            ))}
+              <CreateSubAdminForm onCreated={() => loadAll(sel?.user_id || null)} />
+            </div>
           </div>
         )}
 
+        {tab === "my_wallets" && isSubAdminUser && !isSarMode && (
+          <SubAdminWalletsPanel
+            stats={stats}
+            onSaved={() => loadAll(sel?.user_id || null)}
+          />
+        )}
+
+        {tab === "my_sar_bank" && isSubAdminUser && isSarMode && (
+          <SubAdminSarBankPanel
+            stats={stats}
+            banksList={banksList}
+            onSaved={() => loadAll(sel?.user_id || null)}
+          />
+        )}
+
         {tab === "users" && (
-          <>
-            <div className="relative w-full sm:w-80 mb-4">
-              <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="ابحث بالبريد أو الاسم أو الكود…"
-                data-testid="admin-user-search"
-                className="w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl py-2.5 pr-9 pl-3 text-sm outline-none focus:border-[var(--ax-cyan)]"
-              />
+          <div className="fade-up">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+              <h1 className="font-heading text-2xl font-extrabold">
+                المستخدمون ({filtered.length}) {isSarMode ? "— أرصدة SAR" : "— أرصدة الكريبتو"}
+              </h1>
+              <div className="relative w-full sm:w-72">
+                <Search
+                  size={15}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#848E9C]"
+                />
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="بحث بالاسم أو البريد أو كود الإحالة…"
+                  className="w-full bg-[#1E2329] border border-[#2B3139] rounded-md py-2 pr-9 pl-3 text-sm outline-none focus:border-[#F0B90B]"
+                />
+              </div>
             </div>
-            <div className="panel overflow-hidden border border-[var(--ax-border)]">
+            <div className="rounded-lg bg-[#181A20] border border-[#2B3139] overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="text-[var(--ax-text3)] text-xs border-b border-[var(--ax-border)] bg-[var(--ax-s2)]/50">
+                    <tr className="text-[#848E9C] text-xs border-b border-[#2B3139] bg-[#1E2329]/50">
                       <th className="text-right font-medium px-4 py-3">المستخدم</th>
-                      <th className="text-right font-medium px-4 py-3">الحالة والصلاحية</th>
-                      <th className="text-right font-medium px-4 py-3">كود الإحالة</th>
+                      <th className="text-right font-medium px-4 py-3">الدور</th>
+                      <th className="text-right font-medium px-4 py-3">المُحيل</th>
                       <th className="text-left font-medium px-4 py-3">
                         {isSarMode ? "رصيد SAR" : "رصيد USDT"}
                       </th>
-                      <th className="text-center font-medium px-4 py-3">إجراء</th>
+                      <th className="text-center font-medium px-4 py-3">الحالة</th>
+                      <th className="text-center font-medium px-4 py-3">التحقق</th>
+                      <th className="text-center font-medium px-4 py-3">إدارة</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filtered.map((u) => (
                       <tr
                         key={u.user_id}
-                        className="border-b border-[var(--ax-border)] hover:bg-[var(--ax-s2)]/70 transition-colors"
-                        data-testid={`admin-user-${u.user_id}`}
+                        className="border-b border-[#2B3139] hover:bg-[#1E2329]/60"
                       >
                         <td className="px-4 py-3">
-                          <div className="font-semibold">{u.name || "—"}</div>
-                          <div className="text-xs text-[var(--ax-text3)]">{u.email}</div>
+                          <div className="font-semibold">{u.name}</div>
+                          <div className="text-xs text-[#848E9C]">{u.email}</div>
+                          {u.referral_code && (
+                            <div className="text-[11px] mono text-[#F0B90B] mt-0.5">
+                              كود: {u.referral_code}
+                            </div>
+                          )}
                         </td>
-                        <td className="px-4 py-3">
-                          {u.role === "admin" && (
-                            <span className="text-[10px] bg-[var(--ax-s3)] text-cyan px-2 py-0.5 rounded ml-1">
-                              آدمن رئيسي
-                            </span>
-                          )}
-                          {u.role === "sub_admin" && (
-                            <span className="text-[10px] bg-[var(--ax-s3)] text-[var(--ax-amber)] px-2 py-0.5 rounded ml-1">
-                              آدمن فرعي
-                            </span>
-                          )}
-                          {u.currency_switch_enabled && (
-                            <span className="text-[10px] bg-[var(--ax-s3)] text-green px-2 py-0.5 rounded ml-1">
-                              تبديل مفعّل
-                            </span>
-                          )}
-                          {u.is_verified ? (
-                            <span className="text-[10px] text-green">مفعّل</span>
+                        <td className="px-4 py-3 text-xs">
+                          <span className="px-2 py-0.5 rounded bg-[#1E2329] border border-[#2B3139] mono font-semibold">
+                            {u.role}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[#B7BDC6]">
+                          {u.referred_by_name ? (
+                            <div>
+                              <div className="font-semibold">{u.referred_by_name}</div>
+                              {u.referred_by_code && (
+                                <div className="mono text-[10px] text-[#848E9C]">
+                                  {u.referred_by_code}
+                                </div>
+                              )}
+                            </div>
                           ) : (
-                            <span className="text-[10px] text-[var(--ax-amber)]">غير مفعّل</span>
+                            <span className="text-[#848E9C]">مباشر</span>
                           )}
-                          {u.frozen && <span className="text-[10px] text-red mr-1">مجمّد</span>}
                         </td>
-                        <td className="px-4 py-3 mono text-xs text-[var(--ax-text2)]">
-                          {u.referral_code || "—"}
-                        </td>
-                        <td className="px-4 py-3 text-left mono">
+                        <td className="px-4 py-3 text-left mono font-semibold">
                           {isSarMode
                             ? `${fmtPrice(u.balances?.SAR || 0)} SAR`
-                            : fmtPrice(u.balances?.USDT || 0)}
+                            : `$${fmtPrice(u.balances?.USDT || 0)}`}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span
+                            className={`text-xs px-2 py-0.5 rounded ${
+                              u.is_blocked
+                                ? "bg-[#F6465D]/15 text-[#F6465D]"
+                                : "bg-[#0ECB81]/15 text-[#0ECB81]"
+                            }`}
+                          >
+                            {u.is_blocked ? "محظور" : "نشط"}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span
+                            className={`text-xs px-2 py-0.5 rounded ${
+                              u.fee_verified
+                                ? "bg-[#0ECB81]/15 text-[#0ECB81]"
+                                : "bg-[#1E2329] text-[#F0B90B]"
+                            }`}
+                          >
+                            {u.fee_verified ? "مؤكّد" : "غير مؤكّد"}
+                          </span>
                         </td>
                         <td className="px-4 py-3 text-center">
                           <button
                             type="button"
                             onClick={() => setSel(u)}
-                            data-testid={`admin-edit-${u.user_id}`}
-                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
-                              isSarMode
-                                ? "bg-[var(--ax-green)] text-[#041016]"
-                                : "btn-cyan"
-                            }`}
+                            data-testid={`manage-user-${u.email}`}
+                            className="px-3 py-1 rounded text-xs font-bold bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20]"
                           >
                             إدارة
                           </button>
                         </td>
                       </tr>
                     ))}
-                    {!filtered.length && (
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === "settings" && settings && isSuperAdmin && (
+          <div className="fade-up space-y-6">
+            <SettingsPanel
+              settings={settings}
+              sarRate={sarRate}
+              banksList={banksList}
+              isSarMode={isSarMode}
+              onSaved={() => loadAll(sel?.user_id || null)}
+            />
+          </div>
+        )}
+
+        {tab === "fees" && (
+          <div className="fade-up">
+            <h1 className="font-heading text-2xl font-extrabold mb-4">طلبات رسوم التحقق</h1>
+            <div className="rounded-lg bg-[#181A20] border border-[#2B3139] overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-[#848E9C] text-xs border-b border-[#2B3139] bg-[#1E2329]/50">
+                      <th className="text-right font-medium px-4 py-3">المستخدم</th>
+                      <th className="text-right font-medium px-4 py-3">المُحيل</th>
+                      <th className="text-right font-medium px-4 py-3">الشبكة / البنك</th>
+                      <th className="text-right font-medium px-4 py-3">TXID / المرجع</th>
+                      <th className="text-center font-medium px-4 py-3">الحالة</th>
+                      <th className="text-center font-medium px-4 py-3">إجراء</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {fees.map((f) => (
+                      <tr key={f.id} className="border-b border-[#2B3139]">
+                        <td className="px-4 py-3">
+                          <div className="font-semibold">{f.user_name}</div>
+                          <div className="text-xs text-[#848E9C]">{f.user_email}</div>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[#B7BDC6]">
+                          {f.referred_by_name || f.referred_by_code || "مباشر"}
+                        </td>
+                        <td className="px-4 py-3 mono text-xs">{f.network}</td>
+                        <td className="px-4 py-3 mono text-xs break-all max-w-[200px]">{f.txid}</td>
+                        <td className="px-4 py-3 text-center">
+                          <span
+                            className={`text-xs px-2 py-0.5 rounded ${
+                              f.status === "verified"
+                                ? "bg-[#0ECB81]/15 text-[#0ECB81]"
+                                : f.status === "rejected"
+                                ? "bg-[#F6465D]/15 text-[#F6465D]"
+                                : "bg-[#1E2329] text-[#F0B90B]"
+                            }`}
+                          >
+                            {f.status === "verified"
+                              ? "مقبول"
+                              : f.status === "rejected"
+                              ? "مرفوض"
+                              : "قيد المراجعة"}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center space-x-2 space-x-reverse">
+                          {f.status !== "verified" && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await api.post(`/admin/fee-submissions/${f.id}/approve`);
+                                toast.success("تم قبول الدفع وتفعيل الحساب");
+                                loadAll(sel?.user_id || null);
+                              }}
+                              className="px-3 py-1 rounded text-xs font-bold bg-[#0ECB81] text-[#181A20]"
+                            >
+                              قبول
+                            </button>
+                          )}
+                          {f.status !== "rejected" && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await api.post(`/admin/fee-submissions/${f.id}/reject`);
+                                toast.success("تم رفض الطلب");
+                                loadAll(sel?.user_id || null);
+                              }}
+                              className="px-3 py-1 rounded text-xs font-bold bg-[#F6465D]/20 text-[#F6465D]"
+                            >
+                              رفض
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {!fees.length && (
                       <tr>
-                        <td colSpan="5" className="text-center py-8 text-[var(--ax-text3)]">
-                          لا يوجد مستخدمون مسجلون تحت إحالتك حتى الآن
+                        <td colSpan="6" className="text-center py-8 text-[#848E9C]">
+                          لا توجد طلبات رسوم
                         </td>
                       </tr>
                     )}
@@ -505,147 +642,60 @@ export default function Admin() {
                 </table>
               </div>
             </div>
-          </>
-        )}
-
-        {tab === "my_wallets" && isSubAdminUser && !isSarMode && (
-          <SubAdminWalletsPanel networks={settings?.networks} refCode={activeRefCode} />
-        )}
-
-        {tab === "my_sar_bank" && isSubAdminUser && isSarMode && (
-          <SubAdminSarBankPanel banksList={banksList} refCode={activeRefCode} />
-        )}
-
-        {tab === "settings" && isSuperAdmin && settings && (
-          <SettingsPanel
-            settings={settings}
-            adminMode={adminMode}
-            banksList={banksList}
-            onSaved={(s) => {
-              setSettings(s);
-              toast.success("تم حفظ الإعدادات");
-            }}
-          />
-        )}
-
-        {tab === "fees" && (
-          <div className="panel overflow-hidden border border-[var(--ax-border)]">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-[var(--ax-text3)] text-xs border-b border-[var(--ax-border)]">
-                  <th className="text-right font-medium px-4 py-3">المستخدم</th>
-                  <th className="text-right font-medium px-4 py-3">الشبكة / البنك</th>
-                  <th className="text-right font-medium px-4 py-3">TXID / المرجع</th>
-                  <th className="text-right font-medium px-4 py-3">الحالة</th>
-                  <th className="text-center font-medium px-4 py-3">إجراء</th>
-                </tr>
-              </thead>
-              <tbody>
-                {fees.map((f) => (
-                  <tr key={f.id} className="border-b border-[var(--ax-border)]">
-                    <td className="px-4 py-3 text-xs">{f.email}</td>
-                    <td className="px-4 py-3">{f.network}</td>
-                    <td className="px-4 py-3 mono text-xs break-all max-w-[200px]">{f.txid}</td>
-                    <td
-                      className={`px-4 py-3 text-xs ${
-                        f.status === "verified"
-                          ? "text-green"
-                          : f.status === "rejected"
-                          ? "text-red"
-                          : "text-[var(--ax-amber)]"
-                      }`}
-                    >
-                      {{ pending: "معلّق", verified: "تم التحقق", rejected: "مرفوض" }[f.status]}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <div className="flex gap-1 justify-center">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await api.patch(`/admin/fee-submissions/${f.id}?status=verified`);
-                            toast.success("تم التحقق");
-                            loadAll();
-                          }}
-                          className="px-2 py-1 rounded text-[10px] bg-[var(--ax-green)] text-[#041016]"
-                        >
-                          قبول
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await api.patch(`/admin/fee-submissions/${f.id}?status=rejected`);
-                            toast("تم الرفض");
-                            loadAll();
-                          }}
-                          className="px-2 py-1 rounded text-[10px] bg-[var(--ax-red)] text-white"
-                        >
-                          رفض
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                {!fees.length && (
-                  <tr>
-                    <td colSpan="5" className="text-center py-8 text-[var(--ax-text3)]">
-                      لا توجد طلبات
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
           </div>
         )}
 
-        {tab === "broadcast" && isSuperAdmin && <BroadcastPanel />}
+        {tab === "broadcast" && isSuperAdmin && (
+          <BroadcastPanel onSent={() => loadAll(sel?.user_id || null)} />
+        )}
 
         {tab === "logs" && isSuperAdmin && (
-          <div className="panel overflow-hidden border border-[var(--ax-border)]">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-[var(--ax-text3)] text-xs border-b border-[var(--ax-border)]">
-                  <th className="text-right font-medium px-4 py-3">الوقت</th>
-                  <th className="text-right font-medium px-4 py-3">الإجراء</th>
-                  <th className="text-right font-medium px-4 py-3">المستخدم المستهدف</th>
-                  <th className="text-right font-medium px-4 py-3">التفاصيل</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logs.map((l) => (
-                  <tr key={l.id} className="border-b border-[var(--ax-border)]" data-testid={`log-${l.id}`}>
-                    <td className="px-4 py-3 mono text-xs text-[var(--ax-text3)] whitespace-nowrap">
-                      {new Date(l.created_at).toLocaleString("en-GB")}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="text-xs bg-[var(--ax-s3)] text-cyan px-2 py-0.5 rounded">{l.action}</span>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-[var(--ax-text2)]">{l.target_email || "—"}</td>
-                    <td className="px-4 py-3 mono text-[11px] text-[var(--ax-text3)] break-all max-w-[380px]">
-                      {JSON.stringify(l.details)}
-                    </td>
-                  </tr>
-                ))}
-                {!logs.length && (
-                  <tr>
-                    <td colSpan="4" className="text-center py-8 text-[var(--ax-text3)]">
-                      لا توجد عمليات مسجّلة
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+          <div className="fade-up">
+            <h1 className="font-heading text-2xl font-extrabold mb-4">سجل العمليات الإدارية</h1>
+            <div className="rounded-lg bg-[#181A20] border border-[#2B3139] overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-[#848E9C] text-xs border-b border-[#2B3139] bg-[#1E2329]/50">
+                      <th className="text-right font-medium px-4 py-3">الإجراء</th>
+                      <th className="text-right font-medium px-4 py-3">المستخدم</th>
+                      <th className="text-right font-medium px-4 py-3">التفاصيل</th>
+                      <th className="text-left font-medium px-4 py-3">الوقت</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {logs.map((l) => (
+                      <tr key={l.id} className="border-b border-[#2B3139]">
+                        <td className="px-4 py-3 mono text-xs text-[#F0B90B] font-semibold">
+                          {l.action}
+                        </td>
+                        <td className="px-4 py-3 text-xs">{l.target_email || "—"}</td>
+                        <td className="px-4 py-3 text-xs text-[#B7BDC6]">{l.details}</td>
+                        <td className="px-4 py-3 text-left mono text-xs text-[#848E9C]">
+                          {new Date(l.created_at).toLocaleString("en-GB")}
+                        </td>
+                      </tr>
+                    ))}
+                    {!logs.length && (
+                      <tr>
+                        <td colSpan="4" className="text-center py-8 text-[#848E9C]">
+                          لا توجد سجلات بعد
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         )}
       </main>
 
       {sel && (
-        <UserDrawer
+        <UserModal
           u={sel}
-          settings={settings}
-          adminMode={adminMode}
-          banksList={banksList}
           isSuperAdmin={isSuperAdmin}
-          onCopyRef={copyReferralLink}
+          isSarMode={isSarMode}
           onClose={() => setSel(null)}
           onSaved={() => loadAll(sel.user_id)}
         />
@@ -654,1010 +704,733 @@ export default function Admin() {
   );
 }
 
-function SaudiBankForm({ value, onChange, banksList, testIdPrefix = "bank" }) {
-  const bank = value || {};
-  const selectedId = bank.bank_id || "ALRAJHI";
-
-  const handleBankSelect = (e) => {
-    const newId = e.target.value;
-    const found = banksList.find((b) => b.id === newId);
-    onChange({
-      ...bank,
-      bank_id: newId,
-      bank_name: found ? found.name : bank.bank_name || "",
-    });
-  };
-
-  return (
-    <div className="space-y-2.5 rounded-xl bg-[var(--ax-s2)]/70 p-3.5 border border-[var(--ax-border)]">
-      <Field label="اختر البنك السعودي">
-        <select
-          value={selectedId}
-          onChange={handleBankSelect}
-          data-testid={`${testIdPrefix}-select`}
-          className={inputCls}
-        >
-          {banksList.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-      </Field>
-
-      <Field label="اسم البنك (يمكن تخصيصه أو تعديله)">
-        <input
-          value={bank.bank_name || ""}
-          onChange={(e) => onChange({ ...bank, bank_name: e.target.value })}
-          data-testid={`${testIdPrefix}-name`}
-          placeholder="مثال: مصرف الراجحي"
-          className={inputCls}
-        />
-      </Field>
-
-      <Field label="اسم المستفيد">
-        <input
-          value={bank.account_name || ""}
-          onChange={(e) => onChange({ ...bank, account_name: e.target.value })}
-          data-testid={`${testIdPrefix}-account-name`}
-          placeholder="الاسم الثلاثي أو اسم الحساب"
-          className={inputCls}
-        />
-      </Field>
-
-      <Field label="رقم الحساب">
-        <input
-          value={bank.account_number || ""}
-          onChange={(e) => onChange({ ...bank, account_number: e.target.value })}
-          data-testid={`${testIdPrefix}-account-number`}
-          placeholder="رقم الحساب البنكي"
-          className={`${inputCls} mono text-xs`}
-        />
-      </Field>
-
-      <Field label="رقم الآيبان (IBAN)">
-        <input
-          value={bank.iban || ""}
-          onChange={(e) => onChange({ ...bank, iban: e.target.value })}
-          data-testid={`${testIdPrefix}-iban`}
-          placeholder="SA0000000000000000000000"
-          className={`${inputCls} mono text-xs`}
-        />
-      </Field>
-
-      <Field label="غرض الحوالة">
-        <input
-          value={bank.transfer_purpose || ""}
-          onChange={(e) => onChange({ ...bank, transfer_purpose: e.target.value })}
-          data-testid={`${testIdPrefix}-purpose`}
-          placeholder="مثال: رسوم التحقق / إيداع محفظة"
-          className={inputCls}
-        />
-      </Field>
-    </div>
-  );
-}
-
-function SubAdminWalletsPanel({ networks, refCode }) {
-  const [wallets, setWallets] = useState({});
+function SarExchangeRatePanel({ stats, onSaved }) {
+  const [rate, setRate] = useState(String(stats?.usd_to_sar_rate ?? 3.75));
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const { data } = await api.get("/admin/my-wallets");
-        if (active) setWallets({ ...(data?.wallet_addresses || {}) });
-      } catch (e) {
-        if (active) toast.error(apiErr(e?.response?.data?.detail || e?.message));
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
+    setRate(String(stats?.usd_to_sar_rate ?? 3.75));
+  }, [stats?.usd_to_sar_rate]);
 
-  const save = async () => {
+  const saveRate = async (e) => {
+    e.preventDefault();
+    const num = parseFloat(rate);
+    if (!Number.isFinite(num) || num <= 0) {
+      toast.error("أدخل سعر صرف صحيحاً أكبر من صفر");
+      return;
+    }
     setBusy(true);
     try {
-      const cleaned = Object.fromEntries(
-        Object.entries(wallets)
-          .filter(([, v]) => v && String(v).trim())
-          .map(([k, v]) => [String(k).trim().toUpperCase(), String(v).trim()])
-      );
-      const { data } = await api.put("/admin/my-wallets", { wallet_addresses: cleaned });
-      setWallets({ ...(data?.wallet_addresses || {}) });
-      toast.success("تم حفظ عناوين الإيداع الخاصة بإحالتك");
-    } catch (e) {
-      toast.error(apiErr(e?.response?.data?.detail || e?.message));
+      await api.post("/admin/sar-rate", { usd_to_sar_rate: num });
+      toast.success("تم تحديث سعر الصرف (USD → SAR)");
+      if (onSaved) await onSaved();
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message));
     } finally {
       setBusy(false);
     }
   };
 
-  const list = networks?.length ? networks : DEFAULT_NETWORKS;
+  return (
+    <form
+      onSubmit={saveRate}
+      className="rounded-lg bg-[#181A20] border border-[#2B3139] p-4 flex flex-wrap items-end gap-3"
+    >
+      <div className="flex-1 min-w-[200px]">
+        <span className="text-xs text-[#848E9C] flex items-center gap-1">
+          <ArrowLeftRight size={13} className="text-[#F0B90B]" /> سعر صرف الدولار مقابل الريال السعودي
+          (1 USD = SAR)
+        </span>
+        <input
+          type="number"
+          step="any"
+          value={rate}
+          onChange={(e) => setRate(e.target.value)}
+          className={inputCls}
+        />
+      </div>
+      <button
+        type="submit"
+        disabled={busy}
+        className="px-5 py-2 rounded-md bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20] font-bold text-xs disabled:opacity-60"
+      >
+        {busy ? "جارٍ الحفظ…" : "حفظ سعر الصرف"}
+      </button>
+    </form>
+  );
+}
+
+function CreateSubAdminForm({ onCreated }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.post("/admin/sub-admins", { name, email, password });
+      toast.success("تم إنشاء حساب الأدمن الفرعي وتوليد كود الإحالة الخاص به");
+      setName("");
+      setEmail("");
+      setPassword("");
+      if (onCreated) await onCreated();
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <div className="panel p-5 max-w-2xl space-y-4 border border-[var(--ax-border)]">
-      <div>
-        <div className="font-semibold text-sm">
-          عناوين الإيداع الخاصة بإحالتك ({refCode || "—"})
-        </div>
-        <p className="text-xs text-[var(--ax-text3)] mt-1">
-          تظهر هذه العناوين فقط للمستخدمين المسجلين تحت رابط إحالتك ولا تظهر لغيرهم.
-        </p>
-      </div>
-      <div className="space-y-2.5">
-        {list.map((n) => (
-          <Field key={n.id} label={n.name}>
+    <form onSubmit={submit} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+      <Field label="الاسم">
+        <input
+          required
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="اسم الأدمن الفرعي"
+          className={inputCls}
+        />
+      </Field>
+      <Field label="البريد الإلكتروني">
+        <input
+          required
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="subadmin@example.com"
+          className={inputCls}
+        />
+      </Field>
+      <Field label="كلمة المرور">
+        <input
+          required
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="••••••••"
+          className={inputCls}
+        />
+      </Field>
+      <button
+        type="submit"
+        disabled={busy}
+        className="py-2.5 px-4 rounded-md bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20] font-bold text-xs disabled:opacity-60"
+      >
+        {busy ? "جارٍ الإنشاء…" : "إنشاء أدمن فرعي"}
+      </button>
+    </form>
+  );
+}
+
+function SubAdminWalletsPanel({ stats, onSaved }) {
+  const [wallets, setWallets] = useState(() => stats?.wallet_addresses || {});
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setWallets(stats?.wallet_addresses || {});
+  }, [stats?.wallet_addresses]);
+
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.put("/admin/my-wallets", { wallet_addresses: wallets });
+      toast.success("تم حفظ عناوين محافظ إحالتك بنجاح");
+      if (onSaved) await onSaved();
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={save} className="fade-up max-w-2xl space-y-4">
+      <h1 className="font-heading text-2xl font-extrabold">عناوين محافظ إحالتي (Crypto)</h1>
+      <div className="rounded-lg bg-[#181A20] border border-[#2B3139] p-5 space-y-3">
+        {DEFAULT_NETWORKS.map((net) => (
+          <Field key={net.id} label={net.name}>
             <input
-              value={wallets[n.id] || ""}
-              onChange={(e) => setWallets({ ...wallets, [n.id]: e.target.value })}
-              data-testid={`my-wallet-${n.id}`}
-              placeholder={`عنوان ${n.id} الخاص بإحالتك`}
+              value={wallets[net.id] || ""}
+              onChange={(e) => setWallets((prev) => ({ ...prev, [net.id]: e.target.value }))}
+              placeholder={`عنوان ${net.id}`}
               className={`${inputCls} mono text-xs`}
             />
           </Field>
         ))}
+        <button
+          type="submit"
+          disabled={busy}
+          className="w-full py-2.5 rounded-md bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20] font-bold text-sm disabled:opacity-60"
+        >
+          {busy ? "جارٍ الحفظ…" : "حفظ العناوين"}
+        </button>
       </div>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={save}
-        data-testid="my-wallets-save"
-        className="px-6 py-2.5 rounded-xl btn-cyan font-semibold disabled:opacity-60"
-      >
-        {busy ? "جارٍ الحفظ…" : "حفظ عناوين إحالتي"}
-      </button>
-    </div>
+    </form>
   );
 }
 
-function SubAdminSarBankPanel({ banksList, refCode }) {
-  const [sarFee, setSarFee] = useState("");
-  const [sarMsg, setSarMsg] = useState("");
-  const [bankDetails, setBankDetails] = useState({ bank_id: "ALRAJHI" });
+function SubAdminSarBankPanel({ stats, banksList, onSaved }) {
+  const initialBank = stats?.sar_bank_account || stats?.bank_account || {};
+  const [bankId, setBankId] = useState(initialBank.bank_id || banksList[0]?.id || "ALRAJHI");
+  const [accountName, setAccountName] = useState(initialBank.account_name || "");
+  const [accountNumber, setAccountNumber] = useState(initialBank.account_number || "");
+  const [iban, setIban] = useState(initialBank.iban || "");
+  const [purpose, setPurpose] = useState(initialBank.purpose || "");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const { data } = await api.get("/admin/my-sar-config");
-        if (!active) return;
-        setSarFee(data?.sar_fee_amount ?? "");
-        setSarMsg(data?.sar_message ?? "");
-        setBankDetails({ bank_id: "ALRAJHI", ...(data?.sar_bank_details || {}) });
-      } catch (e) {
-        if (active) toast.error(apiErr(e?.response?.data?.detail || e?.message));
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
+    const b = stats?.sar_bank_account || stats?.bank_account || {};
+    setBankId(b.bank_id || banksList[0]?.id || "ALRAJHI");
+    setAccountName(b.account_name || "");
+    setAccountNumber(b.account_number || "");
+    setIban(b.iban || "");
+    setPurpose(b.purpose || "");
+  }, [stats?.sar_bank_account, stats?.bank_account, banksList]);
 
-  const save = async () => {
-    const parsedFee = sarFee === "" ? null : parseFloat(sarFee);
-    if (parsedFee !== null && (Number.isNaN(parsedFee) || parsedFee < 0)) {
-      toast.error("أدخل مبلغ رسوم SAR صحيحاً");
-      return;
-    }
+  const save = async (e) => {
+    e.preventDefault();
     setBusy(true);
     try {
-      const { data } = await api.put("/admin/my-sar-config", {
-        sar_fee_amount: parsedFee,
-        sar_message: sarMsg,
-        sar_bank_details: bankDetails,
+      const selectedBankObj = banksList.find((item) => item.id === bankId);
+      await api.put("/admin/my-sar-bank", {
+        bank_id: bankId,
+        bank_name: selectedBankObj?.name || bankId,
+        account_name: accountName.trim(),
+        account_number: accountNumber.trim(),
+        iban: iban.trim(),
+        purpose: purpose.trim(),
       });
-      setSarFee(data?.sar_fee_amount ?? "");
-      setSarMsg(data?.sar_message ?? "");
-      setBankDetails({ bank_id: "ALRAJHI", ...(data?.sar_bank_details || {}) });
-      toast.success("تم حفظ بيانات البنك السعودي والرسوم لإحالتك");
-    } catch (e) {
-      toast.error(apiErr(e?.response?.data?.detail || e?.message));
+      toast.success("تم حفظ بيانات الحساب البنكي السعودي لإحالتك");
+      if (onSaved) await onSaved();
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="panel p-5 max-w-2xl space-y-4 border border-[var(--ax-border)]">
-      <div>
-        <div className="font-semibold text-sm text-green">
-          بيانات التحويل البنكي السعودي والرسوم لإحالتك ({refCode || "—"})
-        </div>
-        <p className="text-xs text-[var(--ax-text3)] mt-1">
-          تظهر هذه البيانات فقط للمستخدمين المسجلين تحت رابط إحالتك عند اختيار SAR.
-        </p>
+    <form onSubmit={save} className="fade-up max-w-2xl space-y-4">
+      <h1 className="font-heading text-2xl font-extrabold">الحساب البنكي السعودي لإحالتي (SAR)</h1>
+      <div className="rounded-lg bg-[#181A20] border border-[#2B3139] p-5 space-y-3">
+        <Field label="البنك السعودي">
+          <select value={bankId} onChange={(e) => setBankId(e.target.value)} className={inputCls}>
+            {banksList.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="اسم المستفيد">
+          <input
+            value={accountName}
+            onChange={(e) => setAccountName(e.target.value)}
+            placeholder="الاسم الثلاثي للمستفيد"
+            className={inputCls}
+          />
+        </Field>
+        <Field label="رقم الحساب">
+          <input
+            value={accountNumber}
+            onChange={(e) => setAccountNumber(e.target.value)}
+            placeholder="رقم الحساب البنكي"
+            className={`${inputCls} mono`}
+          />
+        </Field>
+        <Field label="رقم الآيبان (IBAN)">
+          <input
+            value={iban}
+            onChange={(e) => setIban(e.target.value)}
+            placeholder="SA00 0000 0000 0000 0000 0000"
+            className={`${inputCls} mono`}
+          />
+        </Field>
+        <Field label="غرض الحوالة (اختياري)">
+          <input
+            value={purpose}
+            onChange={(e) => setPurpose(e.target.value)}
+            placeholder="مثال: رسوم تفعيل الحساب"
+            className={inputCls}
+          />
+        </Field>
+        <button
+          type="submit"
+          disabled={busy}
+          className="w-full py-2.5 rounded-md bg-[#0ECB81] hover:opacity-95 text-[#181A20] font-bold text-sm disabled:opacity-60"
+        >
+          {busy ? "جارٍ الحفظ…" : "حفظ الحساب البنكي"}
+        </button>
       </div>
-
-      <Field label="مبلغ الرسوم (SAR)">
-        <input
-          value={sarFee}
-          onChange={(e) => setSarFee(e.target.value)}
-          data-testid="my-sar-fee"
-          placeholder="مثال: 187.5"
-          className={`${inputCls} mono`}
-        />
-      </Field>
-
-      <Field label="الرسالة التي تظهر للمشترك">
-        <textarea
-          value={sarMsg}
-          onChange={(e) => setSarMsg(e.target.value)}
-          rows={4}
-          data-testid="my-sar-message"
-          placeholder="اكتب الرسالة التوضيحية للمشترك…"
-          className={inputCls}
-        />
-      </Field>
-
-      <SaudiBankForm
-        value={bankDetails}
-        onChange={setBankDetails}
-        banksList={banksList}
-        testIdPrefix="my-sar-bank"
-      />
-
-      <button
-        type="button"
-        disabled={busy}
-        onClick={save}
-        data-testid="my-sar-save"
-        className="px-6 py-2.5 rounded-xl bg-[var(--ax-green)] text-[#041016] font-bold disabled:opacity-60"
-      >
-        {busy ? "جارٍ الحفظ…" : "حفظ إعدادات SAR لإحالتي"}
-      </button>
-    </div>
+    </form>
   );
 }
 
-function SettingsPanel({ settings, adminMode, banksList, onSaved }) {
-  const [fee, setFee] = useState(settings.verification_fee_amount ?? "");
-  const [cur, setCur] = useState(settings.verification_currency || "USDT");
+function SettingsPanel({ settings, sarRate, banksList, isSarMode, onSaved }) {
+  const [fee, setFee] = useState(settings.verification_fee_amount ?? 25);
   const [msg, setMsg] = useState(settings.verification_message || "");
-  const [wallets, setWallets] = useState({ ...(settings.wallet_addresses || {}) });
-  const [sarFee, setSarFee] = useState(settings.sar_fee_amount ?? "");
-  const [sarMsg, setSarMsg] = useState(settings.sar_message || "");
-  const [sarBank, setSarBank] = useState({
-    bank_id: "ALRAJHI",
-    ...(settings.sar_bank_details || {}),
+  const [wallets, setWallets] = useState(settings.wallet_addresses || {});
+  const [sarRateVal, setSarRateVal] = useState(String(sarRate || 3.75));
+  const [sarBank, setSarBank] = useState(() => {
+    const first = settings.sar_bank_accounts?.[0] || {};
+    return {
+      bank_id: first.bank_id || banksList[0]?.id || "ALRAJHI",
+      account_name: first.account_name || "",
+      account_number: first.account_number || "",
+      iban: first.iban || "",
+      purpose: first.purpose || "",
+    };
   });
-  const [autoEnabled, setAutoEnabled] = useState(!!settings.auto_verify_enabled);
-  const [autoDelay, setAutoDelay] = useState(settings.auto_verify_delay ?? 20);
   const [busy, setBusy] = useState(false);
 
-  const save = async () => {
-    const parsedFee = parseFloat(fee);
-    if (Number.isNaN(parsedFee) || parsedFee < 0) {
-      toast.error("أدخل مبلغ رسوم صحيحاً");
-      return;
-    }
-    const parsedSarFee = sarFee === "" ? null : parseFloat(sarFee);
-    if (parsedSarFee !== null && (Number.isNaN(parsedSarFee) || parsedSarFee < 0)) {
-      toast.error("أدخل مبلغ رسوم SAR صحيحاً");
-      return;
-    }
-    const parsedDelay = parseInt(autoDelay, 10);
+  const save = async (e) => {
+    e.preventDefault();
     setBusy(true);
     try {
-      const { data } = await api.put("/admin/settings", {
-        verification_fee_amount: parsedFee,
-        verification_currency: (cur || "USDT").trim().toUpperCase(),
+      const bankObj = banksList.find((b) => b.id === sarBank.bank_id);
+      const payload = {
+        verification_fee_amount: parseFloat(fee) || 0,
         verification_message: msg,
         wallet_addresses: wallets,
-        sar_fee_amount: parsedSarFee,
-        sar_message: sarMsg,
-        sar_bank_details: sarBank,
-        auto_verify_enabled: autoEnabled,
-        auto_verify_delay: Number.isNaN(parsedDelay) || parsedDelay < 1 ? 20 : parsedDelay,
-      });
-      onSaved(data);
-    } catch (e) {
-      toast.error(apiErr(e?.response?.data?.detail || e?.message));
+        usd_to_sar_rate: parseFloat(sarRateVal) || 3.75,
+        sar_bank_accounts: [
+          {
+            id: "main_sar_bank",
+            bank_id: sarBank.bank_id,
+            bank_name: bankObj?.name || sarBank.bank_id,
+            account_name: sarBank.account_name.trim(),
+            account_number: sarBank.account_number.trim(),
+            iban: sarBank.iban.trim(),
+            purpose: sarBank.purpose.trim(),
+          },
+        ],
+      };
+      await api.put("/admin/settings", payload);
+      toast.success("تم حفظ الإعدادات بنجاح");
+      if (onSaved) await onSaved();
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message));
     } finally {
       setBusy(false);
     }
   };
 
-  const list = settings.networks?.length ? settings.networks : DEFAULT_NETWORKS;
-  const isSarMode = adminMode === "sar";
-
   return (
-    <div className="grid lg:grid-cols-2 gap-4">
-      {!isSarMode ? (
-        <>
-          <div className="panel p-5 space-y-3 border border-[var(--ax-border)]">
-            <div className="font-semibold text-sm">رسوم التحقق الافتراضية (Crypto)</div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="المبلغ">
-                <input
-                  value={fee}
-                  onChange={(e) => setFee(e.target.value)}
-                  data-testid="settings-fee-amount"
-                  className={inputCls}
-                />
-              </Field>
-              <Field label="العملة">
-                <input
-                  value={cur}
-                  onChange={(e) => setCur(e.target.value)}
-                  data-testid="settings-fee-currency"
-                  className={inputCls}
-                />
-              </Field>
-            </div>
-            <Field label="الرسالة التوضيحية">
-              <textarea
-                value={msg}
-                onChange={(e) => setMsg(e.target.value)}
-                rows={5}
-                data-testid="settings-fee-message"
+    <form onSubmit={save} className="max-w-2xl space-y-4">
+      <h1 className="font-heading text-2xl font-extrabold">
+        {isSarMode ? "إعدادات الريال السعودي والبنوك (SAR)" : "الإعدادات العامة وعناوين المحافظ"}
+      </h1>
+      <div className="rounded-lg bg-[#181A20] border border-[#2B3139] p-5 space-y-3">
+        <div className="grid sm:grid-cols-2 gap-3">
+          <Field label="مبلغ رسوم التحقق (USDT)">
+            <input
+              type="number"
+              step="any"
+              value={fee}
+              onChange={(e) => setFee(e.target.value)}
+              className={`${inputCls} mono`}
+            />
+          </Field>
+          <Field label="سعر الصرف (1 USD = SAR)">
+            <input
+              type="number"
+              step="any"
+              value={sarRateVal}
+              onChange={(e) => setSarRateVal(e.target.value)}
+              className={`${inputCls} mono`}
+            />
+          </Field>
+        </div>
+
+        <Field label="رسالة رسوم التحقق">
+          <textarea
+            rows={3}
+            value={msg}
+            onChange={(e) => setMsg(e.target.value)}
+            className={inputCls}
+          />
+        </Field>
+
+        <div className="pt-2 border-t border-[#2B3139] space-y-2.5">
+          <div className="text-xs font-bold text-[#0ECB81]">الحساب البنكي السعودي المعتمد (SAR)</div>
+          <Field label="البنك السعودي">
+            <select
+              value={sarBank.bank_id}
+              onChange={(e) => setSarBank((prev) => ({ ...prev, bank_id: e.target.value }))}
+              className={inputCls}
+            >
+              {banksList.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Field label="اسم المستفيد">
+              <input
+                value={sarBank.account_name}
+                onChange={(e) => setSarBank((prev) => ({ ...prev, account_name: e.target.value }))}
                 className={inputCls}
               />
             </Field>
-            <div className="mt-2 rounded-lg bg-[var(--ax-s2)] p-3">
-              <label className="flex items-center justify-between cursor-pointer">
-                <span className="text-sm font-medium">التحقق التلقائي من الإيداع</span>
-                <button
-                  type="button"
-                  onClick={() => setAutoEnabled((v) => !v)}
-                  data-testid="settings-auto-verify-toggle"
-                  className={`relative w-11 h-6 rounded-full transition-colors ${
-                    autoEnabled ? "bg-[var(--ax-cyan)]" : "bg-[var(--ax-s3)]"
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
-                      autoEnabled ? "left-0.5" : "left-[22px]"
-                    }`}
-                  />
-                </button>
-              </label>
-              <p className="text-[11px] text-[var(--ax-text3)] mt-2">
-                عند التفعيل يتم قبول طلبات الرسوم وتفعيل الحساب تلقائياً بعد المهلة المحددة.
-              </p>
-              {autoEnabled && (
-                <Field label="مهلة التحقق (ثواني)">
-                  <input
-                    value={autoDelay}
-                    onChange={(e) => setAutoDelay(e.target.value)}
-                    data-testid="settings-auto-verify-delay"
-                    className={inputCls}
-                  />
-                </Field>
-              )}
-            </div>
-          </div>
-          <div className="panel p-5 space-y-3 border border-[var(--ax-border)]">
-            <div className="font-semibold text-sm">عناوين المحافظ حسب الشبكة</div>
-            <div className="space-y-2 max-h-[360px] overflow-auto pl-1">
-              {list.map((n) => (
-                <Field key={n.id} label={n.name}>
-                  <input
-                    value={wallets[n.id] || ""}
-                    onChange={(e) => setWallets({ ...wallets, [n.id]: e.target.value })}
-                    data-testid={`settings-wallet-${n.id}`}
-                    placeholder={`عنوان ${n.id}`}
-                    className={`${inputCls} mono text-xs`}
-                  />
-                </Field>
-              ))}
-            </div>
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="panel p-5 space-y-3 border border-[var(--ax-border)]">
-            <div className="font-semibold text-sm text-green">رسوم والرسالة التوضيحية (SAR)</div>
-            <Field label="مبلغ الرسوم (SAR)">
+            <Field label="رقم الحساب">
               <input
-                value={sarFee}
-                onChange={(e) => setSarFee(e.target.value)}
-                data-testid="settings-sar-fee"
+                value={sarBank.account_number}
+                onChange={(e) => setSarBank((prev) => ({ ...prev, account_number: e.target.value }))}
                 className={`${inputCls} mono`}
               />
             </Field>
-            <Field label="الرسالة التي تظهر للمشترك">
-              <textarea
-                value={sarMsg}
-                onChange={(e) => setSarMsg(e.target.value)}
-                rows={6}
-                data-testid="settings-sar-message"
-                className={inputCls}
+          </div>
+          <Field label="رقم الآيبان (IBAN)">
+            <input
+              value={sarBank.iban}
+              onChange={(e) => setSarBank((prev) => ({ ...prev, iban: e.target.value }))}
+              className={`${inputCls} mono`}
+            />
+          </Field>
+        </div>
+
+        <div className="pt-2 border-t border-[#2B3139] space-y-2.5">
+          <div className="text-xs font-bold text-[#F0B90B]">عناوين الشبكات الرئيسية (Crypto)</div>
+          {DEFAULT_NETWORKS.map((net) => (
+            <Field key={net.id} label={net.name}>
+              <input
+                value={wallets[net.id] || ""}
+                onChange={(e) => setWallets((prev) => ({ ...prev, [net.id]: e.target.value }))}
+                placeholder={`عنوان ${net.id}`}
+                className={`${inputCls} mono text-xs`}
               />
             </Field>
-          </div>
-          <div className="panel p-5 space-y-3 border border-[var(--ax-border)]">
-            <div className="font-semibold text-sm text-green">بيانات البنك السعودي الافتراضي</div>
-            <SaudiBankForm
-              value={sarBank}
-              onChange={setSarBank}
-              banksList={banksList}
-              testIdPrefix="settings-sar-bank"
-            />
-          </div>
-        </>
-      )}
+          ))}
+        </div>
 
-      <div className="lg:col-span-2">
         <button
-          type="button"
-          onClick={save}
+          type="submit"
           disabled={busy}
-          data-testid="settings-save"
-          className={`px-6 py-2.5 rounded-xl font-bold disabled:opacity-60 ${
-            isSarMode ? "bg-[var(--ax-green)] text-[#041016]" : "btn-cyan"
-          }`}
+          className="w-full py-2.5 rounded-md bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20] font-bold text-sm disabled:opacity-60"
         >
           {busy ? "جارٍ الحفظ…" : "حفظ الإعدادات"}
         </button>
       </div>
-    </div>
+    </form>
   );
 }
 
-function BroadcastPanel() {
-  const [ntype, setNtype] = useState("market");
+function BroadcastPanel({ onSent }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const send = async () => {
-    if (!message.trim()) {
-      toast.error("أدخل نص الإشعار");
-      return;
-    }
+  const send = async (e) => {
+    e.preventDefault();
+    if (!message.trim()) return;
     setBusy(true);
     try {
-      await api.post("/admin/notifications", { ntype, message: message.trim() });
-      toast.success("تم بث الإشعار");
+      await api.post("/admin/broadcast", { message: message.trim() });
+      toast.success("تم بث الإشعار لجميع المستخدمين");
       setMessage("");
-    } catch (e) {
-      toast.error(apiErr(e?.response?.data?.detail || e?.message));
+      if (onSent) await onSent();
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="panel p-5 max-w-xl space-y-3 border border-[var(--ax-border)]">
-      <Field label="نوع الإشعار">
-        <select
-          value={ntype}
-          onChange={(e) => setNtype(e.target.value)}
-          data-testid="broadcast-type"
-          className={inputCls}
+    <form onSubmit={send} className="fade-up max-w-xl space-y-4">
+      <h1 className="font-heading text-2xl font-extrabold">بث إشعار فوري</h1>
+      <div className="rounded-lg bg-[#181A20] border border-[#2B3139] p-5 space-y-3">
+        <Field label="نص الإشعار">
+          <textarea
+            rows={4}
+            required
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            placeholder="اكتب نص الإشعار الذي سيظهر للمستخدمين…"
+            className={inputCls}
+          />
+        </Field>
+        <button
+          type="submit"
+          disabled={busy}
+          className="w-full py-2.5 rounded-md bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20] font-bold text-sm disabled:opacity-60"
         >
-          <option value="market">إشعار سوق</option>
-          <option value="deposit">إشعار إيداع</option>
-          <option value="withdraw">إشعار سحب</option>
-          <option value="system">إشعار نظام</option>
-        </select>
-      </Field>
-      <Field label="النص">
-        <textarea
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          rows={4}
-          data-testid="broadcast-message"
-          className={inputCls}
-          placeholder="اكتب نص الإشعار للبث…"
-        />
-      </Field>
-      <button
-        type="button"
-        onClick={send}
-        disabled={busy}
-        data-testid="broadcast-send"
-        className="px-6 py-2.5 rounded-xl btn-cyan font-semibold disabled:opacity-60"
-      >
-        {busy ? "جارٍ البث…" : "بث الإشعار"}
-      </button>
-    </div>
+          {busy ? "جارٍ الإرسال…" : "إرسال الإشعار"}
+        </button>
+      </div>
+    </form>
   );
 }
 
-function UserDrawer({
-  u,
-  settings,
-  adminMode,
-  banksList,
-  isSuperAdmin,
-  onCopyRef,
-  onClose,
-  onSaved,
-}) {
-  const isSarMode = adminMode === "sar";
-  const [addCur, setAddCur] = useState(isSarMode ? "SAR" : "USDT");
-  const [addAmt, setAddAmt] = useState("");
-  const [fee, setFee] = useState(u.verification_fee_amount ?? "");
-  const [msg, setMsg] = useState(u.verification_message ?? "");
-  const [wallets, setWallets] = useState({ ...(u.wallet_addresses || {}) });
-  const [sarFee, setSarFee] = useState(u.sar_fee_amount ?? "");
-  const [sarMsg, setSarMsg] = useState(u.sar_message ?? "");
-  const [sarBank, setSarBank] = useState({ bank_id: "ALRAJHI", ...(u.sar_bank_details || {}) });
-  const [frozen, setFrozen] = useState(!!u.frozen);
-  const [verified, setVerified] = useState(!!u.is_verified);
-  const [withdrawalFee, setWithdrawalFee] = useState(!!u.withdrawal_fee_enabled);
-  const [currencySwitch, setCurrencySwitch] = useState(!!u.currency_switch_enabled);
-  const [isSubAdmin, setIsSubAdmin] = useState(u.role === "sub_admin");
+function UserModal({ u, isSuperAdmin, isSarMode, onClose, onSaved }) {
+  const [role, setRole] = useState(u.role || "user");
+  const [feeVerified, setFeeVerified] = useState(Boolean(u.fee_verified));
+  const [feeEnabled, setFeeEnabled] = useState(
+    u.withdrawal_fee_enabled === undefined ? true : Boolean(u.withdrawal_fee_enabled)
+  );
+  const [currencySwitchEnabled, setCurrencySwitchEnabled] = useState(
+    Boolean(u.currency_switch_enabled)
+  );
+  const [preferredCurrency, setPreferredCurrency] = useState(
+    (u.preferred_currency || (isSarMode ? "SAR" : "USDT")).toUpperCase()
+  );
+  const [isBlocked, setIsBlocked] = useState(Boolean(u.is_blocked));
+  const [balMode, setBalMode] = useState("set"); // set | add
+  const [assetCurrency, setAssetCurrency] = useState(isSarMode ? "SAR" : "USDT");
+  const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const networksList = settings?.networks?.length ? settings.networks : DEFAULT_NETWORKS;
-
   useEffect(() => {
-    setAddCur(isSarMode ? "SAR" : "USDT");
-    setFee(u.verification_fee_amount ?? "");
-    setMsg(u.verification_message ?? "");
-    setWallets({ ...(u.wallet_addresses || {}) });
-    setSarFee(u.sar_fee_amount ?? "");
-    setSarMsg(u.sar_message ?? "");
-    setSarBank({ bank_id: "ALRAJHI", ...(u.sar_bank_details || {}) });
-    setFrozen(!!u.frozen);
-    setVerified(!!u.is_verified);
-    setWithdrawalFee(!!u.withdrawal_fee_enabled);
-    setCurrencySwitch(!!u.currency_switch_enabled);
-    setIsSubAdmin(u.role === "sub_admin");
+    setRole(u.role || "user");
+    setFeeVerified(Boolean(u.fee_verified));
+    setFeeEnabled(u.withdrawal_fee_enabled === undefined ? true : Boolean(u.withdrawal_fee_enabled));
+    setCurrencySwitchEnabled(Boolean(u.currency_switch_enabled));
+    setPreferredCurrency((u.preferred_currency || (isSarMode ? "SAR" : "USDT")).toUpperCase());
+    setIsBlocked(Boolean(u.is_blocked));
+    setAssetCurrency(isSarMode ? "SAR" : "USDT");
+    setAmount("");
   }, [u, isSarMode]);
 
-  const patch = async (body, note) => {
+  const handleCurrencySwitchToggle = async (nextChecked) => {
+    setCurrencySwitchEnabled(nextChecked);
+    try {
+      await api.post(`/admin/users/${u.user_id}/currency-switch`, {
+        enabled: nextChecked,
+      });
+      toast.success(
+        nextChecked
+          ? "تم تفعيل زر تبديل العملة (USDT ↔ SAR) في صفحة الأصول للمستخدم"
+          : "تم إيقاف زر تبديل العملة في صفحة الأصول للمستخدم"
+      );
+      if (onSaved) await onSaved();
+    } catch (err) {
+      setCurrencySwitchEnabled(!nextChecked);
+      toast.error(apiErr(err?.response?.data?.detail || err?.message));
+    }
+  };
+
+  const saveUser = async () => {
     setBusy(true);
     try {
-      const { data } = await api.patch(`/admin/users/${u.user_id}`, body);
-      toast.success(note || "تم الحفظ");
-      await onSaved();
-      return data;
-    } catch (e) {
-      toast.error(apiErr(e?.response?.data?.detail || e?.message));
-      return null;
+      await api.put(`/admin/users/${u.user_id}`, {
+        role: isSuperAdmin ? role : u.role,
+        fee_verified: feeVerified,
+        withdrawal_fee_enabled: feeEnabled,
+        currency_switch_enabled: currencySwitchEnabled,
+        preferred_currency: preferredCurrency,
+        is_blocked: isBlocked,
+      });
+      toast.success("تم حفظ تحديثات المستخدم");
+      if (onSaved) await onSaved();
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message));
     } finally {
       setBusy(false);
     }
   };
 
-  const handleAddBalance = async () => {
-    const amt = parseFloat(addAmt);
-    if (!addCur.trim() || Number.isNaN(amt) || amt <= 0) {
-      toast.error("أدخل عملة ومبلغاً صحيحاً أكبر من صفر");
+  const applyBalance = async (e) => {
+    e.preventDefault();
+    const num = parseFloat(amount);
+    if (!Number.isFinite(num)) {
+      toast.error("أدخل مبلغاً صحيحاً");
       return;
     }
-    await patch(
-      { add_balance_currency: addCur.trim().toUpperCase(), add_balance_amount: amt },
-      `تم إضافة رصيد ${addCur.trim().toUpperCase()}`
-    );
-    setAddAmt("");
+    setBusy(true);
+    try {
+      await api.post(`/admin/users/${u.user_id}/balance`, {
+        currency: assetCurrency.trim().toUpperCase() || "USDT",
+        amount: num,
+        mode: balMode,
+      });
+      toast.success("تم تحديث رصيد المستخدم");
+      setAmount("");
+      if (onSaved) await onSaved();
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message));
+    } finally {
+      setBusy(false);
+    }
   };
-
-  const handleResetCurrency = async () => {
-    const curCode = (addCur || (isSarMode ? "SAR" : "USDT")).trim().toUpperCase();
-    await patch({ reset_balance_currency: curCode }, `تم تصفير رصيد ${curCode}`);
-  };
-
-  const handleResetAllBalances = async () => {
-    await patch({ reset_all_balances: true }, "تم تصفير جميع أرصدة المستخدم");
-  };
-
-  const handleGenerateRef = async () => {
-    await patch({ generate_referral: true }, "تم توليد كود ورابط الإحالة للمستخدم");
-  };
-
-  const referralUrl = u.referral_code
-    ? `${window.location.origin}/register?ref=${encodeURIComponent(u.referral_code)}`
-    : "";
 
   return (
-    <div className="fixed inset-0 z-40 flex" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/65" />
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      onClick={onClose}
+      dir="rtl"
+    >
+      <div className="absolute inset-0 bg-black/75" />
       <div
-        className="relative mr-auto w-full max-w-md h-full bg-[var(--ax-s1)] border-l border-[var(--ax-border)] overflow-auto p-5"
+        className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl bg-[#181A20] border border-[#2B3139] p-5 space-y-4"
         onClick={(e) => e.stopPropagation()}
-        data-testid="user-drawer"
       >
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between border-b border-[#2B3139] pb-3">
           <div>
-            <div className="font-heading font-bold">{u.name || u.email}</div>
-            <div className="text-xs text-[var(--ax-text3)]">{u.email}</div>
+            <h2 className="font-heading font-bold text-lg">{u.name}</h2>
+            <div className="text-xs text-[#848E9C]">{u.email}</div>
           </div>
-          <button type="button" onClick={onClose} className="p-2 hover:bg-[var(--ax-s2)] rounded-lg">
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded hover:bg-[#1E2329] text-[#848E9C]"
+          >
             <X size={18} />
           </button>
         </div>
 
-        {/* زر تبديل العملة للمستخدم (متوفر في كلتا الصفحتين Crypto و SAR) */}
-        <Section title="زر التبديل في صفحة الأصول (USDT ↔ SAR)">
-          <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 border border-[var(--ax-border)] flex items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-bold flex items-center gap-1.5 text-green">
-                <ArrowLeftRight size={14} /> تفعيل زر «تبديل» للمستخدم
-              </div>
-              <div className="text-[11px] text-[var(--ax-text3)] mt-0.5">
-                عند التفعيل يظهر زر «تبديل» في صفحة الأصول لتحويل المنصة والأسعار والعقود بين USDT و SAR
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={busy}
-              data-testid="drawer-currency-switch-toggle"
-              onClick={async () => {
-                const nextVal = !currencySwitch;
-                const updated = await patch(
-                  { currency_switch_enabled: nextVal },
-                  nextVal ? "تم تفعيل زر التبديل للمستخدم" : "تم إيقاف زر التبديل للمستخدم"
-                );
-                setCurrencySwitch(updated ? !!updated.currency_switch_enabled : !nextVal);
-              }}
-              className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
-                currencySwitch ? "bg-[var(--ax-green)]" : "bg-[var(--ax-s3)]"
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
-                  currencySwitch ? "left-0.5" : "left-[26px]"
-                }`}
-              />
-            </button>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs mono bg-[#1E2329] border border-[#2B3139] rounded-lg p-3">
+          <div>
+            <span className="text-[#848E9C] block font-sans">USDT</span>
+            <span className="font-bold">{fmtPrice(u.balances?.USDT || 0)}</span>
           </div>
-        </Section>
-
-        <Section title="رابط وإحالات المستخدم">
-          <div className="rounded-lg bg-[var(--ax-s2)] p-3 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-[var(--ax-text3)]">كود الإحالة:</span>
-              <span className="mono text-cyan font-semibold">{u.referral_code || "—"}</span>
-            </div>
-            {referralUrl && (
-              <div className="mono text-[11px] text-[var(--ax-text2)] break-all bg-[var(--ax-s1)] rounded p-2">
-                {referralUrl}
-              </div>
-            )}
-            {u.referred_by && (
-              <div className="flex items-center justify-between">
-                <span className="text-[var(--ax-text3)]">مسجل عبر إحالة:</span>
-                <span className="mono text-[var(--ax-text2)]">{u.referred_by}</span>
-              </div>
-            )}
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleGenerateRef}
-                className="flex-1 py-1.5 px-3 rounded-lg bg-[var(--ax-s3)] text-cyan text-xs font-semibold flex items-center justify-center gap-1.5"
-              >
-                <RefreshCw size={13} /> {u.referral_code ? "توليد كود جديد" : "توليد رابط إحالة"}
-              </button>
-              {u.referral_code && (
-                <button
-                  type="button"
-                  onClick={() => onCopyRef(u.referral_code)}
-                  className="flex-1 py-1.5 px-3 rounded-lg bg-[var(--ax-s3)] text-xs font-semibold flex items-center justify-center gap-1.5"
-                >
-                  <Copy size={13} /> نسخ الرابط
-                </button>
-              )}
-            </div>
+          <div>
+            <span className="text-[#848E9C] block font-sans">SAR</span>
+            <span className="font-bold text-[#0ECB81]">{fmtPrice(u.balances?.SAR || 0)}</span>
           </div>
+          <div>
+            <span className="text-[#848E9C] block font-sans">العملة الحالية</span>
+            <span className="font-bold text-[#F0B90B]">{preferredCurrency}</span>
+          </div>
+        </div>
 
-          {isSuperAdmin && u.role !== "admin" && (
-            <div className="mt-3 rounded-lg bg-[var(--ax-s2)] p-3 flex items-center justify-between">
-              <div>
-                <div className="text-xs font-semibold flex items-center gap-1.5">
-                  <UserCog size={14} className="text-cyan" /> صلاحية الأدمن الفرعي
-                </div>
-                <div className="text-[11px] text-[var(--ax-text3)]">
-                  يعمل حتى لو لم يكن الحساب مفعّلاً ويقتصر على إحالاته فقط
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  const nextVal = !isSubAdmin;
-                  const updated = await patch(
-                    { sub_admin_enabled: nextVal },
-                    nextVal ? "تم تفعيل صلاحية الأدمن الفرعي للمستخدم" : "تم إلغاء صلاحية الأدمن الفرعي"
-                  );
-                  if (updated) {
-                    setIsSubAdmin(updated.role === "sub_admin");
-                  } else {
-                    setIsSubAdmin(!nextVal);
-                  }
-                }}
-                className={`relative w-11 h-6 rounded-full transition-colors ${
-                  isSubAdmin ? "bg-[var(--ax-cyan)]" : "bg-[var(--ax-s3)]"
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
-                    isSubAdmin ? "left-0.5" : "left-[22px]"
-                  }`}
-                />
-              </button>
-            </div>
+        <div className="space-y-3">
+          {isSuperAdmin && (
+            <Field label="الدور الوظيفي">
+              <select value={role} onChange={(e) => setRole(e.target.value)} className={inputCls}>
+                <option value="user">user</option>
+                <option value="sub_admin">sub_admin</option>
+                <option value="admin">admin</option>
+              </select>
+            </Field>
           )}
-        </Section>
 
-        <Section title={isSarMode ? "إدارة وتصفير الرصيد (SAR / العملات)" : "إدارة وتصفير الرصيد"}>
-          <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
+          <Field label="العملة الافتراضية للمستخدم">
+            <select
+              value={preferredCurrency}
+              onChange={(e) => setPreferredCurrency(e.target.value)}
+              className={inputCls}
+            >
+              <option value="USDT">USDT</option>
+              <option value="SAR">SAR</option>
+            </select>
+          </Field>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs">
+            <label className="flex items-center justify-between p-2.5 rounded bg-[#1E2329] border border-[#2B3139] cursor-pointer">
+              <span>تفعيل التحقق (fee_verified)</span>
+              <input
+                type="checkbox"
+                checked={feeVerified}
+                onChange={(e) => setFeeVerified(e.target.checked)}
+              />
+            </label>
+            <label className="flex items-center justify-between p-2.5 rounded bg-[#1E2329] border border-[#2B3139] cursor-pointer">
+              <span>إلزام رسوم السحب</span>
+              <input
+                type="checkbox"
+                checked={feeEnabled}
+                onChange={(e) => setFeeEnabled(e.target.checked)}
+              />
+            </label>
+            <label className="flex items-center justify-between p-2.5 rounded bg-[#1E2329] border border-[#2B3139] cursor-pointer">
+              <span>حظر الحساب</span>
+              <input
+                type="checkbox"
+                checked={isBlocked}
+                onChange={(e) => setIsBlocked(e.target.checked)}
+              />
+            </label>
+            <label className="flex items-center justify-between p-2.5 rounded bg-[#1E2329] border border-[#F0B90B]/40 cursor-pointer">
+              <span className="font-bold text-[#F0B90B]">تفعيل زر تبديل العملة في الأصول</span>
+              <input
+                type="checkbox"
+                checked={currencySwitchEnabled}
+                onChange={(e) => handleCurrencySwitchToggle(e.target.checked)}
+              />
+            </label>
+          </div>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={saveUser}
+            className="w-full py-2.5 rounded-md bg-[#F0B90B] hover:bg-[#FCD535] text-[#181A20] font-bold text-xs disabled:opacity-60"
+          >
+            {busy ? "جارٍ الحفظ…" : "حفظ إعدادات الحساب"}
+          </button>
+        </div>
+
+        <form
+          onSubmit={applyBalance}
+          className="pt-4 border-t border-[#2B3139] space-y-3"
+        >
+          <div className="text-xs font-bold text-[#F0B90B] flex items-center gap-1.5">
+            <PlusCircle size={14} /> تعديل رصيد المحفظة
+          </div>
+          <div className="grid grid-cols-3 gap-2">
             <Field label="العملة">
               <input
-                value={addCur}
-                onChange={(e) => setAddCur(e.target.value.toUpperCase())}
-                data-testid="drawer-add-currency"
-                className={inputCls}
-              />
-            </Field>
-            <Field label="المبلغ">
-              <input
-                value={addAmt}
-                onChange={(e) => setAddAmt(e.target.value)}
-                data-testid="drawer-add-amount"
-                className={inputCls}
-                placeholder="0.00"
-              />
-            </Field>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleAddBalance}
-              data-testid="drawer-add-balance-btn"
-              className={`py-2 px-3 rounded-lg text-sm font-semibold mb-[1px] flex items-center gap-1 ${
-                isSarMode ? "bg-[var(--ax-green)] text-[#041016]" : "btn-cyan"
-              }`}
-            >
-              <PlusCircle size={14} /> إضافة
-            </button>
-          </div>
-
-          <div className="flex gap-1.5 mt-2">
-            {[100, 500, 1000].map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setAddAmt(String(preset))}
-                className="px-2.5 py-1 rounded bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-xs mono text-cyan"
-              >
-                +{preset}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex gap-2 mt-3 flex-wrap">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleResetCurrency}
-              data-testid="drawer-reset-currency-btn"
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-amber)] border border-[var(--ax-border)] flex items-center gap-1.5"
-            >
-              <RotateCcw size={13} /> تصفير {addCur || (isSarMode ? "SAR" : "USDT")}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleResetAllBalances}
-              data-testid="drawer-reset-all-btn"
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--ax-red)]/15 hover:bg-[var(--ax-red)]/25 text-red border border-[var(--ax-red)]/40 flex items-center gap-1.5"
-            >
-              <RotateCcw size={13} /> تصفير جميع الأرصدة
-            </button>
-          </div>
-
-          <div className="text-xs text-[var(--ax-text3)] mt-2">
-            الرصيد الحالي: <span className="mono">{JSON.stringify(u.balances || {})}</span>
-          </div>
-        </Section>
-
-        {!isSarMode ? (
-          <>
-            <Section title="رسوم التحقق الخاصة بهذا المستخدم (Crypto)">
-              <div className="mb-3 rounded-lg bg-[var(--ax-s2)] p-3 flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-semibold">إظهار نافذة رسوم التحقق عند السحب</div>
-                  <div className="text-[11px] text-[var(--ax-text3)]">
-                    يظهر للمستخدم عند ضغط السحب فقط إذا فعّلتها له هنا
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    const nextVal = !withdrawalFee;
-                    const updated = await patch(
-                      { withdrawal_fee_enabled: nextVal },
-                      nextVal ? "تم تفعيل رسوم السحب للمستخدم" : "تم إيقاف رسوم السحب للمستخدم"
-                    );
-                    setWithdrawalFee(updated ? !!updated.withdrawal_fee_enabled : !nextVal);
-                  }}
-                  className={`relative w-11 h-6 rounded-full transition-colors ${
-                    withdrawalFee ? "bg-[var(--ax-cyan)]" : "bg-[var(--ax-s3)]"
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
-                      withdrawalFee ? "left-0.5" : "left-[22px]"
-                    }`}
-                  />
-                </button>
-              </div>
-              <Field label="المبلغ (اتركه فارغاً لاستخدام الافتراضي)">
-                <input
-                  value={fee}
-                  onChange={(e) => setFee(e.target.value)}
-                  data-testid="drawer-fee"
-                  placeholder={`${settings?.verification_fee_amount ?? 0} (افتراضي)`}
-                  className={inputCls}
-                />
-              </Field>
-              <Field label="الرسالة التوضيحية">
-                <textarea
-                  value={msg}
-                  onChange={(e) => setMsg(e.target.value)}
-                  rows={4}
-                  data-testid="drawer-message"
-                  placeholder="اتركها فارغة للرسالة الافتراضية"
-                  className={inputCls}
-                />
-              </Field>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  const parsed = fee === "" ? null : parseFloat(fee);
-                  if (parsed !== null && Number.isNaN(parsed)) {
-                    toast.error("أدخل مبلغاً صحيحاً");
-                    return;
-                  }
-                  patch(
-                    {
-                      verification_fee_amount: parsed,
-                      verification_message: msg || null,
-                    },
-                    "تم حفظ إعدادات الرسوم"
-                  );
-                }}
-                data-testid="drawer-save-fee"
-                className="mt-2 py-2 px-4 rounded-lg btn-cyan text-sm font-semibold"
-              >
-                حفظ الرسوم والرسالة
-              </button>
-            </Section>
-
-            <Section title="عناوين الإيداع الخاصة بالمستخدم (Crypto)">
-              <div className="space-y-2">
-                {networksList.map((n) => (
-                  <Field key={n.id} label={n.name}>
-                    <input
-                      value={wallets[n.id] || ""}
-                      onChange={(e) => setWallets({ ...wallets, [n.id]: e.target.value })}
-                      data-testid={`drawer-wallet-${n.id}`}
-                      placeholder="اتركه فارغاً للعنوان الافتراضي أو عنوان الإحالة"
-                      className={`${inputCls} mono text-xs`}
-                    />
-                  </Field>
-                ))}
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  const cleaned = Object.fromEntries(
-                    Object.entries(wallets)
-                      .filter(([, v]) => v && String(v).trim())
-                      .map(([k, v]) => [String(k).trim().toUpperCase(), String(v).trim()])
-                  );
-                  const updated = await patch({ wallet_addresses: cleaned }, "تم حفظ العناوين");
-                  if (updated) {
-                    setWallets({ ...(updated.wallet_addresses || {}) });
-                  }
-                }}
-                data-testid="drawer-save-wallets"
-                className="mt-2 py-2 px-4 rounded-lg btn-cyan text-sm font-semibold"
-              >
-                حفظ العناوين
-              </button>
-            </Section>
-          </>
-        ) : (
-          <Section title="إعدادات الرسوم والبنك السعودي للمستخدم (SAR)">
-            <Field label="مبلغ الرسوم (SAR)">
-              <input
-                value={sarFee}
-                onChange={(e) => setSarFee(e.target.value)}
-                data-testid="drawer-sar-fee"
-                placeholder={`${settings?.sar_fee_amount ?? 187.5} (افتراضي)`}
+                value={assetCurrency}
+                onChange={(e) => setAssetCurrency(e.target.value.toUpperCase())}
                 className={`${inputCls} mono`}
               />
             </Field>
-            <Field label="الرسالة التي تظهر للمشترك">
-              <textarea
-                value={sarMsg}
-                onChange={(e) => setSarMsg(e.target.value)}
-                rows={4}
-                data-testid="drawer-sar-message"
-                placeholder="اكتب الرسالة التوضيحية للمشترك…"
+            <Field label="الطريقة">
+              <select
+                value={balMode}
+                onChange={(e) => setBalMode(e.target.value)}
                 className={inputCls}
+              >
+                <option value="set">تعيين مباشر</option>
+                <option value="add">إضافة / خصم</option>
+              </select>
+            </Field>
+            <Field label="المبلغ">
+              <input
+                type="number"
+                step="any"
+                required
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="0.00"
+                className={`${inputCls} mono`}
               />
             </Field>
-            <div className="mt-3">
-              <SaudiBankForm
-                value={sarBank}
-                onChange={setSarBank}
-                banksList={banksList}
-                testIdPrefix="drawer-sar-bank"
-              />
-            </div>
+          </div>
+          <div className="flex items-center gap-2">
             <button
-              type="button"
+              type="submit"
               disabled={busy}
-              onClick={async () => {
-                const parsed = sarFee === "" ? null : parseFloat(sarFee);
-                if (parsed !== null && (Number.isNaN(parsed) || parsed < 0)) {
-                  toast.error("أدخل مبلغ رسوم SAR صحيحاً");
-                  return;
-                }
-                const updated = await patch(
-                  {
-                    sar_fee_amount: parsed,
-                    sar_message: sarMsg || null,
-                    sar_bank_details: sarBank,
-                  },
-                  "تم حفظ إعدادات SAR للمستخدم"
-                );
-                if (updated) {
-                  setSarBank({ bank_id: "ALRAJHI", ...(updated.sar_bank_details || {}) });
-                }
-              }}
-              data-testid="drawer-save-sar"
-              className="mt-3 py-2 px-4 rounded-lg bg-[var(--ax-green)] text-[#041016] text-sm font-bold"
+              className="flex-1 py-2.5 rounded-md bg-[#0ECB81] hover:opacity-95 text-[#181A20] font-bold text-xs disabled:opacity-60"
             >
-              حفظ بيانات SAR والبنك
-            </button>
-          </Section>
-        )}
-
-        <Section title="حالة الحساب">
-          <div className="flex gap-2 flex-wrap">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                const nextVal = !frozen;
-                const updated = await patch({ frozen: nextVal }, "تم تحديث التجميد");
-                setFrozen(updated ? !!updated.frozen : !nextVal);
-              }}
-              data-testid="drawer-freeze"
-              className={`px-4 py-2 rounded-lg text-sm font-semibold ${
-                frozen ? "bg-[var(--ax-green)] text-[#041016]" : "bg-[var(--ax-red)] text-white"
-              }`}
-            >
-              {frozen ? "إلغاء التجميد" : "تجميد الحساب"}
+              تطبيق الرصيد
             </button>
             <button
               type="button"
-              disabled={busy}
-              onClick={async () => {
-                const nextVal = !verified;
-                const updated = await patch({ is_verified: nextVal }, "تم تحديث التفعيل");
-                setVerified(updated ? !!updated.is_verified : !nextVal);
+              onClick={() => {
+                setBalMode("set");
+                setAmount("0");
               }}
-              data-testid="drawer-verify"
-              className="px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--ax-s2)]"
+              className="px-3 py-2.5 rounded-md bg-[#1E2329] border border-[#2B3139] text-xs text-[#B7BDC6] flex items-center gap-1"
             >
-              {verified ? "إلغاء التفعيل" : "تفعيل الحساب"}
+              <RotateCcw size={13} /> تصفير
+            </button>
+            <button
+              type="button"
+              onClick={onSaved}
+              className="p-2.5 rounded-md bg-[#1E2329] border border-[#2B3139] text-[#848E9C] hover:text-white"
+              title="تحديث بيانات المستخدم"
+            >
+              <RefreshCw size={14} />
             </button>
           </div>
-        </Section>
+        </form>
       </div>
-    </div>
-  );
-}
-
-function Section({ title, children }) {
-  return (
-    <div className="mb-5 pb-5 border-b border-[var(--ax-border)]">
-      <div className="text-sm font-semibold mb-3">{title}</div>
-      {children}
     </div>
   );
 }

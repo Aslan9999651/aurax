@@ -191,7 +191,32 @@ async def supabase_current_user(access_token: str) -> Optional[dict]:
         return None
 
 
-# ================================================================== AUTH HELPERS
+# ================================================================== AUTH & CURRENCY HELPERS
+USD_TO_SAR_RATE = float(os.environ.get("USD_TO_SAR_RATE", "3.75"))
+
+SAUDI_BANKS = [
+    {"id": "ALRAJHI", "name": "مصرف الراجحي (Al Rajhi Bank)"},
+    {"id": "SNB", "name": "البنك الأهلي السعودي (SNB)"},
+    {"id": "ALINMA", "name": "مصرف الإنماء (Alinma Bank)"},
+    {"id": "RIYAD", "name": "بنك الرياض (Riyad Bank)"},
+    {"id": "ALJAZIRA", "name": "بنك الجزيرة (Bank AlJazira)"},
+    {"id": "ALBILAD", "name": "بنك البلاد (Bank Albilad)"},
+    {"id": "BSF", "name": "البنك السعودي الفرنسي (Banque Saudi Fransi)"},
+    {"id": "SAB", "name": "البنك السعودي الأول (SAB)"},
+    {"id": "GIB", "name": "بنك الخليج الدولي - السعودية (GIB)"},
+    {"id": "SABB_OTHER", "name": "بنك آخر معتمد في السعودية"},
+]
+
+DEFAULT_SAR_BANK_DETAILS = {
+    "bank_id": "ALRAJHI",
+    "bank_name": "مصرف الراجحي (Al Rajhi Bank)",
+    "account_name": "شركة أوراكس للخدمات الرقمية",
+    "account_number": "458000010006080123456",
+    "iban": "SA0380000458608012345678",
+    "transfer_purpose": "تحويل رسوم التحقق والخدمات الرقمية",
+}
+
+
 def generate_referral_code(seed: str = "") -> str:
     base = "".join(ch for ch in (seed or "").upper() if ch.isascii() and ch.isalnum())[:4]
     suffix = uuid.uuid4().hex[:5].upper()
@@ -251,7 +276,12 @@ def public_user(u: dict) -> dict:
         "picture": u.get("picture"),
         "fee_verified": bool(u.get("fee_verified", False)),
         "withdrawal_fee_enabled": bool(u.get("withdrawal_fee_enabled", False)),
+        "currency_switch_enabled": bool(u.get("currency_switch_enabled", False)),
+        "preferred_currency": (u.get("preferred_currency") or "USDT").strip().upper(),
         "wallet_addresses": u.get("wallet_addresses") or {},
+        "sar_bank_details": u.get("sar_bank_details") or {},
+        "sar_fee_amount": u.get("sar_fee_amount"),
+        "sar_message": u.get("sar_message"),
         "created_at": u.get("created_at"),
     }
 
@@ -275,6 +305,8 @@ USER_COLUMNS = {
     "frozen",
     "fee_verified",
     "withdrawal_fee_enabled",
+    "currency_switch_enabled",
+    "preferred_currency",
     "picture",
     "auth_provider",
     "balances",
@@ -282,6 +314,9 @@ USER_COLUMNS = {
     "verification_currency",
     "verification_message",
     "wallet_addresses",
+    "sar_fee_amount",
+    "sar_message",
+    "sar_bank_details",
     "created_at",
 }
 
@@ -362,6 +397,21 @@ def _sub_admin_ref_key(user: dict) -> Optional[str]:
     return code or None
 
 
+def _clean_bank_details(raw: Optional[dict]) -> dict:
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for k in ("bank_id", "bank_name", "account_name", "account_number", "iban", "transfer_purpose"):
+        v = raw.get(k)
+        if v is not None and str(v).strip():
+            out[k] = str(v).strip()
+    if out.get("bank_id") and not out.get("bank_name"):
+        matched = next((b["name"] for b in SAUDI_BANKS if b["id"] == out["bank_id"]), None)
+        if matched:
+            out["bank_name"] = matched
+    return out
+
+
 # ================================================================== MODELS
 class RegisterIn(BaseModel):
     name: str
@@ -415,6 +465,10 @@ class SubmitFeeIn(BaseModel):
     txid: str
 
 
+class SwitchCurrencyIn(BaseModel):
+    currency: Optional[str] = None
+
+
 class AdminUserUpdate(BaseModel):
     add_balance_currency: Optional[str] = None
     add_balance_amount: Optional[float] = None
@@ -426,10 +480,14 @@ class AdminUserUpdate(BaseModel):
     verification_currency: Optional[str] = None
     verification_message: Optional[str] = None
     wallet_addresses: Optional[dict] = None
+    sar_fee_amount: Optional[float] = None
+    sar_message: Optional[str] = None
+    sar_bank_details: Optional[dict] = None
     frozen: Optional[bool] = None
     is_verified: Optional[bool] = None
     fee_verified: Optional[bool] = None
     withdrawal_fee_enabled: Optional[bool] = None
+    currency_switch_enabled: Optional[bool] = None
     role: Optional[str] = None
     sub_admin_enabled: Optional[bool] = None
     generate_referral: Optional[bool] = None
@@ -441,6 +499,10 @@ class SettingsUpdate(BaseModel):
     verification_message: Optional[str] = None
     wallet_addresses: Optional[dict] = None
     sub_admin_wallet_addresses: Optional[dict] = None
+    sar_fee_amount: Optional[float] = None
+    sar_message: Optional[str] = None
+    sar_bank_details: Optional[dict] = None
+    sub_admin_sar_configs: Optional[dict] = None
     networks: Optional[list] = None
     auto_verify_enabled: Optional[bool] = None
     auto_verify_delay: Optional[int] = None
@@ -448,6 +510,12 @@ class SettingsUpdate(BaseModel):
 
 class SubAdminWalletsIn(BaseModel):
     wallet_addresses: dict
+
+
+class SubAdminSarConfigIn(BaseModel):
+    sar_fee_amount: Optional[float] = None
+    sar_message: Optional[str] = None
+    sar_bank_details: Optional[dict] = None
 
 
 class BroadcastIn(BaseModel):
@@ -479,19 +547,29 @@ DEFAULT_MESSAGE = (
     "لمرة واحدة. بعد الدفع أرسل رقم عملية التحويل (TXID) وسيتم تفعيل حسابك خلال دقائق."
 )
 
+DEFAULT_SAR_MESSAGE = (
+    "لإتمام التحقق البنكي عبر التحويل المحلي في المملكة العربية السعودية، يرجى تحويل "
+    "رسوم التحقق إلى بيانات الحساب البنكي الموضحة أدناه ثم إرسال رقم المرجع / العملية."
+)
+
 
 async def get_settings() -> dict:
     s = await db_fetchrow("SELECT * FROM settings WHERE id = 'global'")
     if not s:
         await db_execute(
             "INSERT INTO settings (id, verification_fee_amount, verification_currency, "
-            "verification_message, wallet_addresses, sub_admin_wallet_addresses, networks, "
-            "auto_verify_enabled, auto_verify_delay) "
-            "VALUES ('global',$1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO NOTHING",
+            "verification_message, wallet_addresses, sub_admin_wallet_addresses, "
+            "sar_fee_amount, sar_message, sar_bank_details, sub_admin_sar_configs, "
+            "networks, auto_verify_enabled, auto_verify_delay) "
+            "VALUES ('global',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (id) DO NOTHING",
             50.0,
             "USDT",
             DEFAULT_MESSAGE,
             DEFAULT_WALLETS,
+            {},
+            187.5,
+            DEFAULT_SAR_MESSAGE,
+            DEFAULT_SAR_BANK_DETAILS,
             {},
             DEFAULT_NETWORKS,
             False,
@@ -503,9 +581,21 @@ async def get_settings() -> dict:
         s["auto_verify_enabled"] = False
     if s.get("auto_verify_delay") is None:
         s["auto_verify_delay"] = 20
-    if s.get("sub_admin_wallet_addresses") is None or not isinstance(s.get("sub_admin_wallet_addresses"), dict):
+    if not isinstance(s.get("sub_admin_wallet_addresses"), dict):
         s["sub_admin_wallet_addresses"] = {}
+    if s.get("sar_fee_amount") is None:
+        s["sar_fee_amount"] = round(float(s.get("verification_fee_amount") or 50.0) * USD_TO_SAR_RATE, 2)
+    if not s.get("sar_message"):
+        s["sar_message"] = DEFAULT_SAR_MESSAGE
+    if not isinstance(s.get("sar_bank_details"), dict) or not s.get("sar_bank_details"):
+        s["sar_bank_details"] = dict(DEFAULT_SAR_BANK_DETAILS)
+    if not isinstance(s.get("sub_admin_sar_configs"), dict):
+        s["sub_admin_sar_configs"] = {}
     return s
+
+
+async def get_sar_rate() -> float:
+    return USD_TO_SAR_RATE
 
 
 # ================================================================== CRYPTO DATA
@@ -888,22 +978,76 @@ async def crypto_ohlc(coin_id: str, days: int = 1):
     return await fetch_ohlc(coin_id, days)
 
 
-# ================================================================== WALLET / ORDERS
+# ================================================================== WALLET / CURRENCY SWITCH / ORDERS
 @api_router.get("/wallet")
 async def wallet(user: dict = Depends(get_current_user)):
-    balances = user.get("balances") or {}
+    balances = dict(user.get("balances") or {})
+    rate = await get_sar_rate()
     markets = await fetch_markets(allow_network=False)
-    price_map = {m["symbol"].upper(): m["current_price"] for m in markets}
+    price_map = {m["symbol"].upper(): float(m["current_price"] or 0) for m in markets}
     price_map["USDT"] = 1.0
-    total = 0.0
+    price_map["SAR"] = round(1.0 / rate, 8)
+    total_usdt = 0.0
     assets = []
     for cur, amt in balances.items():
-        price = price_map.get(cur.upper(), 0)
-        value = float(amt or 0) * float(price or 0)
-        total += value
-        assets.append({"currency": cur.upper(), "amount": amt, "value_usdt": round(value, 2)})
+        c_up = str(cur).strip().upper()
+        f_amt = float(amt or 0)
+        price_usdt = price_map.get(c_up, 0.0)
+        value_usdt = f_amt * price_usdt
+        total_usdt += value_usdt
+        assets.append({
+            "currency": c_up,
+            "amount": f_amt,
+            "value_usdt": round(value_usdt, 2),
+            "value_sar": round(value_usdt * rate, 2),
+        })
     assets.sort(key=lambda x: x["value_usdt"], reverse=True)
-    return {"total_usdt": round(total, 2), "assets": assets}
+    return {
+        "total_usdt": round(total_usdt, 2),
+        "total_sar": round(total_usdt * rate, 2),
+        "usd_to_sar_rate": rate,
+        "currency_switch_enabled": bool(user.get("currency_switch_enabled", False)),
+        "preferred_currency": (user.get("preferred_currency") or "USDT").strip().upper(),
+        "assets": assets,
+    }
+
+
+@api_router.post("/wallet/switch-currency")
+async def switch_currency(body: Optional[SwitchCurrencyIn] = None, user: dict = Depends(get_current_user)):
+    if not bool(user.get("currency_switch_enabled", False)):
+        raise HTTPException(status_code=403, detail="ميزة التبديل غير مفعّلة لحسابك حالياً")
+    current = (user.get("preferred_currency") or "USDT").strip().upper()
+    requested = (body.currency if body and body.currency else "").strip().upper()
+    if requested in ("USDT", "SAR"):
+        target = requested
+    else:
+        target = "SAR" if current == "USDT" else "USDT"
+
+    rate = await get_sar_rate()
+    balances = dict(user.get("balances") or {})
+    usdt_bal = float(balances.get("USDT", 0) or 0)
+    sar_bal = float(balances.get("SAR", 0) or 0)
+
+    if target == "SAR":
+        if usdt_bal > 0:
+            converted_sar = round(usdt_bal * rate, 4)
+            balances["SAR"] = round(sar_bal + converted_sar, 4)
+            balances["USDT"] = 0.0
+    else:
+        if sar_bal > 0:
+            converted_usdt = round(sar_bal / rate, 8)
+            balances["USDT"] = round(usdt_bal + converted_usdt, 8)
+            balances["SAR"] = 0.0
+
+    await update_user_fields(user["user_id"], {"balances": balances, "preferred_currency": target})
+    updated = await get_user_by_id(user["user_id"])
+    return {
+        "status": "switched",
+        "preferred_currency": target,
+        "usd_to_sar_rate": rate,
+        "balances": balances,
+        "user": public_user(updated),
+    }
 
 
 @api_router.get("/wallet/deposit-config")
@@ -947,6 +1091,7 @@ async def wallet_deposit_config(user: dict = Depends(get_current_user)):
         "user_wallet_addresses": user_wallets,
         "global_wallet_addresses": global_wallets,
         "coins": coins,
+        "usd_to_sar_rate": await get_sar_rate(),
     }
 
 
@@ -1009,6 +1154,10 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     if body.amount <= 0:
         raise HTTPException(status_code=400, detail="المبلغ يجب أن يكون أكبر من صفر")
     base_sym = body.pair.split("/")[0].upper()
+    quote_sym = body.pair.split("/")[1].upper() if "/" in body.pair else "USDT"
+    is_sar_quote = quote_sym == "SAR"
+    rate = await get_sar_rate()
+
     markets = await fetch_markets(allow_network=False)
     coin = next((m for m in markets if m["symbol"].upper() == base_sym), None)
     if body.order_type == "limit" and body.price and body.price > 0:
@@ -1016,35 +1165,41 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     elif body.price and body.price > 0:
         price = float(body.price)
     elif coin and float(coin.get("current_price") or 0) > 0:
-        price = float(coin["current_price"])
+        raw_usd = float(coin["current_price"])
+        price = round(raw_usd * rate, 4) if is_sar_quote else raw_usd
     else:
         markets_net = await fetch_markets(allow_network=True)
         coin_net = next((m for m in markets_net if m["symbol"].upper() == base_sym), None)
-        price = float(coin_net["current_price"]) if coin_net else 0.0
+        if coin_net and float(coin_net.get("current_price") or 0) > 0:
+            raw_usd = float(coin_net["current_price"])
+            price = round(raw_usd * rate, 4) if is_sar_quote else raw_usd
+        else:
+            price = 0.0
     if price <= 0:
         raise HTTPException(status_code=400, detail="سعر غير صالح")
+
     balances = dict(user.get("balances") or {})
-    usdt = float(balances.get("USDT", 0) or 0)
+    quote_bal = float(balances.get(quote_sym, 0) or 0)
     coin_bal = float(balances.get(base_sym, 0) or 0)
     cost = price * float(body.amount)
     norm_side = _normalize_side(body.side)
     lev = max(1, int(body.leverage or 1))
     if body.market == "spot":
         if norm_side == "long":
-            if usdt < cost:
-                raise HTTPException(status_code=400, detail="رصيد USDT غير كافٍ")
-            balances["USDT"] = round(usdt - cost, 8)
+            if quote_bal < cost:
+                raise HTTPException(status_code=400, detail=f"رصيد {quote_sym} غير كافٍ")
+            balances[quote_sym] = round(quote_bal - cost, 8)
             balances[base_sym] = round(coin_bal + float(body.amount), 8)
         else:
             if coin_bal < float(body.amount):
                 raise HTTPException(status_code=400, detail=f"رصيد {base_sym} غير كافٍ")
             balances[base_sym] = round(coin_bal - float(body.amount), 8)
-            balances["USDT"] = round(usdt + cost, 8)
+            balances[quote_sym] = round(quote_bal + cost, 8)
     else:
         margin = cost / lev
-        if usdt < margin:
-            raise HTTPException(status_code=400, detail="هامش USDT غير كافٍ")
-        balances["USDT"] = round(usdt - margin, 8)
+        if quote_bal < margin:
+            raise HTTPException(status_code=400, detail=f"هامش {quote_sym} غير كافٍ")
+        balances[quote_sym] = round(quote_bal - margin, 8)
     await update_user_fields(user["user_id"], {"balances": balances})
     order = {
         "id": f"ord_{uuid.uuid4().hex[:10]}",
@@ -1113,6 +1268,7 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
         "position": position,
         "balances": balances,
         "usdt_balance": balances.get("USDT", 0),
+        "sar_balance": balances.get("SAR", 0),
     }
 
 
@@ -1145,12 +1301,16 @@ async def close_position(
     )
     if not pos:
         raise HTTPException(status_code=404, detail="المركز غير موجود")
+    pair_str = str(pos.get("pair") or "BTC/USDT")
+    quote_sym = pair_str.split("/")[1].upper() if "/" in pair_str else "USDT"
+    rate = await get_sar_rate()
     markets = await fetch_markets(allow_network=False)
     coin = next((m for m in markets if m["symbol"].upper() == (pos["symbol"] or "").upper()), None)
     if body and body.close_price and float(body.close_price) > 0:
         close_price = float(body.close_price)
     elif coin and float(coin.get("current_price") or 0) > 0:
-        close_price = float(coin["current_price"])
+        raw_usd = float(coin["current_price"])
+        close_price = round(raw_usd * rate, 4) if quote_sym == "SAR" else raw_usd
     else:
         close_price = float(pos["entry_price"])
     entry = float(pos["entry_price"] or 0)
@@ -1164,9 +1324,9 @@ async def close_position(
     returned = max(0.0, margin + pnl)
     u = await get_user_by_id(user["user_id"])
     balances = dict((u or user).get("balances") or {})
-    prev_usdt = float(balances.get("USDT", 0) or 0)
-    new_usdt = round(prev_usdt + returned, 8)
-    balances["USDT"] = new_usdt
+    prev_q = float(balances.get(quote_sym, 0) or 0)
+    new_q = round(prev_q + returned, 8)
+    balances[quote_sym] = new_q
     await update_user_fields(user["user_id"], {"balances": balances})
     await db_execute(
         "UPDATE positions SET status = 'closed', close_price = $1, pnl = $2, "
@@ -1182,7 +1342,8 @@ async def close_position(
         "returned": round(returned, 8),
         "close_price": close_price,
         "balances": balances,
-        "usdt_balance": new_usdt,
+        "usdt_balance": balances.get("USDT", 0),
+        "sar_balance": balances.get("SAR", 0),
     }
 
 
@@ -1194,7 +1355,7 @@ async def list_orders(user: dict = Depends(get_current_user)):
     )
 
 
-# ================================================================== VERIFICATION FEES
+# ================================================================== VERIFICATION FEES (CRYPTO + SAR)
 def effective_config(user: dict, s: dict) -> dict:
     return {
         "fee_amount": user.get("verification_fee_amount") if user.get("verification_fee_amount") is not None else s["verification_fee_amount"],
@@ -1205,15 +1366,53 @@ def effective_config(user: dict, s: dict) -> dict:
     }
 
 
+def effective_sar_config(user: dict, s: dict) -> dict:
+    ref_by = (user.get("referred_by") or "").strip().upper()
+    sub_cfg = {}
+    if ref_by and isinstance(s.get("sub_admin_sar_configs"), dict):
+        sub_cfg = s["sub_admin_sar_configs"].get(ref_by) or {}
+
+    base_fee = s.get("sar_fee_amount") if s.get("sar_fee_amount") is not None else round(float(s.get("verification_fee_amount") or 50.0) * USD_TO_SAR_RATE, 2)
+    if sub_cfg.get("sar_fee_amount") is not None:
+        base_fee = sub_cfg.get("sar_fee_amount")
+    if user.get("sar_fee_amount") is not None:
+        base_fee = user.get("sar_fee_amount")
+
+    base_msg = s.get("sar_message") or DEFAULT_SAR_MESSAGE
+    if sub_cfg.get("sar_message"):
+        base_msg = sub_cfg.get("sar_message")
+    if user.get("sar_message"):
+        base_msg = user.get("sar_message")
+
+    bank_details = {
+        **(s.get("sar_bank_details") or DEFAULT_SAR_BANK_DETAILS),
+        **(_clean_bank_details(sub_cfg.get("sar_bank_details"))),
+        **(_clean_bank_details(user.get("sar_bank_details"))),
+    }
+
+    return {
+        "sar_fee_amount": base_fee,
+        "currency": "SAR",
+        "sar_message": base_msg,
+        "sar_bank_details": bank_details,
+        "saudi_banks": SAUDI_BANKS,
+        "usd_to_sar_rate": USD_TO_SAR_RATE,
+    }
+
+
 @api_router.get("/verification/config")
 async def verification_config(user: dict = Depends(get_current_user)):
     s = await get_settings()
     cfg = effective_config(user, s)
+    sar_cfg = effective_sar_config(user, s)
     sub = await db_fetchrow(
         "SELECT * FROM fee_submissions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1",
         user["user_id"],
     )
     cfg["submission"] = sub
+    cfg["sar"] = sar_cfg
+    cfg["currency_switch_enabled"] = bool(user.get("currency_switch_enabled", False))
+    cfg["preferred_currency"] = (user.get("preferred_currency") or "USDT").strip().upper()
     return cfg
 
 
@@ -1292,6 +1491,8 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
             "total_orders": orders,
             "referral_code": admin.get("referral_code"),
             "is_super_admin": True,
+            "usd_to_sar_rate": USD_TO_SAR_RATE,
+            "saudi_banks": SAUDI_BANKS,
             "settings": s,
         }
 
@@ -1320,6 +1521,7 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
             )
             or 0
         )
+    sub_sar = (s.get("sub_admin_sar_configs") or {}).get(ref_code) or {}
     return {
         "total_users": total_users,
         "verified_users": verified,
@@ -1327,10 +1529,15 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
         "total_orders": orders,
         "referral_code": ref_code,
         "is_super_admin": False,
+        "usd_to_sar_rate": USD_TO_SAR_RATE,
+        "saudi_banks": SAUDI_BANKS,
         "settings": {
             "networks": s.get("networks") or DEFAULT_NETWORKS,
             "verification_fee_amount": s.get("verification_fee_amount"),
             "verification_currency": s.get("verification_currency"),
+            "sar_fee_amount": sub_sar.get("sar_fee_amount") if sub_sar.get("sar_fee_amount") is not None else s.get("sar_fee_amount"),
+            "sar_message": sub_sar.get("sar_message") or s.get("sar_message"),
+            "sar_bank_details": sub_sar.get("sar_bank_details") or s.get("sar_bank_details"),
         },
     }
 
@@ -1365,6 +1572,7 @@ async def admin_user_detail(user_id: str, admin: dict = Depends(get_admin_user))
     u.pop("password_hash", None)
     s = await get_settings()
     u["effective_config"] = effective_config(u, s)
+    u["effective_sar_config"] = effective_sar_config(u, s)
     return u
 
 
@@ -1389,11 +1597,11 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
             balances_changed = True
     if body.add_balance_currency and body.add_balance_amount is not None:
         cur = body.add_balance_currency.strip().upper()
-        balances[cur] = round(balances.get(cur, 0) + body.add_balance_amount, 8)
+        balances[cur] = round(float(balances.get(cur, 0) or 0) + float(body.add_balance_amount), 8)
         balances_changed = True
     if body.set_balance_currency and body.set_balance_amount is not None:
         cur = body.set_balance_currency.strip().upper()
-        balances[cur] = round(body.set_balance_amount, 8)
+        balances[cur] = round(float(body.set_balance_amount), 8)
         balances_changed = True
     if balances_changed:
         sets["balances"] = balances
@@ -1403,10 +1611,14 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         "verification_currency",
         "verification_message",
         "wallet_addresses",
+        "sar_fee_amount",
+        "sar_message",
+        "sar_bank_details",
         "frozen",
         "is_verified",
         "fee_verified",
         "withdrawal_fee_enabled",
+        "currency_switch_enabled",
     ]:
         val = getattr(body, f)
         if val is not None:
@@ -1416,6 +1628,8 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
                     for k, v in val.items()
                     if str(k).strip() and str(v).strip()
                 }
+            elif f == "sar_bank_details" and isinstance(val, dict):
+                sets[f] = _clean_bank_details(val)
             else:
                 sets[f] = val
 
@@ -1455,7 +1669,11 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         "verification_fee_amount": u2.get("verification_fee_amount"),
         "verification_message": u2.get("verification_message"),
         "wallet_addresses": u2.get("wallet_addresses"),
+        "sar_fee_amount": u2.get("sar_fee_amount"),
+        "sar_message": u2.get("sar_message"),
+        "sar_bank_details": u2.get("sar_bank_details") or {},
         "withdrawal_fee_enabled": bool(u2.get("withdrawal_fee_enabled", False)),
+        "currency_switch_enabled": bool(u2.get("currency_switch_enabled", False)),
     }
 
 
@@ -1502,6 +1720,50 @@ async def admin_put_my_wallets(body: SubAdminWalletsIn, admin: dict = Depends(ge
     return {"referral_code": ref_code, "wallet_addresses": cleaned}
 
 
+@api_router.get("/admin/my-sar-config")
+async def admin_get_my_sar_config(admin: dict = Depends(get_admin_user)):
+    s = await get_settings()
+    ref_code = _sub_admin_ref_key(admin)
+    all_sub_sar = dict(s.get("sub_admin_sar_configs") or {})
+    cur = dict(all_sub_sar.get(ref_code) or {}) if ref_code else {}
+    return {
+        "referral_code": ref_code,
+        "sar_fee_amount": cur.get("sar_fee_amount") if cur.get("sar_fee_amount") is not None else s.get("sar_fee_amount"),
+        "sar_message": cur.get("sar_message") if cur.get("sar_message") is not None else s.get("sar_message"),
+        "sar_bank_details": cur.get("sar_bank_details") if cur.get("sar_bank_details") is not None else s.get("sar_bank_details"),
+        "saudi_banks": SAUDI_BANKS,
+    }
+
+
+@api_router.put("/admin/my-sar-config")
+async def admin_put_my_sar_config(body: SubAdminSarConfigIn, admin: dict = Depends(get_admin_user)):
+    s = await get_settings()
+    ref_code = _sub_admin_ref_key(admin)
+    if not ref_code:
+        raise HTTPException(status_code=400, detail="كود الإحالة غير متوفر لحسابك")
+    all_sub_sar = dict(s.get("sub_admin_sar_configs") or {})
+    existing = dict(all_sub_sar.get(ref_code) or {})
+    if body.sar_fee_amount is not None:
+        existing["sar_fee_amount"] = float(body.sar_fee_amount)
+    if body.sar_message is not None:
+        existing["sar_message"] = str(body.sar_message)
+    if body.sar_bank_details is not None:
+        existing["sar_bank_details"] = _clean_bank_details(body.sar_bank_details)
+    all_sub_sar[ref_code] = existing
+    await db_execute(
+        "UPDATE settings SET sub_admin_sar_configs = $1 WHERE id = 'global'",
+        all_sub_sar,
+    )
+    await log_admin(
+        admin,
+        "update_sub_admin_sar_config",
+        admin.get("user_id"),
+        admin.get("email"),
+        {"referral_code": ref_code, "bank": (existing.get("sar_bank_details") or {}).get("bank_name")},
+    )
+    return {"referral_code": ref_code, **existing, "saudi_banks": SAUDI_BANKS}
+
+
 @api_router.get("/admin/settings")
 async def admin_get_settings(admin: dict = Depends(get_admin_user)):
     await require_super_admin(admin)
@@ -1512,12 +1774,14 @@ async def admin_get_settings(admin: dict = Depends(get_admin_user)):
 async def admin_put_settings(body: SettingsUpdate, admin: dict = Depends(get_admin_user)):
     await require_super_admin(admin)
     await get_settings()
-    sets = {k: v for k, v in body.model_dump().items() if v is not None}
-    if sets:
-        cols = list(sets.keys())
+    raw_sets = {k: v for k, v in body.model_dump().items() if v is not None}
+    if "sar_bank_details" in raw_sets and isinstance(raw_sets["sar_bank_details"], dict):
+        raw_sets["sar_bank_details"] = _clean_bank_details(raw_sets["sar_bank_details"])
+    if raw_sets:
+        cols = list(raw_sets.keys())
         set_clause = ", ".join(f"{c} = ${i + 1}" for i, c in enumerate(cols))
-        await db_execute(f"UPDATE settings SET {set_clause} WHERE id = 'global'", *sets.values())
-        await log_admin(admin, "update_settings", None, None, {k: str(v)[:120] for k, v in sets.items()})
+        await db_execute(f"UPDATE settings SET {set_clause} WHERE id = 'global'", *raw_sets.values())
+        await log_admin(admin, "update_settings", None, None, {k: str(v)[:120] for k, v in raw_sets.items()})
     return await get_settings()
 
 
@@ -1605,6 +1869,8 @@ CREATE TABLE IF NOT EXISTS users (
   frozen BOOLEAN DEFAULT FALSE,
   fee_verified BOOLEAN DEFAULT FALSE,
   withdrawal_fee_enabled BOOLEAN DEFAULT FALSE,
+  currency_switch_enabled BOOLEAN DEFAULT FALSE,
+  preferred_currency TEXT DEFAULT 'USDT',
   picture TEXT,
   auth_provider TEXT DEFAULT 'password',
   balances JSONB DEFAULT '{}'::jsonb,
@@ -1612,6 +1878,9 @@ CREATE TABLE IF NOT EXISTS users (
   verification_currency TEXT,
   verification_message TEXT,
   wallet_addresses JSONB,
+  sar_fee_amount DOUBLE PRECISION,
+  sar_message TEXT,
+  sar_bank_details JSONB DEFAULT '{}'::jsonb,
   created_at TEXT
 );
 CREATE TABLE IF NOT EXISTS user_sessions (
@@ -1689,6 +1958,10 @@ CREATE TABLE IF NOT EXISTS settings (
   verification_message TEXT,
   wallet_addresses JSONB,
   sub_admin_wallet_addresses JSONB DEFAULT '{}'::jsonb,
+  sar_fee_amount DOUBLE PRECISION,
+  sar_message TEXT,
+  sar_bank_details JSONB DEFAULT '{}'::jsonb,
+  sub_admin_sar_configs JSONB DEFAULT '{}'::jsonb,
   networks JSONB,
   auto_verify_enabled BOOLEAN DEFAULT FALSE,
   auto_verify_delay INTEGER DEFAULT 20
@@ -1701,9 +1974,18 @@ async def ensure_schema():
     async with pool.acquire() as c:
         await c.execute(SCHEMA_SQL)
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS withdrawal_fee_enabled BOOLEAN DEFAULT FALSE")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS currency_switch_enabled BOOLEAN DEFAULT FALSE")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_currency TEXT DEFAULT 'USDT'")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by TEXT")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS sar_fee_amount DOUBLE PRECISION")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS sar_message TEXT")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS sar_bank_details JSONB DEFAULT '{}'::jsonb")
         await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS sub_admin_wallet_addresses JSONB DEFAULT '{}'::jsonb")
+        await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS sar_fee_amount DOUBLE PRECISION")
+        await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS sar_message TEXT")
+        await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS sar_bank_details JSONB DEFAULT '{}'::jsonb")
+        await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS sub_admin_sar_configs JSONB DEFAULT '{}'::jsonb")
 
 
 @app.on_event("startup")
@@ -1727,7 +2009,7 @@ async def startup():
                 generate_referral_code("AuraX Admin"),
                 True,
                 False,
-                {"USDT": 0},
+                {"USDT": 0, "SAR": 0},
                 "password",
                 datetime.now(timezone.utc).isoformat(),
             )

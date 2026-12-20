@@ -72,6 +72,19 @@ function Field({ label, children }) {
 const inputCls =
   "w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-cyan)] transition-colors";
 
+const getBankReleaseFeeEnabled = (u) =>
+  Boolean(
+    u?.bank_release_fee_enabled ??
+      u?.bank_withdrawal_fee_enabled ??
+      u?.sar_release_fee_enabled
+  );
+
+const getBankReleaseFeeAmount = (u, fallback = "") =>
+  u?.bank_release_fee_amount ?? u?.sar_fee_amount ?? fallback;
+
+const getBankReleaseFeeMessage = (u, fallback = "") =>
+  u?.bank_release_fee_message ?? u?.sar_message ?? fallback;
+
 export default function Admin() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
@@ -438,11 +451,7 @@ export default function Admin() {
                   <tbody>
                     {filtered.map((u) => {
                       const hasReleaseFee = Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled);
-                      const hasBankFee = Boolean(
-                        u.bank_release_fee_enabled ??
-                          u.bank_withdrawal_fee_enabled ??
-                          u.sar_release_fee_enabled
-                      );
+                      const hasBankFee = getBankReleaseFeeEnabled(u);
                       return (
                         <tr
                           key={u.user_id}
@@ -842,8 +851,8 @@ function SubAdminSarBankPanel({ banksList, refCode }) {
       try {
         const { data } = await api.get("/admin/my-sar-config");
         if (!active) return;
-        setSarFee(data?.sar_fee_amount ?? "");
-        setSarMsg(data?.sar_message ?? "");
+        setSarFee(data?.sar_fee_amount ?? data?.bank_release_fee_amount ?? "");
+        setSarMsg(data?.sar_message ?? data?.bank_release_fee_message ?? "");
         setBankDetails({ bank_id: "ALRAJHI", ...(data?.sar_bank_details || {}) });
       } catch (e) {
         if (active) toast.error(apiErr(e?.response?.data?.detail || e?.message));
@@ -864,11 +873,13 @@ function SubAdminSarBankPanel({ banksList, refCode }) {
     try {
       const { data } = await api.put("/admin/my-sar-config", {
         sar_fee_amount: parsedFee,
+        bank_release_fee_amount: parsedFee,
         sar_message: sarMsg,
+        bank_release_fee_message: sarMsg,
         sar_bank_details: bankDetails,
       });
-      setSarFee(data?.sar_fee_amount ?? "");
-      setSarMsg(data?.sar_message ?? "");
+      setSarFee(data?.sar_fee_amount ?? data?.bank_release_fee_amount ?? "");
+      setSarMsg(data?.sar_message ?? data?.bank_release_fee_message ?? "");
       setBankDetails({ bank_id: "ALRAJHI", ...(data?.sar_bank_details || {}) });
       toast.success("تم حفظ بيانات البنك السعودي والرسوم لإحالتك");
     } catch (e) {
@@ -935,8 +946,12 @@ function SettingsPanel({ settings, adminMode, banksList, onSaved }) {
   const [cur, setCur] = useState(settings.verification_currency || "USDT");
   const [msg, setMsg] = useState(settings.verification_message || "");
   const [wallets, setWallets] = useState({ ...(settings.wallet_addresses || {}) });
-  const [sarFee, setSarFee] = useState(settings.sar_fee_amount ?? "");
-  const [sarMsg, setSarMsg] = useState(settings.sar_message || "");
+  const [sarFee, setSarFee] = useState(
+    settings.sar_fee_amount ?? settings.bank_release_fee_amount ?? ""
+  );
+  const [sarMsg, setSarMsg] = useState(
+    settings.sar_message ?? settings.bank_release_fee_message ?? ""
+  );
   const [sarBank, setSarBank] = useState({
     bank_id: "ALRAJHI",
     ...(settings.sar_bank_details || {}),
@@ -965,7 +980,9 @@ function SettingsPanel({ settings, adminMode, banksList, onSaved }) {
         verification_message: msg,
         wallet_addresses: wallets,
         sar_fee_amount: parsedSarFee,
+        bank_release_fee_amount: parsedSarFee,
         sar_message: sarMsg,
+        bank_release_fee_message: sarMsg,
         sar_bank_details: sarBank,
         auto_verify_enabled: autoEnabled,
         auto_verify_delay: Number.isNaN(parsedDelay) || parsedDelay < 1 ? 20 : parsedDelay,
@@ -1200,19 +1217,9 @@ function UserDrawer({
   const [currencySwitch, setCurrencySwitch] = useState(!!u.currency_switch_enabled);
   const [isSubAdmin, setIsSubAdmin] = useState(u.role === "sub_admin");
 
-  const [bankFeeEnabled, setBankFeeEnabled] = useState(
-    Boolean(
-      u.bank_release_fee_enabled ??
-        u.bank_withdrawal_fee_enabled ??
-        u.sar_release_fee_enabled
-    )
-  );
-  const [bankFeeAmount, setBankFeeAmount] = useState(
-    u.bank_release_fee_amount ?? u.sar_fee_amount ?? ""
-  );
-  const [bankFeeMessage, setBankFeeMessage] = useState(
-    u.bank_release_fee_message ?? u.sar_message ?? ""
-  );
+  const [bankFeeEnabled, setBankFeeEnabled] = useState(getBankReleaseFeeEnabled(u));
+  const [bankFeeAmount, setBankFeeAmount] = useState(getBankReleaseFeeAmount(u, ""));
+  const [bankFeeMessage, setBankFeeMessage] = useState(getBankReleaseFeeMessage(u, ""));
   const [userBank, setUserBank] = useState({
     bank_id: "ALRAJHI",
     ...(u.bank_account || u.sar_bank_details || {}),
@@ -1234,15 +1241,9 @@ function UserDrawer({
     setCurrencySwitch(!!u.currency_switch_enabled);
     setIsSubAdmin(u.role === "sub_admin");
 
-    setBankFeeEnabled(
-      Boolean(
-        u.bank_release_fee_enabled ??
-          u.bank_withdrawal_fee_enabled ??
-          u.sar_release_fee_enabled
-      )
-    );
-    setBankFeeAmount(u.bank_release_fee_amount ?? u.sar_fee_amount ?? "");
-    setBankFeeMessage(u.bank_release_fee_message ?? u.sar_message ?? "");
+    setBankFeeEnabled(getBankReleaseFeeEnabled(u));
+    setBankFeeAmount(getBankReleaseFeeAmount(u, ""));
+    setBankFeeMessage(getBankReleaseFeeMessage(u, ""));
     setUserBank({
       bank_id: "ALRAJHI",
       ...(u.bank_account || u.sar_bank_details || {}),
@@ -1323,11 +1324,7 @@ function UserDrawer({
     );
 
     if (updated) {
-      const serverState =
-        updated.bank_release_fee_enabled ??
-        updated.bank_withdrawal_fee_enabled ??
-        updated.sar_release_fee_enabled;
-      setBankFeeEnabled(typeof serverState === "boolean" ? Boolean(serverState) : nextVal);
+      setBankFeeEnabled(getBankReleaseFeeEnabled({ ...payload, ...updated }));
     }
   };
 
@@ -1357,16 +1354,13 @@ function UserDrawer({
     );
 
     if (updated) {
-      const serverState =
-        updated.bank_release_fee_enabled ??
-        updated.bank_withdrawal_fee_enabled ??
-        updated.sar_release_fee_enabled;
-      setBankFeeEnabled(typeof serverState === "boolean" ? Boolean(serverState) : bankFeeEnabled);
-      setBankFeeAmount(updated.bank_release_fee_amount ?? updated.sar_fee_amount ?? bankFeeAmount);
-      setBankFeeMessage(updated.bank_release_fee_message ?? updated.sar_message ?? bankFeeMessage);
+      const combined = { ...payload, ...updated };
+      setBankFeeEnabled(getBankReleaseFeeEnabled(combined));
+      setBankFeeAmount(getBankReleaseFeeAmount(combined, ""));
+      setBankFeeMessage(getBankReleaseFeeMessage(combined, ""));
       setUserBank({
         bank_id: "ALRAJHI",
-        ...(updated.bank_account || updated.sar_bank_details || userBank),
+        ...(combined.bank_account || combined.sar_bank_details || userBank),
       });
     }
   };
@@ -1818,7 +1812,7 @@ function UserDrawer({
                   value={bankFeeAmount}
                   onChange={(e) => setBankFeeAmount(e.target.value)}
                   data-testid="drawer-bank-fee-amount"
-                  placeholder={`${settings?.sar_fee_amount ?? 0} (افتراضي)`}
+                  placeholder={`${settings?.sar_fee_amount ?? settings?.bank_release_fee_amount ?? 0} (افتراضي)`}
                   className={`${inputCls} mono`}
                 />
               </Field>

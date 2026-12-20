@@ -2,10 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Search,
-  MessageSquare,
-  Headphones,
   ScanLine,
-  Trophy,
   ChevronUp,
   ChevronDown,
   Flame,
@@ -14,12 +11,6 @@ import {
   SlidersHorizontal,
   X,
   User,
-  ShieldCheck,
-  LogOut,
-  Globe,
-  Mail,
-  Wallet,
-  Settings,
 } from "lucide-react";
 import { useCrypto, fmtPrice } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
@@ -44,24 +35,13 @@ const formatCommaPrice = (val) => {
   return formatted.replace(".", ",");
 };
 
-const hasSubAdminPrivilege = (u) => {
-  if (!u) return false;
-  return (
-    u.role === "sub_admin" ||
-    Boolean(u.is_sub_admin) ||
-    Boolean(u.sub_admin) ||
-    Boolean(u.can_access_sub_admin) ||
-    (Array.isArray(u.permissions) && u.permissions.includes("sub_admin"))
-  );
-};
-
 export default function Home() {
   const { markets = [], isSar, convertVal, fmtVal } = useCrypto();
-  const { user, logout, lang, setLang, isEn } = useAuth();
+  const { user, isEn } = useAuth();
   const nav = useNavigate();
   const { isDark, toggleTheme } = useThemeMode();
 
-  const [homeMode, setHomeMode] = useState("exchange"); // "exchange" | "wallet"
+  const [homeMode, setHomeMode] = useState("exchange");
   const [searchQuery, setSearchQuery] = useState("");
   const [hideAssets, setHideAssets] = useState(false);
   const [chartExpanded, setChartExpanded] = useState(true);
@@ -71,9 +51,6 @@ export default function Home() {
   const [showAllRows, setShowAllRows] = useState(false);
   const [activeFeedTab, setActiveFeedTab] = useState("trending");
   const [feedCollapsed, setFeedCollapsed] = useState(false);
-  const [accountModalOpen, setAccountModalOpen] = useState(false);
-
-  const canAccessSubAdmin = hasSubAdminPrivilege(user);
 
   const topPillTabs = useMemo(
     () => [
@@ -195,13 +172,12 @@ export default function Home() {
       dir={isEn ? "ltr" : "rtl"}
       className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24"
     >
-      {/* Top Bar in Home only: Account Icon + Mode Switch + Theme Toggle */}
       <header className="sticky top-0 z-30 bg-[var(--ax-bg)]/95 backdrop-blur px-3.5 pt-2.5 pb-2">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setAccountModalOpen(true)}
+              onClick={() => nav("/account")}
               data-testid="home-account-btn"
               aria-label={isEn ? "Account Details" : "تفاصيل الحساب"}
               className="w-9 h-9 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)] hover:bg-[var(--ax-s2)] transition"
@@ -257,7 +233,6 @@ export default function Home() {
       </header>
 
       <main className="max-w-3xl mx-auto px-3.5 pt-1.5 space-y-4">
-        {/* Search Bar */}
         <div className="relative flex items-center">
           <Search
             size={17}
@@ -282,7 +257,6 @@ export default function Home() {
           </button>
         </div>
 
-        {/* Estimated Total Value + Gold Add Funds Button */}
         <section className="flex items-center justify-between gap-3 pt-1">
           <div className="space-y-1">
             <button
@@ -327,7 +301,6 @@ export default function Home() {
           </Link>
         </section>
 
-        {/* Optional Listing Countdown Banner */}
         {showListingBanner && (
           <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
             <button
@@ -355,7 +328,6 @@ export default function Home() {
           </div>
         )}
 
-        {/* Main Rounded Panel */}
         {chartExpanded && (
           <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2 border-b border-[var(--ax-border)] pb-2.5">
@@ -505,7 +477,6 @@ export default function Home() {
           </section>
         )}
 
-        {/* Bottom Feed Tabs & Card */}
         <section className="space-y-3 pt-1">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3.5 overflow-x-auto no-scrollbar text-xs font-bold">
@@ -585,168 +556,6 @@ export default function Home() {
             ))}
         </section>
       </main>
-
-      {/* Account Details & Settings Modal */}
-      {accountModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-3"
-          onClick={() => setAccountModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-4 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-full bg-[var(--ax-amber)]/15 border border-[var(--ax-amber)]/40 flex items-center justify-center text-[var(--ax-amber)]">
-                  <User size={20} />
-                </div>
-                <div>
-                  <div className="font-heading font-extrabold text-sm text-[var(--ax-text)]">
-                    {user ? user.name || (isEn ? "Account" : "حساب المستخدم") : isEn ? "Guest" : "زائر"}
-                  </div>
-                  <div className="text-xs text-[var(--ax-text3)] font-mono flex items-center gap-1 mt-0.5">
-                    <Mail size={12} />
-                    <span>{user?.email || (isEn ? "Not signed in" : "غير مسجل الدخول")}</span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setAccountModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-[var(--ax-s2)] flex items-center justify-center text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-                aria-label={isEn ? "Close" : "إغلاق"}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Settings: Language switcher (Arabic / English) */}
-            <div className="rounded-xl bg-[var(--ax-s2)]/70 border border-[var(--ax-border)] p-3 space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--ax-text)]">
-                <Settings size={15} className="text-[var(--ax-amber)]" />
-                <span>{isEn ? "Settings & Language" : "الإعدادات وتبديل اللغة"}</span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-[var(--ax-text2)] flex items-center gap-1.5">
-                  <Globe size={14} />
-                  {isEn ? "Language" : "اللغة"}
-                </span>
-
-                <div className="flex items-center bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-lg p-0.5 text-xs font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setLang("ar")}
-                    className={`px-3 py-1 rounded-md transition ${
-                      lang === "ar"
-                        ? "bg-[var(--ax-amber)] text-[#1E2329]"
-                        : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-                    }`}
-                  >
-                    العربية
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLang("en")}
-                    className={`px-3 py-1 rounded-md transition font-nova ${
-                      lang === "en"
-                        ? "bg-[var(--ax-amber)] text-[#1E2329]"
-                        : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-                    }`}
-                  >
-                    English
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Top bar items moved into account panel */}
-            <div className="grid grid-cols-2 gap-2 text-xs font-bold">
-              <Link
-                to="/wallet"
-                onClick={() => setAccountModalOpen(false)}
-                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text)] transition"
-              >
-                <Wallet size={15} className="text-[var(--ax-amber)]" />
-                <span>{isEn ? "Assets & Wallet" : "الأصول والمحفظة"}</span>
-              </Link>
-              <Link
-                to="/verification-fees"
-                onClick={() => setAccountModalOpen(false)}
-                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text)] transition"
-              >
-                <Trophy size={15} className="text-[var(--ax-amber)]" />
-                <span>{isEn ? "Rewards & Fees" : "المكافآت والرسوم"}</span>
-              </Link>
-              <Link
-                to="/markets"
-                onClick={() => setAccountModalOpen(false)}
-                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text)] transition"
-              >
-                <MessageSquare size={15} className="text-[var(--ax-text2)]" />
-                <span>{isEn ? "Notifications" : "الرسائل والإشعارات"}</span>
-              </Link>
-              <Link
-                to="/verification-fees"
-                onClick={() => setAccountModalOpen(false)}
-                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text)] transition"
-              >
-                <Headphones size={15} className="text-[var(--ax-text2)]" />
-                <span>{isEn ? "Support" : "الدعم الفني"}</span>
-              </Link>
-            </div>
-
-            {/* Sub-Admin Panel button: ONLY visible when sub-admin privilege is enabled */}
-            {user && canAccessSubAdmin && (
-              <Link
-                to="/admin"
-                onClick={() => setAccountModalOpen(false)}
-                data-testid="account-subadmin-btn"
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--ax-amber)]/15 border border-[var(--ax-amber)]/40 text-[var(--ax-amber)] font-bold text-xs hover:bg-[var(--ax-amber)]/25 transition"
-              >
-                <ShieldCheck size={16} />
-                <span>{isEn ? "Admin Panel" : "لوحة الأدمن"}</span>
-              </Link>
-            )}
-
-            {/* Auth / Logout action */}
-            {user ? (
-              <button
-                type="button"
-                onClick={async () => {
-                  setAccountModalOpen(false);
-                  await logout();
-                  nav("/");
-                }}
-                data-testid="account-logout-btn"
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--ax-red)]/15 border border-[var(--ax-red)]/35 text-red font-bold text-xs hover:bg-[var(--ax-red)]/25 transition"
-              >
-                <LogOut size={16} />
-                <span>{isEn ? "Log Out" : "تسجيل الخروج"}</span>
-              </button>
-            ) : (
-              <div className="grid grid-cols-2 gap-2">
-                <Link
-                  to="/login"
-                  onClick={() => setAccountModalOpen(false)}
-                  className="py-2.5 rounded-xl bg-[var(--ax-s2)] text-center text-xs font-bold text-[var(--ax-text)]"
-                >
-                  {isEn ? "Sign In" : "تسجيل الدخول"}
-                </Link>
-                <Link
-                  to="/register"
-                  onClick={() => setAccountModalOpen(false)}
-                  className="py-2.5 rounded-xl btn-gold text-center text-xs font-extrabold"
-                >
-                  {isEn ? "Sign Up" : "إنشاء حساب"}
-                </Link>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

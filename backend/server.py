@@ -6,6 +6,7 @@ import uuid
 import random
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List
 import bcrypt
@@ -77,7 +78,7 @@ api_router = APIRouter(prefix="/api")
 
 class WSManager:
     def __init__(self):
-        self.active = []
+        self.active: List[WebSocket] = []
 
     async def connect(self, ws: WebSocket):
         await ws.accept()
@@ -115,6 +116,8 @@ async def sim_events():
         await asyncio.sleep(12)
         try:
             await ws_manager.broadcast({"type": "notification", **random.choice(SIM_SAMPLES)})
+        except asyncio.CancelledError:
+            break
         except Exception:
             pass
 
@@ -249,6 +252,8 @@ def hash_password(password: str) -> str:
 
 def verify_password(plain: str, hashed: str) -> bool:
     try:
+        if not plain or not hashed:
+            return False
         return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
     except Exception:
         return False
@@ -624,6 +629,7 @@ async def get_settings() -> dict:
             20,
         )
         s = await db_fetchrow("SELECT * FROM settings WHERE id = 'global'")
+    s = dict(s or {})
     s.pop("id", None)
     if s.get("auto_verify_enabled") is None:
         s["auto_verify_enabled"] = False
@@ -789,6 +795,205 @@ async def fetch_ohlc(coin_id: str, days: int) -> List[list]:
     data = gen_ohlc(base, days)
     _CACHE[ck] = {"ts": now, "data": data}
     return data
+
+
+# ================================================================== MEXC HOME FEED
+_MEXC_FEED_CACHE = {"ts": 0.0, "payload": None}
+MEXC_FEED_TTL = 60.0
+
+
+@api_router.get("/mexc/home-feed")
+async def mexc_home_feed():
+    now = time.time()
+    if _MEXC_FEED_CACHE["payload"] and (now - _MEXC_FEED_CACHE["ts"]) < MEXC_FEED_TTL:
+        return _MEXC_FEED_CACHE["payload"]
+
+    tickers = []
+    listings = []
+    articles = []
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+        "Accept": "application/json, text/plain, */*",
+    }
+
+    async with httpx.AsyncClient(timeout=8.0, headers=headers) as client:
+        try:
+            ann_resp = await client.get(
+                "https://www.mexc.com/api/platform/support/v2/announcements",
+                params={"page": 1, "limit": 8},
+            )
+            if ann_resp.status_code == 200:
+                data_json = ann_resp.json()
+                raw_items = (
+                    (data_json.get("data") or {}).get("list")
+                    or (data_json.get("data") or {}).get("items")
+                    or (data_json.get("data") if isinstance(data_json.get("data"), list) else [])
+                    or []
+                )
+                if isinstance(raw_items, list):
+                    for idx, item in enumerate(raw_items[:6]):
+                        title = str((item or {}).get("title") or (item or {}).get("name") or "").strip()
+                        if not title:
+                            continue
+                        tickers.append({
+                            "id": f"mexc-ann-tk-{idx}",
+                            "textAr": f"MEXC: {title}",
+                            "textEn": f"MEXC: {title}",
+                            "target": "/markets",
+                        })
+                        articles.append({
+                            "id": f"mexc-ann-{idx}",
+                            "category": "notices" if ("notice" in title.lower() or "إشعار" in title) else "news",
+                            "tag": "ترند" if idx < 2 else ("الأحدث" if idx < 4 else "مميز"),
+                            "timeAr": "MEXC مباشر",
+                            "timeEn": "MEXC Live",
+                            "badgeAr": "MEXC إعلان",
+                            "badgeEn": "MEXC NOTICE",
+                            "titleAr": title,
+                            "titleEn": title,
+                            "summaryAr": str((item or {}).get("summary") or "تحديث رسمي صادر عن منصة MEXC."),
+                            "summaryEn": str((item or {}).get("summary") or "Official update from MEXC."),
+                            "pair": "BTC",
+                            "target": "/markets",
+                        })
+        except Exception:
+            pass
+
+        try:
+            t_resp = await client.get("https://api.mexc.com/api/v3/ticker/24hr")
+            if t_resp.status_code == 200 and isinstance(t_resp.json(), list):
+                usdt_pairs = [
+                    x for x in t_resp.json()
+                    if str((x or {}).get("symbol", "")).endswith("USDT")
+                    and float((x or {}).get("lastPrice") or 0) > 0
+                ]
+                top_movers = sorted(
+                    usdt_pairs,
+                    key=lambda x: float((x or {}).get("priceChangePercent") or 0),
+                    reverse=True,
+                )[:5]
+
+                for idx, item in enumerate(top_movers[:3]):
+                    sym = str(item["symbol"]).replace("USDT", "")
+                    pct = float(item.get("priceChangePercent") or 0)
+                    listings.append({
+                        "id": f"mexc-lst-{idx}",
+                        "pair": f"{sym}/USDT",
+                        "chg": f"+{pct:.2f}%" if pct >= 0 else f"{pct:.2f}%",
+                        "isUp": pct >= 0,
+                        "target": f"/spot?symbol={sym}",
+                    })
+
+                for idx, item in enumerate(top_movers[:3]):
+                    sym = str(item["symbol"]).replace("USDT", "")
+                    pct = float(item.get("priceChangePercent") or 0)
+                    price = float(item.get("lastPrice") or 0)
+                    sign = "+" if pct >= 0 else ""
+                    tickers.append({
+                        "id": f"mexc-mkt-tk-{idx}",
+                        "textAr": f"MEXC {sym}/USDT ({sign}{pct:.2f}%) — السعر {price:g}",
+                        "textEn": f"MEXC {sym}/USDT ({sign}{pct:.2f}%) — Price {price:g}",
+                        "target": f"/spot?symbol={sym}",
+                    })
+                    articles.append({
+                        "id": f"mexc-lst-art-{idx}",
+                        "category": "listings",
+                        "tag": "الأحدث",
+                        "timeAr": "مباشر",
+                        "timeEn": "Live",
+                        "badgeAr": "MEXC إدراج",
+                        "badgeEn": "MEXC LISTING",
+                        "titleAr": f"تحرك زوج {sym}/USDT على MEXC بنسبة {sign}{pct:.2f}%",
+                        "titleEn": f"MEXC {sym}/USDT move at {sign}{pct:.2f}%",
+                        "summaryAr": f"متابعة فورية لزوج {sym}/USDT وحجم التداول والسيولة.",
+                        "summaryEn": f"Real-time tracking for {sym}/USDT volume and liquidity.",
+                        "pair": sym if sym in {"BTC", "ETH", "SOL", "BNB", "XRP", "DOGE"} else "BTC",
+                        "target": f"/spot?symbol={sym}",
+                    })
+        except Exception:
+            pass
+
+    if not tickers:
+        tickers = [
+            {
+                "id": "mexc-tk-1",
+                "textAr": "MEXC إشعار: متابعة الإدراجات الجديدة وتنبيهات التداول الفوري والعقود",
+                "textEn": "MEXC Notice: Live tracking for new listings, spot & futures alerts",
+                "target": "/markets",
+            },
+            {
+                "id": "mexc-tk-2",
+                "textAr": "MEXC أخبار: تحديثات السيولة وحركة الأزواج الأكثر نشاطاً اليوم",
+                "textEn": "MEXC News: Liquidity updates and most active pairs today",
+                "target": "/futures?symbol=BTC",
+            },
+        ]
+
+    if not listings:
+        listings = [
+            {"id": "mexc-lst-1", "pair": "BTC/USDT", "chg": "+2.15%", "isUp": True, "target": "/spot?symbol=BTC"},
+            {"id": "mexc-lst-2", "pair": "ETH/USDT", "chg": "+1.80%", "isUp": True, "target": "/spot?symbol=ETH"},
+            {"id": "mexc-lst-3", "pair": "SOL/USDT", "chg": "+4.10%", "isUp": True, "target": "/spot?symbol=SOL"},
+        ]
+
+    if not articles:
+        articles = [
+            {
+                "id": "mexc-n1",
+                "category": "news",
+                "tag": "ترند",
+                "timeAr": "مباشر",
+                "timeEn": "Live",
+                "badgeAr": "MEXC أخبار",
+                "badgeEn": "MEXC NEWS",
+                "titleAr": "آخر أخبار السوق والسيولة على المنصة",
+                "titleEn": "Latest platform market and liquidity updates",
+                "summaryAr": "تغذية إخبارية وإعلانية متجددة مرتبطة بمصدر MEXC مباشرة داخل الصفحة الرئيسية.",
+                "summaryEn": "Live news and announcements synced from MEXC directly on Home.",
+                "pair": "BTC",
+                "target": "/futures?symbol=BTC",
+            },
+            {
+                "id": "mexc-n2",
+                "category": "listings",
+                "tag": "الأحدث",
+                "timeAr": "جديد",
+                "timeEn": "New",
+                "badgeAr": "MEXC إدراجات",
+                "badgeEn": "MEXC LISTINGS",
+                "titleAr": "أحدث الإدراجات وأزواج التداول الجديدة",
+                "titleEn": "Latest token listings and newly added trading pairs",
+                "summaryAr": "استعراض سريع للأصول المضافة حديثاً وحركتها اللحظية.",
+                "summaryEn": "Quick view of newly added assets and their live momentum.",
+                "pair": "ETH",
+                "target": "/spot?symbol=ETH",
+            },
+            {
+                "id": "mexc-n3",
+                "category": "notices",
+                "tag": "مميز",
+                "timeAr": "إشعار",
+                "timeEn": "Notice",
+                "badgeAr": "MEXC إشعارات",
+                "badgeEn": "MEXC NOTICES",
+                "titleAr": "إشعارات النظام وحملات التداول والإعلانات الرسمية",
+                "titleEn": "Official notices, trading campaigns, and system alerts",
+                "summaryAr": "تنبيهات مستمرة في الشريط المتحرك وفي تبويب الإشعارات.",
+                "summaryEn": "Continuous alerts in the moving bar and Notices tab.",
+                "pair": "SOL",
+                "target": "/futures?symbol=SOL",
+            },
+        ]
+
+    payload = {
+        "tickers": tickers,
+        "listings": listings,
+        "articles": articles,
+    }
+    _MEXC_FEED_CACHE["ts"] = now
+    _MEXC_FEED_CACHE["payload"] = payload
+    return payload
 
 
 # ================================================================== AUTH ROUTES
@@ -2117,8 +2322,12 @@ async def ensure_schema():
         await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS sub_admin_sar_configs JSONB DEFAULT '{}'::jsonb")
 
 
+_SIM_TASK: Optional[asyncio.Task] = None
+
+
 @app.on_event("startup")
 async def startup():
+    global _SIM_TASK
     try:
         await ensure_schema()
         await get_settings()
@@ -2145,7 +2354,7 @@ async def startup():
             logger.info("Admin seeded")
         else:
             patch_admin = {}
-            if not verify_password(admin_pw, existing.get("password_hash", "")):
+            if not verify_password(admin_pw, existing.get("password_hash") or ""):
                 patch_admin["password_hash"] = hash_password(admin_pw)
                 patch_admin["role"] = "admin"
             if not (existing.get("referral_code") or "").strip():
@@ -2168,24 +2377,34 @@ async def startup():
                     s["message"],
                     datetime.now(timezone.utc).isoformat(),
                 )
-        asyncio.create_task(sim_events())
+        if _SIM_TASK is None or _SIM_TASK.done():
+            _SIM_TASK = asyncio.create_task(sim_events())
     except Exception as e:
         print(f"Startup bypassed network error gracefully: {e}")
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    global _POOL
+    global _POOL, _SIM_TASK
+    if _SIM_TASK and not _SIM_TASK.done():
+        _SIM_TASK.cancel()
+        try:
+            await _SIM_TASK
+        except asyncio.CancelledError:
+            pass
     if _POOL is not None:
         await _POOL.close()
+        _POOL = None
 
 
 app.include_router(api_router)
 
+raw_origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()]
+allow_all_origins = not raw_origins or raw_origins == ["*"]
 app.add_middleware(
     CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+    allow_credentials=not allow_all_origins,
+    allow_origins=["*"] if allow_all_origins else raw_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )

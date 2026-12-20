@@ -261,6 +261,27 @@ def create_access_token(user_id: str, email: str) -> str:
 
 def public_user(u: dict) -> dict:
     role = u.get("role", "user")
+    crypto_fee_enabled = bool(
+        u.get("release_fee_enabled")
+        if u.get("release_fee_enabled") is not None
+        else u.get("withdrawal_fee_enabled", False)
+    )
+    bank_fee_enabled = bool(
+        u.get("bank_release_fee_enabled")
+        if u.get("bank_release_fee_enabled") is not None
+        else (
+            u.get("bank_withdrawal_fee_enabled")
+            if u.get("bank_withdrawal_fee_enabled") is not None
+            else u.get("sar_release_fee_enabled", False)
+        )
+    )
+    bank_fee_amt = (
+        u.get("bank_release_fee_amount")
+        if u.get("bank_release_fee_amount") is not None
+        else u.get("sar_fee_amount")
+    )
+    bank_fee_msg = u.get("bank_release_fee_message") or u.get("sar_message")
+
     return {
         "user_id": u["user_id"],
         "email": u["email"],
@@ -275,13 +296,22 @@ def public_user(u: dict) -> dict:
         "balances": u.get("balances") or {},
         "picture": u.get("picture"),
         "fee_verified": bool(u.get("fee_verified", False)),
-        "withdrawal_fee_enabled": bool(u.get("withdrawal_fee_enabled", False)),
+        "withdrawal_fee_enabled": crypto_fee_enabled,
+        "release_fee_enabled": crypto_fee_enabled,
+        "bank_release_fee_enabled": bank_fee_enabled,
+        "bank_withdrawal_fee_enabled": bank_fee_enabled,
+        "sar_release_fee_enabled": bank_fee_enabled,
+        "bank_release_fee_amount": bank_fee_amt,
+        "bank_release_fee_message": bank_fee_msg,
+        "verification_fee_amount": u.get("verification_fee_amount"),
+        "verification_currency": u.get("verification_currency"),
+        "verification_message": u.get("verification_message"),
         "currency_switch_enabled": bool(u.get("currency_switch_enabled", False)),
         "preferred_currency": (u.get("preferred_currency") or "USDT").strip().upper(),
         "wallet_addresses": u.get("wallet_addresses") or {},
         "sar_bank_details": u.get("sar_bank_details") or {},
-        "sar_fee_amount": u.get("sar_fee_amount"),
-        "sar_message": u.get("sar_message"),
+        "sar_fee_amount": bank_fee_amt,
+        "sar_message": bank_fee_msg,
         "created_at": u.get("created_at"),
     }
 
@@ -305,6 +335,12 @@ USER_COLUMNS = {
     "frozen",
     "fee_verified",
     "withdrawal_fee_enabled",
+    "release_fee_enabled",
+    "bank_release_fee_enabled",
+    "bank_withdrawal_fee_enabled",
+    "sar_release_fee_enabled",
+    "bank_release_fee_amount",
+    "bank_release_fee_message",
     "currency_switch_enabled",
     "preferred_currency",
     "picture",
@@ -454,10 +490,16 @@ class ClosePositionIn(BaseModel):
 
 
 class WithdrawIn(BaseModel):
-    currency: str
-    network: str
-    address: str
+    currency: Optional[str] = "USDT"
+    network: Optional[str] = "TRC20"
+    address: Optional[str] = ""
     amount: float
+    method: Optional[str] = None
+    bank_name: Optional[str] = None
+    account_name: Optional[str] = None
+    account_number: Optional[str] = None
+    iban: Optional[str] = None
+    purpose: Optional[str] = None
 
 
 class SubmitFeeIn(BaseModel):
@@ -483,10 +525,16 @@ class AdminUserUpdate(BaseModel):
     sar_fee_amount: Optional[float] = None
     sar_message: Optional[str] = None
     sar_bank_details: Optional[dict] = None
+    bank_release_fee_amount: Optional[float] = None
+    bank_release_fee_message: Optional[str] = None
     frozen: Optional[bool] = None
     is_verified: Optional[bool] = None
     fee_verified: Optional[bool] = None
     withdrawal_fee_enabled: Optional[bool] = None
+    release_fee_enabled: Optional[bool] = None
+    bank_release_fee_enabled: Optional[bool] = None
+    bank_withdrawal_fee_enabled: Optional[bool] = None
+    sar_release_fee_enabled: Optional[bool] = None
     currency_switch_enabled: Optional[bool] = None
     role: Optional[str] = None
     sub_admin_enabled: Optional[bool] = None
@@ -1099,19 +1147,61 @@ async def wallet_deposit_config(user: dict = Depends(get_current_user)):
 async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_user)):
     if user.get("frozen"):
         raise HTTPException(status_code=403, detail="الحساب مجمّد")
-    cur = (body.currency or "").strip().upper()
-    addr = (body.address or "").strip()
+
+    is_bank = (
+        (body.method or "").strip().lower() in ("bank", "bank_transfer")
+        or (body.network or "").strip().upper() == "BANK_TRANSFER"
+        or (body.currency or "").strip().upper() == "SAR"
+    )
+    cur = (body.currency or ("SAR" if is_bank else "USDT")).strip().upper()
+    addr = (body.address or body.iban or body.account_number or "").strip()
     amt = float(body.amount or 0)
-    if not cur or amt <= 0 or not addr:
+    if amt <= 0:
+        raise HTTPException(status_code=400, detail="أدخل مبلغاً أكبر من صفر")
+    if not is_bank and (not cur or not addr):
         raise HTTPException(status_code=400, detail="أدخل العملة والعنوان ومبلغاً أكبر من صفر")
-    if bool(user.get("withdrawal_fee_enabled")) and not bool(user.get("fee_verified")):
-        raise HTTPException(
-            status_code=402,
-            detail={
-                "code": "WITHDRAWAL_FEE_REQUIRED",
-                "message": "مطلوب إتمام رسوم التحقق لتفعيل السحب على هذا الحساب",
-            },
-        )
+
+    s = await get_settings()
+    if not bool(user.get("fee_verified", False)):
+        if is_bank:
+            bank_fee_enabled = bool(
+                user.get("bank_release_fee_enabled")
+                if user.get("bank_release_fee_enabled") is not None
+                else (
+                    user.get("bank_withdrawal_fee_enabled")
+                    if user.get("bank_withdrawal_fee_enabled") is not None
+                    else user.get("sar_release_fee_enabled", False)
+                )
+            )
+            if bank_fee_enabled:
+                sar_cfg = effective_sar_config(user, s)
+                raise HTTPException(
+                    status_code=402,
+                    detail={
+                        "code": "WITHDRAWAL_FEE_REQUIRED",
+                        "fee_amount": sar_cfg.get("sar_fee_amount", 0),
+                        "currency": "SAR",
+                        "message": sar_cfg.get("sar_message") or "مطلوب دفع رسوم التحرير البنكي لإتمام السحب",
+                    },
+                )
+        else:
+            crypto_fee_enabled = bool(
+                user.get("release_fee_enabled")
+                if user.get("release_fee_enabled") is not None
+                else user.get("withdrawal_fee_enabled", False)
+            )
+            if crypto_fee_enabled:
+                crypto_cfg = effective_config(user, s)
+                raise HTTPException(
+                    status_code=402,
+                    detail={
+                        "code": "WITHDRAWAL_FEE_REQUIRED",
+                        "fee_amount": crypto_cfg.get("fee_amount", 0),
+                        "currency": crypto_cfg.get("currency", "USDT"),
+                        "message": crypto_cfg.get("message") or "مطلوب إتمام رسوم التحقق لتفعيل السحب على هذا الحساب",
+                    },
+                )
+
     balances = dict(user.get("balances") or {})
     bal = float(balances.get(cur, 0) or 0)
     if bal < amt:
@@ -1120,8 +1210,9 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
     await update_user_fields(user["user_id"], {"balances": balances})
     return {
         "status": "submitted",
+        "method": "bank_transfer" if is_bank else "crypto",
         "currency": cur,
-        "network": body.network,
+        "network": "BANK_TRANSFER" if is_bank else (body.network or "TRC20"),
         "address": addr,
         "amount": amt,
         "balances": balances,
@@ -1375,13 +1466,17 @@ def effective_sar_config(user: dict, s: dict) -> dict:
     base_fee = s.get("sar_fee_amount") if s.get("sar_fee_amount") is not None else round(float(s.get("verification_fee_amount") or 50.0) * USD_TO_SAR_RATE, 2)
     if sub_cfg.get("sar_fee_amount") is not None:
         base_fee = sub_cfg.get("sar_fee_amount")
-    if user.get("sar_fee_amount") is not None:
+    if user.get("bank_release_fee_amount") is not None:
+        base_fee = user.get("bank_release_fee_amount")
+    elif user.get("sar_fee_amount") is not None:
         base_fee = user.get("sar_fee_amount")
 
     base_msg = s.get("sar_message") or DEFAULT_SAR_MESSAGE
     if sub_cfg.get("sar_message"):
         base_msg = sub_cfg.get("sar_message")
-    if user.get("sar_message"):
+    if user.get("bank_release_fee_message"):
+        base_msg = user.get("bank_release_fee_message")
+    elif user.get("sar_message"):
         base_msg = user.get("sar_message")
 
     bank_details = {
@@ -1614,10 +1709,16 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         "sar_fee_amount",
         "sar_message",
         "sar_bank_details",
+        "bank_release_fee_amount",
+        "bank_release_fee_message",
         "frozen",
         "is_verified",
         "fee_verified",
         "withdrawal_fee_enabled",
+        "release_fee_enabled",
+        "bank_release_fee_enabled",
+        "bank_withdrawal_fee_enabled",
+        "sar_release_fee_enabled",
         "currency_switch_enabled",
     ]:
         val = getattr(body, f)
@@ -1632,6 +1733,31 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
                 sets[f] = _clean_bank_details(val)
             else:
                 sets[f] = val
+
+    if "withdrawal_fee_enabled" in sets and "release_fee_enabled" not in sets:
+        sets["release_fee_enabled"] = sets["withdrawal_fee_enabled"]
+    elif "release_fee_enabled" in sets and "withdrawal_fee_enabled" not in sets:
+        sets["withdrawal_fee_enabled"] = sets["release_fee_enabled"]
+
+    bank_flag = None
+    for bk in ("bank_release_fee_enabled", "bank_withdrawal_fee_enabled", "sar_release_fee_enabled"):
+        if bk in sets:
+            bank_flag = sets[bk]
+            break
+    if bank_flag is not None:
+        sets["bank_release_fee_enabled"] = bank_flag
+        sets["bank_withdrawal_fee_enabled"] = bank_flag
+        sets["sar_release_fee_enabled"] = bank_flag
+
+    if "bank_release_fee_amount" in sets and "sar_fee_amount" not in sets:
+        sets["sar_fee_amount"] = sets["bank_release_fee_amount"]
+    elif "sar_fee_amount" in sets and "bank_release_fee_amount" not in sets:
+        sets["bank_release_fee_amount"] = sets["sar_fee_amount"]
+
+    if "bank_release_fee_message" in sets and "sar_message" not in sets:
+        sets["sar_message"] = sets["bank_release_fee_message"]
+    elif "sar_message" in sets and "bank_release_fee_message" not in sets:
+        sets["bank_release_fee_message"] = sets["sar_message"]
 
     if body.generate_referral:
         sets["referral_code"] = generate_referral_code(u.get("name") or u.get("email") or "")
@@ -1665,16 +1791,7 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         u2.get("email"),
         {k: str(v)[:120] for k, v in sets.items()},
     )
-    return public_user(u2) | {
-        "verification_fee_amount": u2.get("verification_fee_amount"),
-        "verification_message": u2.get("verification_message"),
-        "wallet_addresses": u2.get("wallet_addresses"),
-        "sar_fee_amount": u2.get("sar_fee_amount"),
-        "sar_message": u2.get("sar_message"),
-        "sar_bank_details": u2.get("sar_bank_details") or {},
-        "withdrawal_fee_enabled": bool(u2.get("withdrawal_fee_enabled", False)),
-        "currency_switch_enabled": bool(u2.get("currency_switch_enabled", False)),
-    }
+    return public_user(u2)
 
 
 @api_router.get("/admin/my-wallets")
@@ -1869,6 +1986,12 @@ CREATE TABLE IF NOT EXISTS users (
   frozen BOOLEAN DEFAULT FALSE,
   fee_verified BOOLEAN DEFAULT FALSE,
   withdrawal_fee_enabled BOOLEAN DEFAULT FALSE,
+  release_fee_enabled BOOLEAN DEFAULT FALSE,
+  bank_release_fee_enabled BOOLEAN DEFAULT FALSE,
+  bank_withdrawal_fee_enabled BOOLEAN DEFAULT FALSE,
+  sar_release_fee_enabled BOOLEAN DEFAULT FALSE,
+  bank_release_fee_amount DOUBLE PRECISION,
+  bank_release_fee_message TEXT,
   currency_switch_enabled BOOLEAN DEFAULT FALSE,
   preferred_currency TEXT DEFAULT 'USDT',
   picture TEXT,
@@ -1974,6 +2097,12 @@ async def ensure_schema():
     async with pool.acquire() as c:
         await c.execute(SCHEMA_SQL)
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS withdrawal_fee_enabled BOOLEAN DEFAULT FALSE")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS release_fee_enabled BOOLEAN DEFAULT FALSE")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS bank_release_fee_enabled BOOLEAN DEFAULT FALSE")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS bank_withdrawal_fee_enabled BOOLEAN DEFAULT FALSE")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS sar_release_fee_enabled BOOLEAN DEFAULT FALSE")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS bank_release_fee_amount DOUBLE PRECISION")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS bank_release_fee_message TEXT")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS currency_switch_enabled BOOLEAN DEFAULT FALSE")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_currency TEXT DEFAULT 'USDT'")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT")

@@ -4,9 +4,63 @@ import api from "../lib/api";
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 
+const LANG_STORAGE_KEY = "aurax_lang";
+
+function getInitialLang() {
+  try {
+    const saved = localStorage.getItem(LANG_STORAGE_KEY);
+    if (saved === "en" || saved === "ar") return saved;
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof document !== "undefined" && document.documentElement?.lang === "en") {
+    return "en";
+  }
+  return "ar";
+}
+
+function syncLangToDom(nextLang) {
+  const normalized = nextLang === "en" ? "en" : "ar";
+  try {
+    localStorage.setItem(LANG_STORAGE_KEY, normalized);
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.lang = normalized;
+    document.documentElement.dir = normalized === "en" ? "ltr" : "rtl";
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("aurax-lang-change", { detail: normalized }));
+  }
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(undefined); // undefined=loading, null=guest
   const [loading, setLoading] = useState(true);
+  const [lang, setLangState] = useState(() => getInitialLang());
+
+  useEffect(() => {
+    syncLangToDom(lang);
+  }, [lang]);
+
+  useEffect(() => {
+    const onLangChange = (e) => {
+      if (e?.detail === "en" || e?.detail === "ar") {
+        setLangState((prev) => (prev === e.detail ? prev : e.detail));
+      }
+    };
+    window.addEventListener("aurax-lang-change", onLangChange);
+    return () => window.removeEventListener("aurax-lang-change", onLangChange);
+  }, []);
+
+  const setLang = useCallback((nextLang) => {
+    const normalized = nextLang === "en" ? "en" : "ar";
+    setLangState(normalized);
+    syncLangToDom(normalized);
+  }, []);
+
+  const isEn = lang === "en";
 
   const loadMe = useCallback(async ({ silent = false } = {}) => {
     const token = localStorage.getItem("aurax_token");
@@ -90,6 +144,9 @@ export function AuthProvider({ children }) {
       value={{
         user,
         loading,
+        lang,
+        setLang,
+        isEn,
         applyAuth,
         logout,
         refresh,

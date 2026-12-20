@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, ScanLine, SlidersHorizontal, Wifi, WifiOff } from "lucide-react";
+import { Search, ScanLine, SlidersHorizontal } from "lucide-react";
 import { useCrypto, fmtNum } from "../context/CryptoContext";
 
 const TOP_PILL_TABS = ["المفضلات", "العملات الرقمية", "التمويل التقليدي", "Alpha", "توقع"];
@@ -18,7 +18,7 @@ const PRIORITY_COINS = [
   "PEPE", "SHIB", "ARB", "OP", "FIL", "ETC", "XLM", "HBAR", "INJ", "TIA",
 ];
 
-const BINANCE_REST_BASES = [
+const MARKET_REST_BASES = [
   "https://data-api.binance.vision/api/v3",
   "https://api.binance.com/api/v3",
 ];
@@ -43,8 +43,8 @@ const formatCommaNum = (val) => {
     .replace(".", ",");
 };
 
-async function fetchBinanceSnapshot() {
-  for (const base of BINANCE_REST_BASES) {
+async function fetchMarketSnapshot() {
+  for (const base of MARKET_REST_BASES) {
     try {
       const res = await fetch(`${base}/ticker/24hr`, { cache: "no-store" });
       if (res.ok) {
@@ -65,8 +65,7 @@ export default function Markets() {
   const [subTab, setSubTab] = useState("التداول الفوري");
   const [chip, setChip] = useState("الكل");
   const [quoteFilter, setQuoteFilter] = useState("USDT");
-  const [binanceMap, setBinanceMap] = useState({});
-  const [liveConnected, setLiveConnected] = useState(false);
+  const [streamMap, setStreamMap] = useState({});
 
   const pendingTickersRef = useRef({});
   const rafRef = useRef(null);
@@ -82,7 +81,7 @@ export default function Markets() {
     if (!symbols.length) return;
     pendingTickersRef.current = {};
 
-    setBinanceMap((prev) => {
+    setStreamMap((prev) => {
       const next = { ...prev };
       for (const sym of symbols) {
         const tick = batch[sym];
@@ -129,7 +128,7 @@ export default function Markets() {
     });
 
     const loadInitial = async () => {
-      const list = await fetchBinanceSnapshot();
+      const list = await fetchMarketSnapshot();
       if (!mountedRef.current || !list.length) return;
 
       const built = {};
@@ -156,17 +155,13 @@ export default function Markets() {
           price_change_percentage_24h: Number(item.priceChangePercent || 0),
         };
       }
-      setBinanceMap(built);
+      setStreamMap(built);
     };
 
     const connectWs = () => {
       if (!mountedRef.current) return;
       const ws = new WebSocket("wss://stream.binance.com:9443/stream?streams=!miniTicker@arr");
       wsRef.current = ws;
-
-      ws.onopen = () => {
-        if (mountedRef.current) setLiveConnected(true);
-      };
 
       ws.onmessage = (event) => {
         if (!mountedRef.current) return;
@@ -186,13 +181,8 @@ export default function Markets() {
         }
       };
 
-      ws.onerror = () => {
-        if (mountedRef.current) setLiveConnected(false);
-      };
-
       ws.onclose = () => {
         if (!mountedRef.current) return;
-        setLiveConnected(false);
         reconnectRef.current = window.setTimeout(connectWs, 2000);
       };
     };
@@ -225,7 +215,7 @@ export default function Markets() {
       });
     });
 
-    Object.entries(binanceMap).forEach(([pair, bItem]) => {
+    Object.entries(streamMap).forEach(([pair, bItem]) => {
       const existing = merged.get(pair);
       merged.set(pair, {
         ...(existing || {}),
@@ -245,7 +235,7 @@ export default function Markets() {
       if (ib !== -1) return 1;
       return Number(b?.total_volume || 0) - Number(a?.total_volume || 0);
     });
-  }, [markets, binanceMap]);
+  }, [markets, streamMap]);
 
   const list = useMemo(() => {
     let items = [...combinedMarkets];
@@ -284,7 +274,7 @@ export default function Markets() {
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24">
       <div className="max-w-[1200px] mx-auto px-3.5 pt-3 space-y-3">
-        {/* Top Search + Live Feed Status */}
+        {/* Top Search */}
         <div className="flex items-center gap-2">
           <div className="flex-1 relative">
             <Search
@@ -295,7 +285,7 @@ export default function Markets() {
               data-testid="markets-search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="ابحث عن جميع عملات Binance والاتجاهات..."
+              placeholder="ابحث عن جميع العملات والاتجاهات..."
               className="w-full h-10 bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl pr-10 pl-9 text-xs text-[var(--ax-text)] placeholder-[var(--ax-text3)] focus:border-[var(--ax-amber)] outline-none"
             />
             <ScanLine
@@ -303,17 +293,6 @@ export default function Markets() {
               className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)] pointer-events-none"
             />
           </div>
-
-          <span
-            className={`text-[11px] px-2.5 py-1.5 rounded-xl border font-bold flex items-center gap-1 shrink-0 ${
-              liveConnected
-                ? "bg-[var(--ax-green)]/10 text-green border-[var(--ax-green)]/30"
-                : "bg-[var(--ax-s1)] text-[var(--ax-text3)] border-[var(--ax-border)]"
-            }`}
-          >
-            {liveConnected ? <Wifi size={12} /> : <WifiOff size={12} />}
-            Binance
-          </span>
 
           <span className="text-[11px] px-2.5 py-1.5 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] mono text-[var(--ax-amber)] font-bold shrink-0">
             {preferredCurrency}

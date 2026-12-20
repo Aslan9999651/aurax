@@ -36,6 +36,68 @@ const API_BASE = String(
 ).replace(/\/$/, "");
 const MEXC_FEED_ENDPOINT = `${API_BASE}/api/mexc/home-feed`;
 
+const KNOWN_COIN_IMAGES = {
+  BTC: "https://assets.coingecko.com/coins/images/1/small/bitcoin.png",
+  ETH: "https://assets.coingecko.com/coins/images/279/small/ethereum.png",
+  SOL: "https://assets.coingecko.com/coins/images/4128/small/solana.png",
+  BNB: "https://assets.coingecko.com/coins/images/825/small/bnb-icon2_2x.png",
+  XRP: "https://assets.coingecko.com/coins/images/44/small/xrp-symbol-white-128.png",
+  DOGE: "https://assets.coingecko.com/coins/images/5/small/dogecoin.png",
+  ADA: "https://assets.coingecko.com/coins/images/975/small/cardano.png",
+  AVAX: "https://assets.coingecko.com/coins/images/12559/small/Avalanche_Circle_RedWhite_Trans.png",
+  LINK: "https://assets.coingecko.com/coins/images/877/small/chainlink-new-logo.png",
+  SUI: "https://assets.coingecko.com/coins/images/26375/small/sui-ocean-square.png",
+  PAXG: "https://assets.coingecko.com/coins/images/9519/small/paxg.png",
+  NVDA: "https://assets.coingecko.com/coins/images/30980/small/nvda.png",
+};
+
+function resolveCoinImage(symbol, marketItem) {
+  const fromMarket =
+    marketItem?.image ||
+    marketItem?.logo ||
+    marketItem?.logo_url ||
+    marketItem?.icon ||
+    marketItem?.thumb ||
+    "";
+  if (typeof fromMarket === "string" && fromMarket.trim()) {
+    return fromMarket.trim();
+  }
+  const clean = String(symbol || "").toUpperCase();
+  if (KNOWN_COIN_IMAGES[clean]) {
+    return KNOWN_COIN_IMAGES[clean];
+  }
+  return `https://bin.bnbstatic.com/static/assets/logos/${clean}.png`;
+}
+
+function CoinAvatar({ symbol, image, sizeClass = "w-7 h-7", textClass = "text-[10px]" }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const cleanSym = String(symbol || "CO").toUpperCase();
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [image, cleanSym]);
+
+  if (!image || imgFailed) {
+    return (
+      <div
+        className={`${sizeClass} rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-amber)] flex items-center justify-center ${textClass} font-extrabold mono shrink-0`}
+      >
+        {cleanSym.slice(0, 2)}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={image}
+      alt={cleanSym}
+      loading="lazy"
+      onError={() => setImgFailed(true)}
+      className={`${sizeClass} rounded-full object-cover bg-[var(--ax-s2)] border border-[var(--ax-border)] shrink-0`}
+    />
+  );
+}
+
 const FALLBACK_MEXC_TICKERS = [
   {
     id: "mexc-tk-1",
@@ -431,12 +493,20 @@ export default function Home() {
 
   const binanceCoins = useMemo(() => {
     const map = new Map();
+    const marketBySym = new Map();
+
+    (markets || []).forEach((m) => {
+      const sym = String(m?.symbol || "").toUpperCase();
+      if (sym) marketBySym.set(sym, m);
+    });
 
     Object.values(binanceMap).forEach((item) => {
+      const m = marketBySym.get(item.symbol);
       map.set(item.symbol, {
         id: item.symbol.toLowerCase(),
         symbol: item.symbol,
-        name: item.symbol,
+        name: m?.name || item.symbol,
+        image: resolveCoinImage(item.symbol, m),
         price: item.price,
         change24h: item.change24h,
         volume: item.volume,
@@ -467,6 +537,7 @@ export default function Home() {
         id: m.id || sym.toLowerCase(),
         symbol: sym,
         name: m.name || live?.name || sym,
+        image: resolveCoinImage(sym, m),
         price,
         change24h: chg,
         volume: vol,
@@ -485,6 +556,7 @@ export default function Home() {
           id: clean.toLowerCase(),
           symbol: clean,
           name: clean,
+          image: resolveCoinImage(clean, null),
           price: 0,
           change24h: 0,
           volume: 0,
@@ -647,6 +719,8 @@ export default function Home() {
       catAr: "أشباه الموصلات...",
       catEn: "Semiconductors",
       sym: "SOXL",
+      coinSym: semiCoin.symbol,
+      image: semiCoin.image,
       chg: Number(semiCoin.change24h || 0),
       history: semiCoin.history,
       target: `/spot?symbol=${semiCoin.symbol}`,
@@ -656,6 +730,8 @@ export default function Home() {
       catAr: "الأسهم",
       catEn: "Stocks",
       sym: "NVDA",
+      coinSym: nvdaCoin.symbol,
+      image: nvdaCoin.image,
       chg: Number(nvdaCoin.change24h || 0),
       history: nvdaCoin.history,
       target: "/markets",
@@ -665,6 +741,8 @@ export default function Home() {
       catAr: "المعادن",
       catEn: "Metals",
       sym: "GOLD(XAU)",
+      coinSym: xauCoin.symbol,
+      image: xauCoin.image,
       chg: Number(xauCoin.change24h || 0),
       history: xauCoin.history,
       target: `/spot?symbol=${xauCoin.symbol}`,
@@ -674,7 +752,8 @@ export default function Home() {
   return (
     <div
       dir={isEn ? "ltr" : "rtl"}
-      className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24"
+      style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+      className="min-h-[100dvh] w-full overflow-x-clip bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24"
     >
       <style>{`
         @keyframes auraxMarquee {
@@ -691,7 +770,7 @@ export default function Home() {
         }
       `}</style>
 
-      <div className="max-w-[560px] mx-auto px-3 pt-2.5 space-y-3">
+      <div className="max-w-[560px] mx-auto px-3 space-y-3">
         {/* الشريط العلوي + بحث + تحديث */}
         <div className="flex items-center gap-2">
           <button
@@ -910,11 +989,14 @@ export default function Home() {
               className="flex items-center gap-2.5 shrink-0 hover:opacity-90 transition"
             >
               <div className="flex flex-col items-end">
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   <span className="text-xs font-extrabold mono text-[var(--ax-text)]">BTC</span>
-                  <span className="w-4 h-4 rounded-full bg-[var(--ax-amber)] text-[#090D16] text-[9px] font-extrabold inline-flex items-center justify-center">
-                    ₿
-                  </span>
+                  <CoinAvatar
+                    symbol="BTC"
+                    image={btcCoin.image}
+                    sizeClass="w-5 h-5"
+                    textClass="text-[9px]"
+                  />
                 </div>
                 <span
                   className={`text-xs font-extrabold mono mt-0.5 ${
@@ -943,9 +1025,17 @@ export default function Home() {
                   <span className="text-[10px] text-[var(--ax-text3)] truncate w-full">
                     {isEn ? col.catEn : col.catAr}
                   </span>
-                  <span className="text-xs font-extrabold mono text-[var(--ax-text)] truncate w-full">
-                    {col.sym}
-                  </span>
+                  <div className="flex items-center gap-1.5 w-full min-w-0">
+                    <CoinAvatar
+                      symbol={col.coinSym}
+                      image={col.image}
+                      sizeClass="w-4 h-4"
+                      textClass="text-[8px]"
+                    />
+                    <span className="text-xs font-extrabold mono text-[var(--ax-text)] truncate">
+                      {col.sym}
+                    </span>
+                  </div>
                   <div className="w-full flex items-center justify-between gap-1 pt-0.5">
                     <span
                       className={`text-[11px] font-extrabold mono ${
@@ -1078,9 +1168,7 @@ export default function Home() {
                   className="py-2.5 px-1 flex items-center justify-between gap-2 hover:bg-[var(--ax-s2)]/60 rounded-xl cursor-pointer transition"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-7 h-7 rounded-full bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center justify-center text-[10px] font-extrabold mono shrink-0">
-                      {row.symbol.slice(0, 2)}
-                    </div>
+                    <CoinAvatar symbol={row.symbol} image={row.image} />
                     <div className="min-w-0">
                       <div className="text-xs font-extrabold mono text-[var(--ax-text)] truncate">
                         {row.symbol}USDT
@@ -1198,7 +1286,15 @@ export default function Home() {
                   </p>
 
                   <div className="flex items-center justify-between pt-1 border-t border-[var(--ax-border)]/60 text-[11px] mono">
-                    <span className="font-bold text-[var(--ax-text)]">{article.pair || "BTC"}USDT</span>
+                    <div className="flex items-center gap-1.5 font-bold text-[var(--ax-text)]">
+                      <CoinAvatar
+                        symbol={article.pair || "BTC"}
+                        image={liveCoin.image}
+                        sizeClass="w-4 h-4"
+                        textClass="text-[8px]"
+                      />
+                      <span>{article.pair || "BTC"}USDT</span>
+                    </div>
                     <div className="flex items-center gap-2">
                       <span className="text-[var(--ax-text3)]">${formatPrice(livePrice)}</span>
                       <span

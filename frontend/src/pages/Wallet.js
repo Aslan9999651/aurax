@@ -67,7 +67,7 @@ const extractBankAccounts = (payload) => {
             account_name: item.account_name || item.beneficiary || item.holder_name || item.owner || "",
             account_number: item.account_number || item.account_no || item.account || "",
             iban: item.iban || item.iban_number || "",
-            purpose: item.purpose || item.transfer_purpose || item.note || "",
+            purpose: item.transfer_purpose || item.purpose || item.note || "",
             instructions: item.instructions || item.message || "",
           });
         }
@@ -76,10 +76,10 @@ const extractBankAccounts = (payload) => {
   }
 
   const candidateObjects = [
+    payload.bank_account,
     payload.bank_details,
     payload.sar_bank_details,
     payload.sar_bank,
-    payload.bank_account,
     payload.bank_info,
     payload.bank,
     payload.saudi_bank,
@@ -101,7 +101,7 @@ const extractBankAccounts = (payload) => {
           account_name: obj.account_name || obj.beneficiary || itemHolder(obj) || "",
           account_number: obj.account_number || obj.account_no || obj.account || "",
           iban: obj.iban || obj.iban_number || "",
-          purpose: obj.purpose || obj.transfer_purpose || obj.note || "",
+          purpose: obj.transfer_purpose || obj.purpose || obj.note || "",
           instructions: obj.instructions || obj.message || "",
         });
       }
@@ -177,20 +177,19 @@ export default function Wallet() {
   const { markets = [], preferredCurrency, sarRate, isSar, fmtVal } = useCrypto();
   const { isDark, toggleTheme } = useThemeMode();
 
-  const [walletTab, setWalletTab] = useState("funding"); // "overview" | "funding" | "spot"
+  const [walletTab, setWalletTab] = useState("funding");
   const [hideBalance, setHideBalance] = useState(false);
   const [assetSearchOpen, setAssetSearchOpen] = useState(false);
   const [assetSearch, setAssetSearch] = useState("");
-  const [displayUnit, setDisplayUnit] = useState("USDT"); // "USDT" | "SAR"
+  const [displayUnit, setDisplayUnit] = useState("USDT");
 
   const [data, setData] = useState(null);
   const [orders, setOrders] = useState([]);
   const [hideZero, setHideZero] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // Deposit flow: null | "coin" | "network" | "address" | "bank"
   const [depositStep, setDepositStep] = useState(null);
-  const [depositTab, setDepositTab] = useState("crypto"); // "crypto" | "bank"
+  const [depositTab, setDepositTab] = useState("crypto");
   const [depositCfg, setDepositCfg] = useState(null);
   const [coinSearch, setCoinSearch] = useState("");
   const [recentCoins, setRecentCoins] = useState(["USDT", "BTC", "BNB", "ETH"]);
@@ -199,9 +198,8 @@ export default function Wallet() {
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedBankField, setCopiedBankField] = useState(null);
 
-  // Withdraw flow: null | "coin" | "form" | "bank" | "release_fee"
   const [withdrawStep, setWithdrawStep] = useState(null);
-  const [withdrawTab, setWithdrawTab] = useState("crypto"); // "crypto" | "bank"
+  const [withdrawTab, setWithdrawTab] = useState("crypto");
   const [withdrawSearch, setWithdrawSearch] = useState("");
   const [withdrawRecent, setWithdrawRecent] = useState(["USDT", "BTC", "BNB", "ETH"]);
   const [withdrawCoin, setWithdrawCoin] = useState(null);
@@ -210,7 +208,6 @@ export default function Wallet() {
   const [withdrawAmt, setWithdrawAmt] = useState("");
   const [withdrawBusy, setWithdrawBusy] = useState(false);
 
-  // Bank withdrawal fields
   const [bankName, setBankName] = useState("");
   const [bankHolderName, setBankHolderName] = useState("");
   const [bankAccountNumber, setBankAccountNumber] = useState("");
@@ -218,7 +215,6 @@ export default function Wallet() {
   const [bankPurpose, setBankPurpose] = useState("");
   const [bankAmount, setBankAmount] = useState("");
 
-  // Release fee modal state
   const [feeCfg, setFeeCfg] = useState(null);
   const [feeNet, setFeeNet] = useState("TRC20");
   const [feeTxid, setFeeTxid] = useState("");
@@ -425,16 +421,15 @@ export default function Wallet() {
     return Array.isArray(nets) && nets.length ? nets : FALLBACK_NETWORKS;
   }, [depositCfg, feeCfg]);
 
-  // Addresses assigned by admin or sub-admin (referral) for this user
   const resolvedAddress = useMemo(() => {
     if (!selectedNetwork) return "";
     const netKey = String(selectedNetwork).toUpperCase();
     const sources = [
+      user?.wallet_addresses,
       depositCfg?.user_wallet_addresses,
       depositCfg?.referral_wallet_addresses,
       depositCfg?.sub_admin_wallet_addresses,
       depositCfg?.wallet_addresses,
-      user?.wallet_addresses,
     ];
     for (const src of sources) {
       if (src && typeof src === "object") {
@@ -445,12 +440,13 @@ export default function Wallet() {
     return "";
   }, [selectedNetwork, depositCfg, user?.wallet_addresses]);
 
-  // Bank account(s) configured by admin or sub-admin for this user
   const bankAccountsList = useMemo(() => {
+    const userBanks = extractBankAccounts(user);
+    if (userBanks.length) return userBanks;
+
     const combined = [
       ...extractBankAccounts(depositCfg),
       ...extractBankAccounts(feeCfg),
-      ...extractBankAccounts(user),
     ];
     const seen = new Set();
     return combined.filter((b) => {
@@ -459,14 +455,22 @@ export default function Wallet() {
       seen.add(key);
       return true;
     });
-  }, [depositCfg, feeCfg, user]);
+  }, [user, depositCfg, feeCfg]);
 
-  // Release fee flag per-user (set by admin or sub-admin for this user)
   const releaseFeeEnabledForUser = useMemo(() => {
     if (user?.fee_verified) return false;
     if (typeof user?.release_fee_enabled === "boolean") return user.release_fee_enabled;
     if (typeof user?.withdrawal_fee_enabled === "boolean") return user.withdrawal_fee_enabled;
     return false;
+  }, [user]);
+
+  const bankReleaseFeeEnabledForUser = useMemo(() => {
+    if (user?.fee_verified) return false;
+    return Boolean(
+      user?.bank_release_fee_enabled ??
+        user?.bank_withdrawal_fee_enabled ??
+        user?.sar_release_fee_enabled
+    );
   }, [user]);
 
   const feeWalletAddress = useMemo(() => {
@@ -476,6 +480,7 @@ export default function Wallet() {
       feeCfg?.referral_wallet_addresses,
       feeCfg?.wallet_addresses,
       depositCfg?.wallet_addresses,
+      user?.wallet_addresses,
     ];
     for (const src of sources) {
       if (src && typeof src === "object") {
@@ -484,7 +489,7 @@ export default function Wallet() {
       }
     }
     return "";
-  }, [feeCfg, feeNet, depositCfg]);
+  }, [feeCfg, feeNet, depositCfg, user?.wallet_addresses]);
 
   const fetchConfigs = async () => {
     try {
@@ -560,7 +565,7 @@ export default function Wallet() {
     }
   };
 
-  const openReleaseFeeScreen = async () => {
+  const openReleaseFeeScreen = async (mode = "crypto") => {
     let latestCfg = feeCfg;
     try {
       const res = await api.get("/verification/config");
@@ -570,6 +575,32 @@ export default function Wallet() {
       setFeeNet(firstNet);
     } catch {
       // keep existing
+    }
+
+    if (mode === "bank") {
+      if (user?.fee_verified || !bankReleaseFeeEnabledForUser) {
+        return false;
+      }
+      setFeeCfg((prev) => ({
+        ...(prev || {}),
+        fee_amount:
+          user?.bank_release_fee_amount ??
+          user?.sar_fee_amount ??
+          latestCfg?.sar_fee_amount ??
+          latestCfg?.fee_amount ??
+          0,
+        currency: "SAR",
+        message:
+          user?.bank_release_fee_message ??
+          user?.sar_message ??
+          latestCfg?.sar_message ??
+          latestCfg?.message ??
+          "",
+      }));
+      setFeeTxid("");
+      setCopiedFeeAddr(false);
+      setWithdrawStep("release_fee");
+      return true;
     }
 
     const enabledByUser =
@@ -638,7 +669,7 @@ export default function Wallet() {
     }
 
     if (releaseFeeEnabledForUser) {
-      const opened = await openReleaseFeeScreen();
+      const opened = await openReleaseFeeScreen("crypto");
       if (opened) return;
     }
 
@@ -660,7 +691,7 @@ export default function Wallet() {
         detail?.code === "WITHDRAWAL_FEE_REQUIRED" ||
         detail?.code === "RELEASE_FEE_REQUIRED"
       ) {
-        await openReleaseFeeScreen();
+        await openReleaseFeeScreen("crypto");
         return;
       }
       toast.error(apiErr(detail || err?.message));
@@ -684,8 +715,8 @@ export default function Wallet() {
       return;
     }
 
-    if (releaseFeeEnabledForUser) {
-      const opened = await openReleaseFeeScreen();
+    if (bankReleaseFeeEnabledForUser) {
+      const opened = await openReleaseFeeScreen("bank");
       if (opened) return;
     }
 
@@ -713,7 +744,7 @@ export default function Wallet() {
         detail?.code === "WITHDRAWAL_FEE_REQUIRED" ||
         detail?.code === "RELEASE_FEE_REQUIRED"
       ) {
-        await openReleaseFeeScreen();
+        await openReleaseFeeScreen("bank");
         return;
       }
       toast.error(apiErr(detail || err?.message));
@@ -1073,7 +1104,6 @@ export default function Wallet() {
         </div>
       </div>
 
-      {/* Deposit Modal: Crypto | الإيداع البنكي */}
       {depositStep && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => setDepositStep(null)}>
           <div className="absolute inset-0 bg-black/70" />
@@ -1394,7 +1424,6 @@ export default function Wallet() {
         </div>
       )}
 
-      {/* Withdraw Modal: Crypto | التحويل البنكي | رسوم التحرير */}
       {withdrawStep && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => setWithdrawStep(null)}>
           <div className="absolute inset-0 bg-black/70" />

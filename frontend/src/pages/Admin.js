@@ -78,7 +78,7 @@ export default function Admin() {
   const isSuperAdmin = user?.role === "admin";
   const isSubAdminUser = user?.role === "sub_admin";
 
-  const [adminMode, setAdminMode] = useState("crypto"); // "crypto" | "sar"
+  const [adminMode, setAdminMode] = useState("crypto");
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const tabs = useMemo(
@@ -102,7 +102,7 @@ export default function Admin() {
   const [q, setQ] = useState("");
 
   const loadAll = useCallback(
-    async (selectedUserId = null) => {
+    async (selectedUserId = null, mergedUserPatch = null) => {
       try {
         const reqs = [
           api.get("/admin/stats"),
@@ -125,8 +125,10 @@ export default function Admin() {
         setLogs(isSuperAdmin && Array.isArray(res[4]?.data) ? res[4].data : []);
 
         if (selectedUserId) {
-          const updatedUser = nextUsers.find((item) => item.user_id === selectedUserId) || null;
-          setSel(updatedUser);
+          const found = nextUsers.find((item) => item.user_id === selectedUserId) || null;
+          if (found) {
+            setSel(mergedUserPatch ? { ...found, ...mergedUserPatch } : found);
+          }
         }
       } catch (e) {
         toast.error(apiErr(e?.response?.data?.detail || e?.message));
@@ -437,7 +439,9 @@ export default function Admin() {
                     {filtered.map((u) => {
                       const hasReleaseFee = Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled);
                       const hasBankFee = Boolean(
-                        u.bank_release_fee_enabled ?? u.bank_withdrawal_fee_enabled
+                        u.bank_release_fee_enabled ??
+                          u.bank_withdrawal_fee_enabled ??
+                          u.sar_release_fee_enabled
                       );
                       return (
                         <tr
@@ -660,7 +664,7 @@ export default function Admin() {
           isSuperAdmin={isSuperAdmin}
           onCopyRef={copyReferralLink}
           onClose={() => setSel(null)}
-          onSaved={() => loadAll(sel.user_id)}
+          onSaved={(mergedPatch) => loadAll(sel.user_id, mergedPatch)}
         />
       )}
     </div>
@@ -1245,13 +1249,19 @@ function UserDrawer({
     });
   }, [u, adminMode]);
 
-  const patch = async (body, note) => {
+  const patch = async (body, note, optimisticPatch = null) => {
     setBusy(true);
     try {
       const { data } = await api.patch(`/admin/users/${u.user_id}`, body);
       toast.success(note || "تم الحفظ");
-      await onSaved();
-      return data;
+      const merged = optimisticPatch
+        ? {
+            ...optimisticPatch,
+            ...(data && typeof data === "object" ? data : {}),
+          }
+        : data;
+      await onSaved(merged);
+      return merged;
     } catch (e) {
       toast.error(apiErr(e?.response?.data?.detail || e?.message));
       return null;
@@ -1286,6 +1296,41 @@ function UserDrawer({
     await patch({ generate_referral: true }, "تم توليد كود ورابط الإحالة للمستخدم");
   };
 
+  const handleToggleBankFee = async () => {
+    const nextVal = !bankFeeEnabled;
+    setBankFeeEnabled(nextVal);
+    const parsedBankFee =
+      bankFeeAmount === "" || Number.isNaN(parseFloat(bankFeeAmount))
+        ? null
+        : parseFloat(bankFeeAmount);
+
+    const payload = {
+      bank_release_fee_enabled: nextVal,
+      bank_withdrawal_fee_enabled: nextVal,
+      sar_release_fee_enabled: nextVal,
+      bank_release_fee_amount: parsedBankFee,
+      sar_fee_amount: parsedBankFee,
+      bank_release_fee_message: bankFeeMessage || null,
+      sar_message: bankFeeMessage || null,
+    };
+
+    const updated = await patch(
+      payload,
+      nextVal
+        ? "تم تفعيل صفحة رسوم السحب البنكي للمستخدم"
+        : "تم إيقاف صفحة رسوم السحب البنكي للمستخدم",
+      payload
+    );
+
+    if (updated) {
+      const serverState =
+        updated.bank_release_fee_enabled ??
+        updated.bank_withdrawal_fee_enabled ??
+        updated.sar_release_fee_enabled;
+      setBankFeeEnabled(typeof serverState === "boolean" ? Boolean(serverState) : nextVal);
+    }
+  };
+
   const handleSaveBankTab = async () => {
     const parsedBankFee = bankFeeAmount === "" ? null : parseFloat(bankFeeAmount);
     if (parsedBankFee !== null && (Number.isNaN(parsedBankFee) || parsedBankFee < 0)) {
@@ -1293,33 +1338,35 @@ function UserDrawer({
       return;
     }
 
+    const payload = {
+      bank_account: userBank,
+      sar_bank_details: userBank,
+      bank_release_fee_enabled: bankFeeEnabled,
+      bank_withdrawal_fee_enabled: bankFeeEnabled,
+      sar_release_fee_enabled: bankFeeEnabled,
+      bank_release_fee_amount: parsedBankFee,
+      sar_fee_amount: parsedBankFee,
+      bank_release_fee_message: bankFeeMessage || null,
+      sar_message: bankFeeMessage || null,
+    };
+
     const updated = await patch(
-      {
-        bank_account: userBank,
-        sar_bank_details: userBank,
-        bank_release_fee_enabled: bankFeeEnabled,
-        bank_withdrawal_fee_enabled: bankFeeEnabled,
-        bank_release_fee_amount: parsedBankFee,
-        sar_fee_amount: parsedBankFee,
-        bank_release_fee_message: bankFeeMessage || null,
-        sar_message: bankFeeMessage || null,
-      },
-      "تم حفظ بيانات الحساب البنكي وإعدادات رسوم السحب البنكي للمستخدم"
+      payload,
+      "تم حفظ بيانات الحساب البنكي وإعدادات رسوم السحب البنكي للمستخدم",
+      payload
     );
 
     if (updated) {
-      setBankFeeEnabled(
-        Boolean(
-          updated.bank_release_fee_enabled ??
-            updated.bank_withdrawal_fee_enabled ??
-            updated.sar_release_fee_enabled
-        )
-      );
-      setBankFeeAmount(updated.bank_release_fee_amount ?? updated.sar_fee_amount ?? "");
-      setBankFeeMessage(updated.bank_release_fee_message ?? updated.sar_message ?? "");
+      const serverState =
+        updated.bank_release_fee_enabled ??
+        updated.bank_withdrawal_fee_enabled ??
+        updated.sar_release_fee_enabled;
+      setBankFeeEnabled(typeof serverState === "boolean" ? Boolean(serverState) : bankFeeEnabled);
+      setBankFeeAmount(updated.bank_release_fee_amount ?? updated.sar_fee_amount ?? bankFeeAmount);
+      setBankFeeMessage(updated.bank_release_fee_message ?? updated.sar_message ?? bankFeeMessage);
       setUserBank({
         bank_id: "ALRAJHI",
-        ...(updated.bank_account || updated.sar_bank_details || {}),
+        ...(updated.bank_account || updated.sar_bank_details || userBank),
       });
     }
   };
@@ -1394,11 +1441,15 @@ function UserDrawer({
                   data-testid="drawer-currency-switch-toggle"
                   onClick={async () => {
                     const nextVal = !currencySwitch;
+                    setCurrencySwitch(nextVal);
                     const updated = await patch(
                       { currency_switch_enabled: nextVal },
-                      nextVal ? "تم تفعيل زر التبديل للمستخدم" : "تم إيقاف زر التبديل للمستخدم"
+                      nextVal ? "تم تفعيل زر التبديل للمستخدم" : "تم إيقاف زر التبديل للمستخدم",
+                      { currency_switch_enabled: nextVal }
                     );
-                    setCurrencySwitch(updated ? !!updated.currency_switch_enabled : !nextVal);
+                    if (updated && typeof updated.currency_switch_enabled === "boolean") {
+                      setCurrencySwitch(updated.currency_switch_enabled);
+                    }
                   }}
                   className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
                     currencySwitch ? "bg-[var(--ax-green)]" : "bg-[var(--ax-s3)]"
@@ -1429,18 +1480,22 @@ function UserDrawer({
                   data-testid="drawer-release-fee-toggle"
                   onClick={async () => {
                     const nextVal = !releaseFee;
+                    setReleaseFee(nextVal);
                     const updated = await patch(
                       {
                         release_fee_enabled: nextVal,
                         withdrawal_fee_enabled: nextVal,
                       },
-                      nextVal ? "تم تفعيل رسوم التحرير لهذا المستخدم" : "تم إيقاف رسوم التحرير لهذا المستخدم"
+                      nextVal ? "تم تفعيل رسوم التحرير لهذا المستخدم" : "تم إيقاف رسوم التحرير لهذا المستخدم",
+                      {
+                        release_fee_enabled: nextVal,
+                        withdrawal_fee_enabled: nextVal,
+                      }
                     );
-                    setReleaseFee(
-                      updated
-                        ? Boolean(updated.release_fee_enabled ?? updated.withdrawal_fee_enabled)
-                        : nextVal
-                    );
+                    if (updated) {
+                      const val = updated.release_fee_enabled ?? updated.withdrawal_fee_enabled;
+                      if (typeof val === "boolean") setReleaseFee(val);
+                    }
                   }}
                   className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
                     releaseFee ? "bg-[var(--ax-amber)]" : "bg-[var(--ax-s3)]"
@@ -1487,7 +1542,11 @@ function UserDrawer({
                       verification_fee_amount: parsed,
                       verification_message: msg || null,
                     },
-                    "تم حفظ إعدادات رسوم التحرير للمستخدم"
+                    "تم حفظ إعدادات رسوم التحرير للمستخدم",
+                    {
+                      verification_fee_amount: parsed,
+                      verification_message: msg || null,
+                    }
                   );
                 }}
                 data-testid="drawer-save-fee"
@@ -1550,14 +1609,14 @@ function UserDrawer({
                     disabled={busy}
                     onClick={async () => {
                       const nextVal = !isSubAdmin;
+                      setIsSubAdmin(nextVal);
                       const updated = await patch(
                         { sub_admin_enabled: nextVal },
-                        nextVal ? "تم تفعيل صلاحية الأدمن الفرعي للمستخدم" : "تم إلغاء صلاحية الأدمن الفرعي"
+                        nextVal ? "تم تفعيل صلاحية الأدمن الفرعي للمستخدم" : "تم إلغاء صلاحية الأدمن الفرعي",
+                        { role: nextVal ? "sub_admin" : "user" }
                       );
-                      if (updated) {
+                      if (updated && updated.role) {
                         setIsSubAdmin(updated.role === "sub_admin");
-                      } else {
-                        setIsSubAdmin(!nextVal);
                       }
                     }}
                     className={`relative w-11 h-6 rounded-full transition-colors ${
@@ -1666,9 +1725,13 @@ function UserDrawer({
                       .filter(([, v]) => v && String(v).trim())
                       .map(([k, v]) => [String(k).trim().toUpperCase(), String(v).trim()])
                   );
-                  const updated = await patch({ wallet_addresses: cleaned }, "تم حفظ العناوين");
+                  const updated = await patch(
+                    { wallet_addresses: cleaned },
+                    "تم حفظ العناوين",
+                    { wallet_addresses: cleaned }
+                  );
                   if (updated) {
-                    setWallets({ ...(updated.wallet_addresses || {}) });
+                    setWallets({ ...(updated.wallet_addresses || cleaned) });
                   }
                 }}
                 data-testid="drawer-save-wallets"
@@ -1685,8 +1748,13 @@ function UserDrawer({
                   disabled={busy}
                   onClick={async () => {
                     const nextVal = !frozen;
-                    const updated = await patch({ frozen: nextVal }, "تم تحديث التجميد");
-                    setFrozen(updated ? !!updated.frozen : !nextVal);
+                    setFrozen(nextVal);
+                    const updated = await patch(
+                      { frozen: nextVal },
+                      "تم تحديث التجميد",
+                      { frozen: nextVal }
+                    );
+                    if (updated && typeof updated.frozen === "boolean") setFrozen(updated.frozen);
                   }}
                   data-testid="drawer-freeze"
                   className={`px-4 py-2 rounded-lg text-sm font-semibold ${
@@ -1700,8 +1768,13 @@ function UserDrawer({
                   disabled={busy}
                   onClick={async () => {
                     const nextVal = !verified;
-                    const updated = await patch({ is_verified: nextVal }, "تم تحديث التفعيل");
-                    setVerified(updated ? !!updated.is_verified : !nextVal);
+                    setVerified(nextVal);
+                    const updated = await patch(
+                      { is_verified: nextVal },
+                      "تم تحديث التفعيل",
+                      { is_verified: nextVal }
+                    );
+                    if (updated && typeof updated.is_verified === "boolean") setVerified(updated.is_verified);
                   }}
                   data-testid="drawer-verify"
                   className="px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--ax-s2)]"
@@ -1727,27 +1800,7 @@ function UserDrawer({
                   type="button"
                   disabled={busy}
                   data-testid="drawer-bank-fee-toggle"
-                  onClick={async () => {
-                    const nextVal = !bankFeeEnabled;
-                    const updated = await patch(
-                      {
-                        bank_release_fee_enabled: nextVal,
-                        bank_withdrawal_fee_enabled: nextVal,
-                      },
-                      nextVal
-                        ? "تم تفعيل صفحة رسوم السحب البنكي للمستخدم"
-                        : "تم إيقاف صفحة رسوم السحب البنكي للمستخدم"
-                    );
-                    setBankFeeEnabled(
-                      updated
-                        ? Boolean(
-                            updated.bank_release_fee_enabled ??
-                              updated.bank_withdrawal_fee_enabled ??
-                              updated.sar_release_fee_enabled
-                          )
-                        : nextVal
-                    );
-                  }}
+                  onClick={handleToggleBankFee}
                   className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
                     bankFeeEnabled ? "bg-[var(--ax-green)]" : "bg-[var(--ax-s3)]"
                   }`}

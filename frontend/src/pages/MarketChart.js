@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useCrypto, fmtPrice } from "../context/CryptoContext";
 import { getSavedAppTheme } from "../App";
@@ -19,97 +19,59 @@ import {
 import { toast } from "sonner";
 
 const TIMEFRAMES = [
-  { id: "الخط", label: "الخط", count: 68, volScale: 0.0045, stepMs: 2 * 60 * 1000 },
-  { id: "15m", label: "15m", count: 72, volScale: 0.0085, stepMs: 15 * 60 * 1000 },
-  { id: "1h", label: "1h", count: 72, volScale: 0.015, stepMs: 60 * 60 * 1000 },
-  { id: "4h", label: "4h", count: 72, volScale: 0.025, stepMs: 4 * 60 * 60 * 1000 },
-  { id: "1D", label: "1D", count: 72, volScale: 0.042, stepMs: 24 * 60 * 60 * 1000 },
-  { id: "أسبوع", label: "أسبوع", count: 64, volScale: 0.075, stepMs: 7 * 24 * 60 * 60 * 1000 },
-  { id: "المزيد", label: "المزيد", count: 72, volScale: 0.015, stepMs: 60 * 60 * 1000 },
+  { id: "الخط", label: "الخط", binance: "15m", stepMs: 15 * 60 * 1000, isLine: true },
+  { id: "1m", label: "1m", binance: "1m", stepMs: 60 * 1000 },
+  { id: "5m", label: "5m", binance: "5m", stepMs: 5 * 60 * 1000 },
+  { id: "15m", label: "15m", binance: "15m", stepMs: 15 * 60 * 1000 },
+  { id: "1h", label: "1h", binance: "1h", stepMs: 60 * 60 * 1000 },
+  { id: "4h", label: "4h", binance: "4h", stepMs: 4 * 60 * 60 * 1000 },
+  { id: "1D", label: "1D", binance: "1d", stepMs: 24 * 60 * 60 * 1000 },
+  { id: "1W", label: "1W", binance: "1w", stepMs: 7 * 24 * 60 * 60 * 1000 },
+  { id: "1M", label: "1M", binance: "1M", stepMs: 30 * 24 * 60 * 60 * 1000 },
 ];
 
 const BOTTOM_INDICATORS = ["OBV", "WR", "RSI", "KDJ", "MACD", "VOL"];
 const OVERLAY_INDICATORS = ["SAR", "BOLL", "EMA", "MA"];
+const PRIORITY_SYMBOLS = ["BTC", "ETH", "BNB", "SOL", "XRP", "DOGE", "ADA", "TRX", "AVAX", "LINK"];
 
-function hashSymbolSeed(str) {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return Math.abs(h) % 10000;
-}
+const BINANCE_BASES = [
+  "https://data-api.binance.vision/api/v3",
+  "https://api.binance.com/api/v3",
+];
 
-function formatAxisTime(ts, timeframe) {
+function formatAxisTime(ts, tfId) {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return "--:--";
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
   const hh = String(d.getHours()).padStart(2, "0");
   const min = String(d.getMinutes()).padStart(2, "0");
-  if (timeframe === "1D" || timeframe === "أسبوع") {
+  if (tfId === "1D" || tfId === "1W" || tfId === "1M") {
     return `${mm}-${dd}`;
   }
   return `${mm}-${dd} ${hh}:${min}`;
 }
 
-function buildChartSeries(basePrice, timeframe, symbolKey, liveTickPrice) {
-  const safeBase =
-    Number.isFinite(Number(basePrice)) && Number(basePrice) > 0 ? Number(basePrice) : 59.1;
-  const liveTarget =
-    Number.isFinite(Number(liveTickPrice)) && Number(liveTickPrice) > 0
-      ? Number(liveTickPrice)
-      : safeBase;
-
-  const tfConfig = TIMEFRAMES.find((t) => t.id === timeframe) || TIMEFRAMES[1];
-  const volScale = tfConfig.volScale;
-  const total = tfConfig.count;
-  const seed = hashSymbolSeed(`${symbolKey}-${timeframe}`);
-
-  let price = safeBase * (1 + Math.sin(seed * 0.13) * volScale * 4.2);
-  const items = [];
-  const nowMs = Date.now();
-
-  for (let i = 0; i < total; i++) {
-    const phase = i + seed * 0.37;
-    const waveA = Math.sin(phase * 0.58) * 0.62;
-    const waveB = Math.cos(phase * 0.29) * 0.42;
-    const trendWave = Math.sin((i / Math.max(1, total)) * Math.PI * 2 + (seed % 7)) * 0.25;
-
-    const open = price;
-    const deltaPct = (waveA + waveB + trendWave) * volScale;
-    const close = Math.max(0.0001, open * (1 + deltaPct));
-
-    const upperFactor = (0.25 + Math.abs(Math.sin(phase * 1.37)) * 0.75) * volScale * 0.65;
-    const lowerFactor = (0.25 + Math.abs(Math.cos(phase * 1.13)) * 0.75) * volScale * 0.65;
-
-    const high = Math.max(open, close) * (1 + upperFactor);
-    const low = Math.max(0.0001, Math.min(open, close) * (1 - lowerFactor));
-    const ts = nowMs - (total - 1 - i) * tfConfig.stepMs;
-
-    items.push({ index: i, open, close, high, low, ts });
-    price = close;
+async function fetchBinanceApi(pathAndQuery) {
+  for (const base of BINANCE_BASES) {
+    try {
+      const res = await fetch(`${base}${pathAndQuery}`, { cache: "no-store" });
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch {
+      // try next endpoint
+    }
   }
-
-  if (items.length > 0) {
-    const last = items[items.length - 1];
-    const prevClose = items.length > 1 ? items[items.length - 2].close : last.open;
-    last.open = prevClose;
-    last.close = liveTarget;
-    last.high = Math.max(last.high, last.open, liveTarget);
-    last.low = Math.max(0.0001, Math.min(last.low, last.open, liveTarget));
-    last.ts = nowMs;
-  }
-
-  return items;
+  return null;
 }
 
 export default function MarketChart() {
-  const { markets } = useCrypto();
+  const { markets = [] } = useCrypto();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  const querySymbol = (searchParams.get("symbol") || "SOL").toUpperCase();
+  const querySymbol = (searchParams.get("symbol") || "BTC").toUpperCase();
   const queryMode = searchParams.get("mode") === "depth" ? "depth" : "candles";
 
   const [themeMode, setThemeMode] = useState(() => getSavedAppTheme());
@@ -124,7 +86,19 @@ export default function MarketChart() {
   const [stepSize, setStepSize] = useState("0.01");
   const [showCoinModal, setShowCoinModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [tickPulse, setTickPulse] = useState(0);
+
+  const [binanceTickers, setBinanceTickers] = useState({});
+  const [candles, setCandles] = useState([]);
+  const [loadingCandles, setLoadingCandles] = useState(true);
+
+  const pendingTickersRef = useRef({});
+  const pendingKlineRef = useRef(null);
+  const tickerRafRef = useRef(null);
+  const klineRafRef = useRef(null);
+  const tickerWsRef = useRef(null);
+  const klineWsRef = useRef(null);
+  const reconnectTimerRef = useRef(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
     const syncTheme = (e) => {
@@ -145,61 +119,282 @@ export default function MarketChart() {
     setViewMode(queryMode);
   }, [queryMode]);
 
-  const selectedCoin = useMemo(() => {
-    const found = (markets || []).find(
-      (m) => (m.symbol || "").toUpperCase() === selectedSymbol.toUpperCase()
-    );
-    return (
-      found || {
-        id: selectedSymbol.toLowerCase(),
-        symbol: selectedSymbol.toLowerCase(),
-        name: selectedSymbol,
-        live_price: 59.1,
-        price_change_percentage_24h: 0.54,
+  const flushTickers = useCallback(() => {
+    tickerRafRef.current = null;
+    const batch = pendingTickersRef.current;
+    const keys = Object.keys(batch);
+    if (!keys.length) return;
+    pendingTickersRef.current = {};
+
+    setBinanceTickers((prev) => {
+      const next = { ...prev };
+      for (const pair of keys) {
+        const t = batch[pair];
+        const prevItem = next[pair] || {};
+        const price = Number(t.c ?? prevItem.live_price ?? 0);
+        const openPrice = Number(t.o ?? prevItem.openPrice ?? price);
+        const high = Number(t.h ?? prevItem.high_24h ?? price);
+        const low = Number(t.l ?? prevItem.low_24h ?? price);
+        const quoteVolume = Number(t.q ?? prevItem.total_volume ?? 0);
+        const pctChange =
+          openPrice > 0
+            ? ((price - openPrice) / openPrice) * 100
+            : Number(prevItem.price_change_percentage_24h ?? 0);
+
+        next[pair] = {
+          ...prevItem,
+          symbol: pair.replace(/USDT$/, "").toLowerCase(),
+          pair,
+          live_price: price > 0 ? price : prevItem.live_price || 0,
+          openPrice,
+          high_24h: high,
+          low_24h: low,
+          total_volume: quoteVolume,
+          price_change_percentage_24h: pctChange,
+        };
       }
-    );
-  }, [markets, selectedSymbol]);
-
-  const rawPrice = Number(selectedCoin?.live_price ?? selectedCoin?.current_price);
-  const baseMarketPrice = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : 59.1;
-
-  // نبضة سعرية حية تتفاعل مع تغير السعر الحقيقي أو حركة السوق اللحظية
-  useEffect(() => {
-    setTickPulse(0);
-  }, [baseMarketPrice, selectedSymbol, timeframe]);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTickPulse((p) => (p + 1) % 1000);
-    }, 1200);
-    return () => clearInterval(timer);
+      return next;
+    });
   }, []);
 
-  const livePrice = useMemo(() => {
-    const microOscillation =
-      Math.sin(tickPulse * 1.15 + hashSymbolSeed(selectedSymbol)) * 0.0008;
-    const computed = baseMarketPrice * (1 + microOscillation);
-    return Number.isFinite(computed) && computed > 0 ? computed : baseMarketPrice;
-  }, [baseMarketPrice, tickPulse, selectedSymbol]);
+  const flushKline = useCallback(() => {
+    klineRafRef.current = null;
+    const inc = pendingKlineRef.current;
+    if (!inc) return;
+    pendingKlineRef.current = null;
 
-  const chg = Number(selectedCoin?.price_change_percentage_24h ?? 0.54);
-  const symbolUpper = (selectedCoin?.symbol || "SOL").toUpperCase();
+    setCandles((prev) => {
+      if (!Array.isArray(prev) || !prev.length) return [inc];
+      const next = prev.slice();
+      const last = next[next.length - 1];
+      if (Number(last.ts) === Number(inc.ts)) {
+        next[next.length - 1] = inc;
+      } else if (Number(inc.ts) > Number(last.ts)) {
+        next.push(inc);
+        if (next.length > 80) next.shift();
+      }
+      return next.map((row, idx) => ({ ...row, index: idx }));
+    });
+  }, []);
+
+  // تحميل أسعار جميع عملات Binance وبثها لحظياً عبر WebSocket
+  useEffect(() => {
+    mountedRef.current = true;
+
+    const loadAllTickers = async () => {
+      const list = await fetchBinanceApi("/ticker/24hr");
+      if (!mountedRef.current || !Array.isArray(list)) return;
+      const map = {};
+      for (const item of list) {
+        const pair = String(item?.symbol || "").toUpperCase();
+        if (!pair.endsWith("USDT")) continue;
+        const price = Number(item.lastPrice || 0);
+        if (!Number.isFinite(price) || price <= 0) continue;
+        map[pair] = {
+          symbol: pair.replace(/USDT$/, "").toLowerCase(),
+          pair,
+          live_price: price,
+          openPrice: Number(item.openPrice || price),
+          high_24h: Number(item.highPrice || price),
+          low_24h: Number(item.lowPrice || price),
+          total_volume: Number(item.quoteVolume || 0),
+          price_change_percentage_24h: Number(item.priceChangePercent || 0),
+        };
+      }
+      setBinanceTickers(map);
+    };
+
+    const connectTickerWs = () => {
+      if (!mountedRef.current) return;
+      const ws = new WebSocket("wss://stream.binance.com:9443/stream?streams=!miniTicker@arr");
+      tickerWsRef.current = ws;
+
+      ws.onmessage = (evt) => {
+        if (!mountedRef.current) return;
+        try {
+          const parsed = JSON.parse(evt.data);
+          const arr = Array.isArray(parsed?.data) ? parsed.data : [];
+          for (const t of arr) {
+            if (t?.s && String(t.s).endsWith("USDT")) {
+              pendingTickersRef.current[String(t.s).toUpperCase()] = t;
+            }
+          }
+          if (!tickerRafRef.current) {
+            tickerRafRef.current = window.requestAnimationFrame(flushTickers);
+          }
+        } catch {
+          // ignore
+        }
+      };
+
+      ws.onclose = () => {
+        if (!mountedRef.current) return;
+        reconnectTimerRef.current = window.setTimeout(connectTickerWs, 2000);
+      };
+    };
+
+    loadAllTickers();
+    connectTickerWs();
+
+    return () => {
+      mountedRef.current = false;
+      if (tickerRafRef.current) window.cancelAnimationFrame(tickerRafRef.current);
+      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+      if (tickerWsRef.current) {
+        tickerWsRef.current.onclose = null;
+        tickerWsRef.current.close();
+      }
+    };
+  }, [flushTickers]);
+
+  const symbolUpper = (selectedSymbol || "BTC").toUpperCase();
+  const binancePair = symbolUpper.endsWith("USDT") ? symbolUpper : `${symbolUpper}USDT`;
+  const tfObj = TIMEFRAMES.find((t) => t.id === timeframe) || TIMEFRAMES[3];
+
+  // جلب الشموع الحقيقية من Binance وبث الشمعة اللحظية عبر WebSocket
+  useEffect(() => {
+    let active = true;
+    setLoadingCandles(true);
+
+    const loadKlines = async () => {
+      const raw = await fetchBinanceApi(
+        `/klines?symbol=${binancePair}&interval=${tfObj.binance}&limit=75`
+      );
+      if (!active) return;
+      if (Array.isArray(raw) && raw.length) {
+        const mapped = raw.map((k, idx) => ({
+          index: idx,
+          ts: Number(k[0]),
+          open: Number(k[1]),
+          high: Number(k[2]),
+          low: Number(k[3]),
+          close: Number(k[4]),
+          volume: Number(k[5]),
+        }));
+        setCandles(mapped);
+      }
+      setLoadingCandles(false);
+    };
+
+    loadKlines();
+
+    const ws = new WebSocket(
+      `wss://stream.binance.com:9443/ws/${binancePair.toLowerCase()}@kline_${tfObj.binance}`
+    );
+    klineWsRef.current = ws;
+
+    ws.onmessage = (evt) => {
+      if (!active) return;
+      try {
+        const parsed = JSON.parse(evt.data);
+        const k = parsed?.k;
+        if (!k) return;
+        pendingKlineRef.current = {
+          index: 0,
+          ts: Number(k.t),
+          open: Number(k.o),
+          high: Number(k.h),
+          low: Number(k.l),
+          close: Number(k.c),
+          volume: Number(k.v),
+        };
+        if (!klineRafRef.current) {
+          klineRafRef.current = window.requestAnimationFrame(flushKline);
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    return () => {
+      active = false;
+      if (klineRafRef.current) window.cancelAnimationFrame(klineRafRef.current);
+      if (klineWsRef.current) {
+        klineWsRef.current.onclose = null;
+        klineWsRef.current.close();
+      }
+    };
+  }, [binancePair, tfObj.binance, flushKline]);
+
+  const allCoinsList = useMemo(() => {
+    const map = new Map();
+    (markets || []).forEach((m) => {
+      const sym = String(m?.symbol || "").toUpperCase();
+      if (sym) {
+        map.set(`${sym}USDT`, {
+          ...m,
+          symbol: sym.toLowerCase(),
+          name: m.name || sym,
+        });
+      }
+    });
+    Object.entries(binanceTickers).forEach(([pair, b]) => {
+      const sym = pair.replace(/USDT$/, "");
+      const prev = map.get(pair);
+      map.set(pair, {
+        ...(prev || {}),
+        ...b,
+        id: prev?.id || sym.toLowerCase(),
+        symbol: sym.toLowerCase(),
+        name: prev?.name || sym,
+        image: prev?.image || "",
+      });
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+      const sa = String(a?.symbol || "").toUpperCase();
+      const sb = String(b?.symbol || "").toUpperCase();
+      const ia = PRIORITY_SYMBOLS.indexOf(sa);
+      const ib = PRIORITY_SYMBOLS.indexOf(sb);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return Number(b?.total_volume || 0) - Number(a?.total_volume || 0);
+    });
+  }, [markets, binanceTickers]);
+
+  const selectedCoin = useMemo(() => {
+    const found = allCoinsList.find((m) => (m.symbol || "").toUpperCase() === symbolUpper);
+    return (
+      found || {
+        id: symbolUpper.toLowerCase(),
+        symbol: symbolUpper.toLowerCase(),
+        name: symbolUpper,
+        live_price: 0,
+        price_change_percentage_24h: 0,
+      }
+    );
+  }, [allCoinsList, symbolUpper]);
+
+  const livePrice = useMemo(() => {
+    const tickerPrice = Number(
+      binanceTickers[binancePair]?.live_price ??
+        selectedCoin?.live_price ??
+        selectedCoin?.current_price ??
+        0
+    );
+    if (tickerPrice > 0) return tickerPrice;
+    if (candles.length) return Number(candles[candles.length - 1].close || 0);
+    return 0;
+  }, [binanceTickers, binancePair, selectedCoin, candles]);
+
+  const chg = Number(
+    binanceTickers[binancePair]?.price_change_percentage_24h ??
+      selectedCoin?.price_change_percentage_24h ??
+      0
+  );
 
   const decimals = useMemo(() => {
     if (stepSize === "1") return 0;
     if (stepSize === "0.1") return 1;
-    if (livePrice >= 10) return 2;
+    if (livePrice >= 100) return 2;
     if (livePrice >= 1) return 3;
-    return 4;
+    return 5;
   }, [stepSize, livePrice]);
 
-  const high24h = Math.max(Number(selectedCoin?.high_24h) || livePrice * 1.033, livePrice);
-  const low24h = Math.min(Number(selectedCoin?.low_24h) || livePrice * 0.993, livePrice);
-
-  const candles = useMemo(
-    () => buildChartSeries(baseMarketPrice, timeframe, symbolUpper, livePrice),
-    [baseMarketPrice, timeframe, symbolUpper, livePrice]
-  );
+  const high24h = Math.max(Number(binanceTickers[binancePair]?.high_24h) || livePrice, livePrice);
+  const low24h = Math.min(Number(binanceTickers[binancePair]?.low_24h) || livePrice, livePrice);
+  const vol24hUsdt = Number(binanceTickers[binancePair]?.total_volume || 0);
 
   const chartSpacing = useMemo(() => {
     const total = Math.max(1, candles.length);
@@ -213,7 +408,7 @@ export default function MarketChart() {
     () =>
       candles.reduce(
         (max, c) => (c.high > max.high ? c : max),
-        candles[0] || { high: livePrice * 1.04, index: 8 }
+        candles[0] || { high: livePrice * 1.01, index: 8 }
       ),
     [candles, livePrice]
   );
@@ -222,48 +417,34 @@ export default function MarketChart() {
     () =>
       candles.reduce(
         (min, c) => (c.low < min.low ? c : min),
-        candles[0] || { low: livePrice * 0.99, index: 66 }
+        candles[0] || { low: livePrice * 0.99 || 0.0001, index: 40 }
       ),
     [candles, livePrice]
   );
 
-  const yMax = Math.max(peakCandle.high * 1.01, livePrice * 1.025);
-  const yMin = Math.max(0.0001, Math.min(troughCandle.low * 0.99, livePrice * 0.975));
-  const ySpan = Math.max(yMax - yMin, 0.0001);
+  const yMax = Math.max(Number(peakCandle?.high || livePrice) * 1.008, livePrice * 1.005, 0.0001);
+  const yMin = Math.max(
+    0.000001,
+    Math.min(Number(troughCandle?.low || livePrice) * 0.992, livePrice * 0.995)
+  );
+  const ySpan = Math.max(yMax - yMin, 0.000001);
 
-  const toY = (val) => 14 + ((yMax - val) / ySpan) * 242;
-
+  const toY = (val) => 14 + ((yMax - Number(val || 0)) / ySpan) * 242;
   const stepNum = Number(stepSize) || 0.01;
 
   const depthRows = useMemo(() => {
     const bidSizes = [
-      "200.133",
-      "171.654",
-      "1.617K",
-      "951.519",
-      "903.421",
-      "596.583",
-      "958.453",
-      "1.912K",
-      "3.721K",
-      "0.423",
+      "200.133", "171.654", "1.617K", "951.519", "903.421",
+      "596.583", "958.453", "1.912K", "3.721K", "0.423",
     ];
     const askSizes = [
-      "229.962",
-      "843.416",
-      "798.103",
-      "792.448",
-      "775.030",
-      "1.794K",
-      "3.685K",
-      "0.508",
-      "1.906K",
-      "245.461",
+      "229.962", "843.416", "798.103", "792.448", "775.030",
+      "1.794K", "3.685K", "0.508", "1.906K", "245.461",
     ];
 
     return Array.from({ length: 10 }, (_, idx) => ({
       bidSize: bidSizes[idx],
-      bidPrice: Math.max(0.0001, livePrice - idx * stepNum).toFixed(decimals),
+      bidPrice: Math.max(0.00001, livePrice - idx * stepNum).toFixed(decimals),
       askPrice: (livePrice + (idx + 1) * stepNum).toFixed(decimals),
       askSize: askSizes[idx],
     }));
@@ -278,26 +459,28 @@ export default function MarketChart() {
           id: idx,
           side: isBuy ? "شراء" : "بيع",
           isBuy,
-          price: Math.max(0.0001, livePrice + delta).toFixed(decimals),
+          price: Math.max(0.00001, livePrice + delta).toFixed(decimals),
           amount: (12.4 + idx * 7.85).toFixed(2),
-          time: `16:0${idx}:1${idx}`,
+          time: new Date(Date.now() - idx * 4000).toLocaleTimeString("en-GB"),
         };
       }),
     [livePrice, stepNum, decimals]
   );
 
-  const filteredMarkets = useMemo(
-    () =>
-      (markets || []).filter(
+  const filteredMarkets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return allCoinsList.slice(0, 120);
+    return allCoinsList
+      .filter(
         (m) =>
-          (m.symbol || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (m.name || "").toLowerCase().includes(searchQuery.toLowerCase())
-      ),
-    [markets, searchQuery]
-  );
+          (m.symbol || "").toLowerCase().includes(q) ||
+          (m.name || "").toLowerCase().includes(q)
+      )
+      .slice(0, 120);
+  }, [allCoinsList, searchQuery]);
 
   const handleSelectSymbol = (sym) => {
-    const upper = (sym || "SOL").toUpperCase();
+    const upper = (sym || "BTC").toUpperCase();
     setSelectedSymbol(upper);
     navigate(`/chart?symbol=${upper}&mode=${viewMode}`, { replace: true });
     setShowCoinModal(false);
@@ -362,7 +545,7 @@ export default function MarketChart() {
             </button>
             <button
               type="button"
-              onClick={() => toast.info(`تنبيه السعر لزوج ${symbolUpper}/USDT قيد التفعيل`)}
+              onClick={() => toast.info(`تنبيه السعر لزوج ${symbolUpper}/USDT من Binance`)}
               className="p-1 hover:text-[var(--ax-text)]"
               title="تنبيه السعر"
             >
@@ -425,24 +608,30 @@ export default function MarketChart() {
           </button>
         </div>
 
-        {/* ملخص السعر وأحجام 24 ساعة */}
+        {/* ملخص السعر وأحجام 24 ساعة من Binance */}
         <div className="flex items-start justify-between gap-3 py-1">
           <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] mono">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--ax-text)] font-bold">{high24h.toFixed(decimals)}</span>
+              <span className="text-[var(--ax-text)] font-bold">
+                {high24h > 0 ? high24h.toFixed(decimals) : "—"}
+              </span>
               <span className="text-[var(--ax-text3)] font-sans">24 ساعة صعود</span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--ax-text)] font-bold">1.303M</span>
-              <span className="text-[var(--ax-text3)] font-sans">حجم 24h ({symbolUpper})</span>
+              <span className="text-[var(--ax-text)] font-bold">
+                {vol24hUsdt > 0 ? `${(vol24hUsdt / 1e6).toFixed(2)}M` : "—"}
+              </span>
+              <span className="text-[var(--ax-text3)] font-sans">حجم 24h (USDT)</span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--ax-text)] font-bold">{low24h.toFixed(decimals)}</span>
+              <span className="text-[var(--ax-text)] font-bold">
+                {low24h > 0 ? low24h.toFixed(decimals) : "—"}
+              </span>
               <span className="text-[var(--ax-text3)] font-sans">24 ساعة هبوط</span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--ax-text)] font-bold">77.708M</span>
-              <span className="text-[var(--ax-text3)] font-sans">حجم 24 ساعة (USDT)</span>
+              <span className="text-green font-bold font-sans">مباشر</span>
+              <span className="text-[var(--ax-text3)] font-sans">المصدر</span>
             </div>
           </div>
 
@@ -452,10 +641,10 @@ export default function MarketChart() {
                 chg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"
               }`}
             >
-              {livePrice.toFixed(decimals)}
+              {livePrice > 0 ? livePrice.toFixed(decimals) : "—"}
             </div>
             <div className="text-xs mono text-[var(--ax-text2)] mt-0.5">
-              ≈{livePrice.toFixed(3)} USD{" "}
+              ≈{livePrice > 0 ? livePrice.toFixed(decimals) : "—"} USD{" "}
               <span className={chg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"}>
                 {chg >= 0 ? "+" : ""}
                 {chg.toFixed(2)}%
@@ -469,7 +658,7 @@ export default function MarketChart() {
           <span className="text-[var(--ax-text3)]">أقل</span>
           <div className="flex items-center gap-1.5">
             <span>
-              هل تقوم الأموال الذكية بتجميع <strong className="mono">{symbolUpper}</strong> أم بتصريفه؟
+              تحليل السيولة المباشر لزوج <strong className="mono">{symbolUpper}/USDT</strong> من Binance
             </span>
             <span className="px-1.5 py-0.5 rounded bg-[var(--ax-s2)] text-[#0284c7] dark:text-[#38bdf8] text-[10px] font-bold">
               AI
@@ -487,7 +676,7 @@ export default function MarketChart() {
               <span className="text-[var(--ax-text)] mono">{symbolUpper}/USDT</span>
             </div>
             <div className="flex justify-between text-[var(--ax-text2)]">
-              <span>السعر الحالي</span>
+              <span>السعر الحالي (Binance)</span>
               <span className="text-[var(--ax-text)] mono">${fmtPrice(livePrice)}</span>
             </div>
             <div className="flex justify-between text-[var(--ax-text2)]">
@@ -529,7 +718,7 @@ export default function MarketChart() {
                 </button>
               </div>
 
-              <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
                 {TIMEFRAMES.map((tf) => {
                   const active = timeframe === tf.id && viewMode === "candles";
                   return (
@@ -537,14 +726,10 @@ export default function MarketChart() {
                       type="button"
                       key={tf.id}
                       onClick={() => {
-                        if (tf.id === "المزيد") {
-                          setViewMode((m) => (m === "candles" ? "depth" : "candles"));
-                        } else {
-                          setTimeframe(tf.id);
-                          setViewMode("candles");
-                        }
+                        setTimeframe(tf.id);
+                        setViewMode("candles");
                       }}
-                      className={`px-1.5 py-0.5 font-semibold whitespace-nowrap transition-colors ${
+                      className={`px-1.5 py-0.5 font-semibold mono whitespace-nowrap transition-colors ${
                         active
                           ? "text-[#0284c7] dark:text-[#38bdf8] border-b-2 border-[#0284c7] dark:border-[#38bdf8]"
                           : "text-[var(--ax-text3)] hover:text-[var(--ax-text)]"
@@ -575,139 +760,133 @@ export default function MarketChart() {
                     AURAX
                   </div>
 
-                  <svg viewBox="0 0 430 285" className="w-full h-full">
-                    {[35, 85, 135, 185, 235].map((yVal) => (
-                      <line
-                        key={yVal}
-                        x1="0"
-                        y1={yVal}
-                        x2="375"
-                        y2={yVal}
-                        stroke={gridLineStroke}
-                        strokeWidth="1"
-                      />
-                    ))}
+                  {loadingCandles && !candles.length ? (
+                    <div className="w-full h-full flex items-center justify-center text-xs text-[var(--ax-text3)]">
+                      جاري تحميل شموع {binancePair} المباشرة من Binance…
+                    </div>
+                  ) : (
+                    <svg viewBox="0 0 430 285" className="w-full h-full">
+                      {[35, 85, 135, 185, 235].map((yVal) => (
+                        <line
+                          key={yVal}
+                          x1="0"
+                          y1={yVal}
+                          x2="375"
+                          y2={yVal}
+                          stroke={gridLineStroke}
+                          strokeWidth="1"
+                        />
+                      ))}
 
-                    {(() => {
-                      const px = 8 + peakCandle.index * chartSpacing.stepX;
-                      const py = toY(peakCandle.high);
-                      return (
+                      {peakCandle && (
                         <g>
                           <line
-                            x1={px + 2}
-                            y1={py}
-                            x2={Math.min(350, px + 28)}
-                            y2={py}
+                            x1={8 + peakCandle.index * chartSpacing.stepX + 2}
+                            y1={toY(peakCandle.high)}
+                            x2={Math.min(350, 8 + peakCandle.index * chartSpacing.stepX + 28)}
+                            y2={toY(peakCandle.high)}
                             stroke="#94a3b8"
                             strokeWidth="1"
                           />
                           <text
-                            x={Math.min(353, px + 31)}
-                            y={py + 3.5}
+                            x={Math.min(353, 8 + peakCandle.index * chartSpacing.stepX + 31)}
+                            y={toY(peakCandle.high) + 3.5}
                             fill={extLabelFill}
                             fontSize="9.5"
                             className="mono"
                           >
-                            {peakCandle.high.toFixed(decimals)}
+                            {Number(peakCandle.high).toFixed(decimals)}
                           </text>
                         </g>
-                      );
-                    })()}
+                      )}
 
-                    {(() => {
-                      const lx = 8 + troughCandle.index * chartSpacing.stepX;
-                      const ly = toY(troughCandle.low);
-                      return (
+                      {troughCandle && (
                         <g>
                           <text
-                            x={Math.max(12, lx - 34)}
-                            y={ly + 3.5}
+                            x={Math.max(12, 8 + troughCandle.index * chartSpacing.stepX - 34)}
+                            y={toY(troughCandle.low) + 3.5}
                             fill={extLabelFill}
                             fontSize="9.5"
                             className="mono"
                           >
-                            {troughCandle.low.toFixed(decimals)}
+                            {Number(troughCandle.low).toFixed(decimals)}
                           </text>
                           <line
-                            x1={Math.max(8, lx - 4)}
-                            y1={ly}
-                            x2={lx + 2}
-                            y2={ly}
+                            x1={Math.max(8, 8 + troughCandle.index * chartSpacing.stepX - 4)}
+                            y1={toY(troughCandle.low)}
+                            x2={8 + troughCandle.index * chartSpacing.stepX + 2}
+                            y2={toY(troughCandle.low)}
                             stroke="#94a3b8"
                             strokeWidth="1"
                           />
                         </g>
-                      );
-                    })()}
+                      )}
 
-                    {timeframe === "الخط" ? (
-                      <polyline
-                        fill="none"
-                        stroke={lineSeriesStroke}
-                        strokeWidth="1.8"
-                        points={linePoints}
-                      />
-                    ) : (
-                      candles.map((c) => {
-                        const x = 8 + c.index * chartSpacing.stepX;
-                        const yHigh = toY(c.high);
-                        const yLow = toY(c.low);
-                        const yOpen = toY(c.open);
-                        const yClose = toY(c.close);
-                        const isBull = c.close >= c.open;
-                        const color = isBull ? "#16c784" : "#f6465d";
-                        const bodyTop = Math.min(yOpen, yClose);
-                        const bodyH = Math.max(1.8, Math.abs(yClose - yOpen));
-                        const centerX = x + chartSpacing.bodyWidth / 2;
+                      {tfObj.isLine ? (
+                        <polyline
+                          fill="none"
+                          stroke={lineSeriesStroke}
+                          strokeWidth="1.8"
+                          points={linePoints}
+                        />
+                      ) : (
+                        candles.map((c) => {
+                          const x = 8 + c.index * chartSpacing.stepX;
+                          const yHigh = toY(c.high);
+                          const yLow = toY(c.low);
+                          const yOpen = toY(c.open);
+                          const yClose = toY(c.close);
+                          const isBull = c.close >= c.open;
+                          const color = isBull ? "#16c784" : "#f6465d";
+                          const bodyTop = Math.min(yOpen, yClose);
+                          const bodyH = Math.max(1.8, Math.abs(yClose - yOpen));
+                          const centerX = x + chartSpacing.bodyWidth / 2;
 
-                        return (
-                          <g key={c.index}>
-                            <line
-                              x1={centerX}
-                              y1={yHigh}
-                              x2={centerX}
-                              y2={yLow}
-                              stroke={color}
-                              strokeWidth="1.1"
-                            />
-                            <rect
-                              x={x}
-                              y={bodyTop}
-                              width={chartSpacing.bodyWidth}
-                              height={bodyH}
-                              fill={color}
-                              rx="0.4"
-                            />
-                          </g>
-                        );
-                      })
-                    )}
+                          return (
+                            <g key={c.ts || c.index}>
+                              <line
+                                x1={centerX}
+                                y1={yHigh}
+                                x2={centerX}
+                                y2={yLow}
+                                stroke={color}
+                                strokeWidth="1.1"
+                              />
+                              <rect
+                                x={x}
+                                y={bodyTop}
+                                width={chartSpacing.bodyWidth}
+                                height={bodyH}
+                                fill={color}
+                                rx="0.4"
+                              />
+                            </g>
+                          );
+                        })
+                      )}
 
-                    {(() => {
-                      const curY = toY(livePrice);
-                      const badgeFill = chg >= 0 ? "#16c784" : "#f6465d";
-                      return (
+                      {livePrice > 0 && (
                         <g>
                           <line
                             x1="0"
-                            y1={curY}
+                            y1={toY(livePrice)}
                             x2="375"
-                            y2={curY}
-                            stroke={badgeFill}
+                            y2={toY(livePrice)}
+                            stroke={chg >= 0 ? "#16c784" : "#f6465d"}
                             strokeDasharray="3 3"
                             strokeWidth="1"
                           />
                           <rect
                             x="377"
-                            y={curY - 12}
+                            y={toY(livePrice) - 12}
                             width="50"
                             height="22"
                             rx="2"
-                            fill={badgeFill}
+                            fill={chg >= 0 ? "#16c784" : "#f6465d"}
                           />
                           <text
                             x="402"
-                            y={curY - 1}
+                            y={toY(livePrice) - 1}
                             textAnchor="middle"
                             fill="#05110c"
                             fontSize="9"
@@ -717,7 +896,7 @@ export default function MarketChart() {
                           </text>
                           <text
                             x="402"
-                            y={curY + 8}
+                            y={toY(livePrice) + 8}
                             textAnchor="middle"
                             fill="#05110c"
                             fontSize="8"
@@ -726,40 +905,40 @@ export default function MarketChart() {
                             {timeframe}
                           </text>
                         </g>
-                      );
-                    })()}
+                      )}
 
-                    {[0, 1, 2, 3, 4].map((step) => {
-                      const priceLabel = yMax - (ySpan * step) / 4;
-                      const yPos = 22 + step * 56;
-                      return (
+                      {[0, 1, 2, 3, 4].map((step) => {
+                        const priceLabel = yMax - (ySpan * step) / 4;
+                        const yPos = 22 + step * 56;
+                        return (
+                          <text
+                            key={step}
+                            x="380"
+                            y={yPos}
+                            fill={axisTextFill}
+                            fontSize="9"
+                            className="mono"
+                          >
+                            {priceLabel.toFixed(decimals)}
+                          </text>
+                        );
+                      })}
+
+                      {timeLabels.map((lbl, i) => (
                         <text
-                          key={step}
-                          x="380"
-                          y={yPos}
+                          key={i}
+                          x={lbl.x}
+                          y="278"
+                          textAnchor="middle"
                           fill={axisTextFill}
                           fontSize="9"
                           className="mono"
                         >
-                          {priceLabel.toFixed(decimals)}
+                          {lbl.text}
                         </text>
-                      );
-                    })}
-
-                    {timeLabels.map((lbl, i) => (
-                      <text
-                        key={i}
-                        x={lbl.x}
-                        y="278"
-                        textAnchor="middle"
-                        fill={axisTextFill}
-                        fontSize="9"
-                        className="mono"
-                      >
-                        {lbl.text}
-                      </text>
-                    ))}
-                  </svg>
+                      ))}
+                    </svg>
+                  )}
 
                   <button
                     type="button"
@@ -889,7 +1068,7 @@ export default function MarketChart() {
                           fontWeight="bold"
                           className="mono"
                         >
-                          {Math.max(0.0001, livePrice - stepNum * 2).toFixed(decimals)}
+                          {Math.max(0.00001, livePrice - stepNum * 2).toFixed(decimals)}
                         </text>
                         <text
                           x="234"
@@ -902,7 +1081,14 @@ export default function MarketChart() {
                         >
                           {(livePrice + stepNum).toFixed(decimals)}
                         </text>
-                        <text x="422" y="158" textAnchor="end" fill={axisTextFill} fontSize="10" className="mono">
+                        <text
+                          x="422"
+                          y="158"
+                          textAnchor="end"
+                          fill={axisTextFill}
+                          fontSize="10"
+                          className="mono"
+                        >
                           {(livePrice * 1.024).toFixed(decimals)}
                         </text>
                       </svg>
@@ -1032,7 +1218,9 @@ export default function MarketChart() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex justify-between items-center mb-3">
-              <h3 className="font-bold text-base text-[var(--ax-text)]">اختر زوج الرسم البياني</h3>
+              <h3 className="font-bold text-base text-[var(--ax-text)]">
+                اختر عملة من Binance ({allCoinsList.length})
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowCoinModal(false)}
@@ -1048,7 +1236,7 @@ export default function MarketChart() {
               />
               <input
                 type="text"
-                placeholder="ابحث عن عملة..."
+                placeholder="ابحث عن أي عملة..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-sm outline-none text-[var(--ax-text)]"
@@ -1057,23 +1245,28 @@ export default function MarketChart() {
             <div className="flex-1 overflow-y-auto divide-y divide-[var(--ax-border)]">
               {filteredMarkets.map((m) => {
                 const mChg = Number(m.price_change_percentage_24h || 0);
+                const mPrice = Number(m.live_price || m.current_price || 0);
                 return (
                   <button
                     type="button"
-                    key={m.id || m.symbol}
+                    key={m.pair || m.id || m.symbol}
                     onClick={() => handleSelectSymbol(m.symbol)}
                     className="w-full flex justify-between items-center py-2.5 px-2 hover:bg-[var(--ax-s2)] rounded-lg"
                   >
                     <div className="flex items-center gap-2">
-                      {m.image && (
+                      {m.image ? (
                         <img src={m.image} alt={m.symbol} className="w-6 h-6 rounded-full" />
+                      ) : (
+                        <div className="w-6 h-6 rounded-full bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center justify-center text-[10px] font-bold mono">
+                          {(m.symbol || "").slice(0, 2).toUpperCase()}
+                        </div>
                       )}
                       <span className="font-bold text-sm text-[var(--ax-text)] mono">
                         {(m.symbol || "").toUpperCase()}/USDT
                       </span>
                     </div>
                     <div className="text-left mono text-xs">
-                      <div className="text-[var(--ax-text)]">${fmtPrice(m.live_price)}</div>
+                      <div className="text-[var(--ax-text)]">${fmtPrice(mPrice)}</div>
                       <div className={mChg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"}>
                         {mChg >= 0 ? "+" : ""}
                         {mChg.toFixed(2)}%

@@ -21,7 +21,7 @@ import {
 import { useThemeMode } from "../components/Layout";
 
 const LEVERAGES = ["10x", "20x", "50x", "75x", "100x", "125x", "200x"];
-const BINANCE_REST_BASES = [
+const MARKET_REST_BASES = [
   "https://data-api.binance.vision/api/v3",
   "https://api.binance.com/api/v3",
 ];
@@ -35,10 +35,12 @@ export default function Futures() {
 
   const initialSymbol = (searchParams.get("symbol") || "BTC").toUpperCase();
 
-  const [binanceMap, setBinanceMap] = useState({});
+  const [streamMap, setStreamMap] = useState({});
+  const [liveDepth, setLiveDepth] = useState({ bids: [], asks: [] });
   const pendingRef = useRef({});
   const rafRef = useRef(null);
   const wsRef = useRef(null);
+  const depthWsRef = useRef(null);
   const reconnectRef = useRef(null);
   const mountedRef = useRef(true);
 
@@ -49,7 +51,7 @@ export default function Futures() {
     if (!pairs.length) return;
     pendingRef.current = {};
 
-    setBinanceMap((prev) => {
+    setStreamMap((prev) => {
       const next = { ...prev };
       for (const pair of pairs) {
         const t = batch[pair];
@@ -81,7 +83,7 @@ export default function Futures() {
     mountedRef.current = true;
 
     const loadSnapshot = async () => {
-      for (const base of BINANCE_REST_BASES) {
+      for (const base of MARKET_REST_BASES) {
         try {
           const res = await fetch(`${base}/ticker/24hr`, { cache: "no-store" });
           if (!res.ok) continue;
@@ -105,7 +107,7 @@ export default function Futures() {
               price_change_percentage_24h: Number(item.priceChangePercent || 0),
             };
           }
-          setBinanceMap(map);
+          setStreamMap(map);
           return;
         } catch {
           // try fallback
@@ -162,7 +164,7 @@ export default function Futures() {
       const sym = String(m?.symbol || "").toUpperCase();
       if (sym) map.set(`${sym}USDT`, m);
     });
-    Object.entries(binanceMap).forEach(([pair, b]) => {
+    Object.entries(streamMap).forEach(([pair, b]) => {
       const prev = map.get(pair);
       map.set(pair, {
         ...(prev || {}),
@@ -172,7 +174,7 @@ export default function Futures() {
       });
     });
     return Array.from(map.values());
-  }, [markets, binanceMap]);
+  }, [markets, streamMap]);
 
   const [selectedSymbol, setSelectedSymbol] = useState(initialSymbol);
   const [side, setSide] = useState("buy");
@@ -222,6 +224,26 @@ export default function Futures() {
   const availableUsdt = Number(user?.balances?.USDT ?? 0);
   const availableDisplay = convertVal(availableUsdt);
   const levNum = Math.max(1, parseInt(String(leverage).replace(/x/i, ""), 10) || 20);
+
+  useEffect(() => {
+    const pairLower = `${symbolUpper.toLowerCase()}usdt`;
+    const dWs = new WebSocket(`wss://stream.binance.com:9443/ws/${pairLower}@depth10@100ms`);
+    depthWsRef.current = dWs;
+    dWs.onmessage = (evt) => {
+      try {
+        const data = JSON.parse(evt.data);
+        if (data?.bids || data?.asks) {
+          setLiveDepth({
+            bids: (data.bids || []).slice(0, 5),
+            asks: (data.asks || []).slice(0, 5),
+          });
+        }
+      } catch {
+        // ignore
+      }
+    };
+    return () => dWs.close();
+  }, [symbolUpper]);
 
   useEffect(() => {
     if (livePrice > 0) {
@@ -306,28 +328,34 @@ export default function Futures() {
   const marginRequiredUsdt =
     execPriceUsdt > 0 && qtyNum > 0 ? (execPriceUsdt * qtyNum) / levNum : 0;
 
-  const asks = useMemo(
-    () =>
-      [
-        { price: convertVal(livePrice * 1.000018), amount: 0.56 },
-        { price: convertVal(livePrice * 1.000015), amount: 0.017 },
-        { price: convertVal(livePrice * 1.000012), amount: 0.002 },
-        { price: convertVal(livePrice * 1.000008), amount: 0.019 },
-        { price: convertVal(livePrice * 1.000004), amount: 9.686 },
-      ].reverse(),
-    [livePrice, convertVal]
-  );
+  const { asks, bids, buyRatioPct, sellRatioPct } = useMemo(() => {
+    const stepUnit = Math.max(0.0001, livePrice * 0.00003);
+    const asksArr = Array.from({ length: 5 }, (_, idx) => {
+      const wsRow = liveDepth.asks[4 - idx];
+      const p = wsRow ? parseFloat(wsRow[0]) : livePrice + (5 - idx) * stepUnit;
+      const amt = wsRow ? parseFloat(wsRow[1]) : 0.05 + idx * 0.14;
+      return { price: convertVal(p), amount: amt };
+    });
 
-  const bids = useMemo(
-    () => [
-      { price: convertVal(livePrice * 0.999996), amount: 3.849 },
-      { price: convertVal(livePrice * 0.999992), amount: 0.01 },
-      { price: convertVal(livePrice * 0.999988), amount: 0.03 },
-      { price: convertVal(livePrice * 0.999984), amount: 0.048 },
-      { price: convertVal(livePrice * 0.99998), amount: 0.004 },
-    ],
-    [livePrice, convertVal]
-  );
+    const bidsArr = Array.from({ length: 5 }, (_, idx) => {
+      const wsRow = liveDepth.bids[idx];
+      const p = wsRow ? parseFloat(wsRow[0]) : Math.max(0.00001, livePrice - (idx + 1) * stepUnit);
+      const amt = wsRow ? parseFloat(wsRow[1]) : 0.06 + idx * 0.16;
+      return { price: convertVal(p), amount: amt };
+    });
+
+    const sumBids = bidsArr.reduce((s, r) => s + r.amount, 0);
+    const sumAsks = asksArr.reduce((s, r) => s + r.amount, 0);
+    const tot = sumBids + sumAsks;
+    const buyPct = tot > 0 ? Math.min(90, Math.max(10, (sumBids / tot) * 100)) : 50;
+
+    return {
+      asks: asksArr,
+      bids: bidsArr,
+      buyRatioPct: buyPct,
+      sellRatioPct: 100 - buyPct,
+    };
+  }, [livePrice, liveDepth, convertVal]);
 
   const handlePercent = (pct) => {
     setSliderPct(pct);
@@ -422,7 +450,6 @@ export default function Futures() {
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24 text-right select-none">
       <div className="max-w-[540px] mx-auto px-2.5 pt-2 space-y-2">
-        {/* Top Futures Tabs */}
         <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-[var(--ax-border)] pb-1.5 text-xs">
           <div className="flex items-center gap-4 whitespace-nowrap">
             <button type="button" className="text-[var(--ax-text)] font-extrabold pb-1">
@@ -472,7 +499,6 @@ export default function Futures() {
           </div>
         </div>
 
-        {/* Pair Header & Chart Icons */}
         <div className="flex items-center justify-between gap-2 py-0.5">
           <div className="flex items-center gap-2">
             <button
@@ -511,7 +537,6 @@ export default function Futures() {
           </div>
         </div>
 
-        {/* Main 2-Column Grid */}
         <div className="grid grid-cols-12 gap-2.5 items-start">
           <div className="col-span-7 space-y-2">
             <div className="grid grid-cols-2 bg-[var(--ax-s1)] p-0.5 rounded-lg border border-[var(--ax-border)]">
@@ -789,12 +814,18 @@ export default function Futures() {
 
             <div className="pt-1.5 space-y-1">
               <div className="flex items-center justify-between text-[10px] mono font-bold">
-                <span className="text-red">72,55%</span>
-                <span className="text-green">27,45%</span>
+                <span className="text-red">{sellRatioPct.toFixed(2)}%</span>
+                <span className="text-green">{buyRatioPct.toFixed(2)}%</span>
               </div>
-              <div className="h-1 w-full rounded-full overflow-hidden flex">
-                <div className="w-[72.5%] bg-[var(--ax-red)]" />
-                <div className="w-[27.5%] bg-[var(--ax-green)]" />
+              <div className="h-1.5 w-full rounded-full overflow-hidden flex">
+                <div
+                  style={{ width: `${sellRatioPct}%` }}
+                  className="bg-[var(--ax-red)] transition-all duration-150"
+                />
+                <div
+                  style={{ width: `${buyRatioPct}%` }}
+                  className="bg-[var(--ax-green)] transition-all duration-150"
+                />
               </div>
 
               <div className="flex items-center justify-between pt-1">
@@ -821,7 +852,6 @@ export default function Futures() {
           </div>
         </div>
 
-        {/* Bottom Positions / Open Orders / Bots */}
         <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-3 space-y-2.5">
           <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2 text-xs font-bold">
             <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
@@ -966,7 +996,6 @@ export default function Futures() {
           )}
         </div>
 
-        {/* Chart Drawer Bar */}
         <button
           type="button"
           onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
@@ -1001,7 +1030,7 @@ export default function Futures() {
               <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
               <input
                 type="text"
-                placeholder="ابحث عن أي عملة في Binance..."
+                placeholder="ابحث عن أي عملة..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-sm outline-none"

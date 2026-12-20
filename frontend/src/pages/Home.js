@@ -31,7 +31,10 @@ const BINANCE_REST_BASES = [
   "https://api.binance.com/api/v3",
 ];
 const BINANCE_WS_URL = "wss://stream.binance.com:9443/stream?streams=!miniTicker@arr";
-const MEXC_FEED_ENDPOINT = "/api/mexc/home-feed";
+const API_BASE = String(
+  process.env.REACT_APP_BACKEND_URL || process.env.REACT_APP_API_URL || ""
+).replace(/\/$/, "");
+const MEXC_FEED_ENDPOINT = `${API_BASE}/api/mexc/home-feed`;
 
 const FALLBACK_MEXC_TICKERS = [
   {

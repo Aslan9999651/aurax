@@ -1,17 +1,113 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, ScanLine, SlidersHorizontal } from "lucide-react";
+import {
+  Search,
+  ScanLine,
+  SlidersHorizontal,
+  Star,
+  ArrowUpDown,
+  RefreshCw,
+} from "lucide-react";
 import { useCrypto, fmtNum } from "../context/CryptoContext";
 
 const TOP_PILL_TABS = ["المفضلات", "العملات الرقمية", "التمويل التقليدي", "Alpha", "توقع"];
 const SUB_MARKET_TABS = ["التداول الفوري", "USDⓢ-M", "COIN-M", "الخيارات"];
 const FILTER_CHIPS = ["الكل", "bStocks", "tCommodities", "Solana", "WA", "Layer 1", "Meme", "DeFi"];
+
 const CATS = {
   "Layer 1": ["BTC", "ETH", "SOL", "ADA", "AVAX", "NEAR", "APT", "TRX", "DOT", "SUI"],
   Meme: ["DOGE", "SHIB", "PEPE", "FLOKI", "BONK", "WIF"],
   DeFi: ["UNI", "LINK", "AAVE", "CRV", "MKR", "SUSHI"],
   Solana: ["SOL", "JUP", "RAY", "BONK", "WIF"],
+  bStocks: ["COIN", "MSTR", "HOOD", "NVDA", "AAPL", "TSLA"],
+  tCommodities: ["PAXG", "XAU", "XAG"],
+  WA: ["TON", "NOT", "DOGS", "HMSTR"],
 };
+
+const TRADFI_ITEMS = [
+  {
+    id: "tradfi-nvda",
+    symbol: "NVDA",
+    name: "NVIDIA Corp",
+    category: "stocks",
+    price: 141.22,
+    volume: 34690000000,
+    chg: 2.5,
+  },
+  {
+    id: "tradfi-mu",
+    symbol: "MU",
+    name: "Micron Technology",
+    category: "stocks",
+    price: 806.37,
+    volume: 45540000000,
+    chg: -6.21,
+  },
+  {
+    id: "tradfi-aapl",
+    symbol: "AAPL",
+    name: "Apple Inc",
+    category: "stocks",
+    price: 337.76,
+    volume: 23730000000,
+    chg: 2.74,
+  },
+  {
+    id: "tradfi-tsla",
+    symbol: "TSLA",
+    name: "Tesla Motors",
+    category: "stocks",
+    price: 393.33,
+    volume: 14620000000,
+    chg: 4.6,
+  },
+  {
+    id: "tradfi-msft",
+    symbol: "MSFT",
+    name: "Microsoft Corp",
+    category: "stocks",
+    price: 452.15,
+    volume: 12700000000,
+    chg: 2.94,
+  },
+  {
+    id: "tradfi-avgo",
+    symbol: "AVGO",
+    name: "Broadcom Inc",
+    category: "stocks",
+    price: 391.05,
+    volume: 12550000000,
+    chg: 0.51,
+  },
+  {
+    id: "tradfi-amd",
+    symbol: "AMD",
+    name: "Advanced Micro Devices",
+    category: "stocks",
+    price: 512.84,
+    volume: 12450000000,
+    chg: 1.11,
+  },
+  {
+    id: "tradfi-spy",
+    symbol: "SPY",
+    name: "SPDR S&P 500 ETF Trust",
+    category: "etf",
+    price: 604.12,
+    volume: 19800000000,
+    chg: 0.78,
+  },
+  {
+    id: "tradfi-qqq",
+    symbol: "QQQ",
+    name: "Invesco QQQ Trust",
+    category: "etf",
+    price: 521.85,
+    volume: 15200000000,
+    chg: 1.32,
+  },
+];
+
 const PRIORITY_COINS = [
   "BTC", "ETH", "BNB", "SOL", "XRP", "DOGE", "ADA", "TRX", "AVAX", "LINK",
   "DOT", "MATIC", "POL", "LTC", "BCH", "NEAR", "UNI", "ATOM", "APT", "SUI",
@@ -64,8 +160,20 @@ export default function Markets() {
   const [topTab, setTopTab] = useState("العملات الرقمية");
   const [subTab, setSubTab] = useState("التداول الفوري");
   const [chip, setChip] = useState("الكل");
+  const [tradfiSub, setTradfiSub] = useState("الأسهم");
   const [quoteFilter, setQuoteFilter] = useState("USDT");
+  const [sortBy, setSortBy] = useState("default"); // default | volume | price | change
+  const [sortDir, setSortDir] = useState("desc");
   const [streamMap, setStreamMap] = useState({});
+  const [loadingFeed, setLoadingFeed] = useState(false);
+  const [favorites, setFavorites] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("aurax_favorites_v1") || "[]");
+      return Array.isArray(saved) ? saved : ["BTC", "ETH", "SOL", "BNB"];
+    } catch {
+      return ["BTC", "ETH", "SOL", "BNB"];
+    }
+  });
 
   const pendingTickersRef = useRef({});
   const rafRef = useRef(null);
@@ -73,6 +181,31 @@ export default function Markets() {
   const reconnectRef = useRef(null);
   const mountedRef = useRef(true);
   const nav = useNavigate();
+
+  const toggleFav = (e, symUpper) => {
+    e.stopPropagation();
+    const clean = String(symUpper || "").toUpperCase();
+    if (!clean) return;
+    setFavorites((prev) => {
+      const exists = prev.includes(clean);
+      const next = exists ? prev.filter((item) => item !== clean) : [...prev, clean];
+      try {
+        localStorage.setItem("aurax_favorites_v1", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const handleSort = (field) => {
+    if (sortBy === field) {
+      setSortDir((prev) => (prev === "desc" ? "asc" : "desc"));
+    } else {
+      setSortBy(field);
+      setSortDir("desc");
+    }
+  };
 
   const flushTickers = useCallback(() => {
     rafRef.current = null;
@@ -116,9 +249,8 @@ export default function Markets() {
     });
   }, []);
 
-  useEffect(() => {
-    mountedRef.current = true;
-
+  const loadInitial = useCallback(async () => {
+    setLoadingFeed(true);
     const metaBySymbol = {};
     (markets || []).forEach((m) => {
       const sym = String(m?.symbol || "").toUpperCase();
@@ -127,36 +259,43 @@ export default function Markets() {
       }
     });
 
-    const loadInitial = async () => {
-      const list = await fetchMarketSnapshot();
-      if (!mountedRef.current || !list.length) return;
+    const list = await fetchMarketSnapshot();
+    if (!mountedRef.current) return;
+    if (!list.length) {
+      setLoadingFeed(false);
+      return;
+    }
 
-      const built = {};
-      for (const item of list) {
-        const pair = String(item?.symbol || "").toUpperCase();
-        if (!pair.endsWith("USDT")) continue;
-        const base = pair.replace(/USDT$/, "");
-        const price = Number(item.lastPrice || 0);
-        if (!Number.isFinite(price) || price <= 0) continue;
-        const meta = metaBySymbol[pair];
+    const built = {};
+    for (const item of list) {
+      const pair = String(item?.symbol || "").toUpperCase();
+      if (!pair.endsWith("USDT")) continue;
+      const base = pair.replace(/USDT$/, "");
+      const price = Number(item.lastPrice || 0);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      const meta = metaBySymbol[pair];
 
-        built[pair] = {
-          id: meta?.id || base.toLowerCase(),
-          symbol: base.toLowerCase(),
-          pair,
-          name: meta?.name || base,
-          image: meta?.image || "",
-          live_price: price,
-          current_price: price,
-          openPrice: Number(item.openPrice || price),
-          high_24h: Number(item.highPrice || price),
-          low_24h: Number(item.lowPrice || price),
-          total_volume: Number(item.quoteVolume || 0),
-          price_change_percentage_24h: Number(item.priceChangePercent || 0),
-        };
-      }
-      setStreamMap(built);
-    };
+      built[pair] = {
+        id: meta?.id || base.toLowerCase(),
+        symbol: base.toLowerCase(),
+        pair,
+        name: meta?.name || base,
+        image: meta?.image || "",
+        live_price: price,
+        current_price: price,
+        openPrice: Number(item.openPrice || price),
+        high_24h: Number(item.highPrice || price),
+        low_24h: Number(item.lowPrice || price),
+        total_volume: Number(item.quoteVolume || 0),
+        price_change_percentage_24h: Number(item.priceChangePercent || 0),
+      };
+    }
+    setStreamMap(built);
+    setLoadingFeed(false);
+  }, [markets]);
+
+  useEffect(() => {
+    mountedRef.current = true;
 
     const connectWs = () => {
       if (!mountedRef.current) return;
@@ -199,7 +338,7 @@ export default function Markets() {
         wsRef.current.close();
       }
     };
-  }, [flushTickers, markets]);
+  }, [flushTickers, loadInitial]);
 
   const combinedMarkets = useMemo(() => {
     const merged = new Map();
@@ -238,31 +377,111 @@ export default function Markets() {
   }, [markets, streamMap]);
 
   const list = useMemo(() => {
+    const term = q.trim().toLowerCase();
+
+    if (topTab === "التمويل التقليدي") {
+      let tfItems = TRADFI_ITEMS.filter((item) => {
+        if (tradfiSub === "صناديق المؤشرات المتداولة (ETF)") {
+          return item.category === "etf";
+        }
+        return true;
+      }).map((item) => ({
+        id: item.id,
+        symbol: item.symbol.toLowerCase(),
+        pair: item.symbol,
+        name: item.name,
+        image: "",
+        live_price: item.price,
+        current_price: item.price,
+        total_volume: item.volume,
+        price_change_percentage_24h: item.chg,
+        isTradFi: true,
+      }));
+
+      if (term) {
+        tfItems = tfItems.filter(
+          (m) =>
+            (m.symbol || "").toLowerCase().includes(term) ||
+            (m.name || "").toLowerCase().includes(term)
+        );
+      }
+
+      if (sortBy !== "default") {
+        const dir = sortDir === "asc" ? 1 : -1;
+        tfItems.sort((a, b) => {
+          if (sortBy === "price") return (getMarketPrice(a) - getMarketPrice(b)) * dir;
+          if (sortBy === "change")
+            return (Number(a.price_change_percentage_24h || 0) - Number(b.price_change_percentage_24h || 0)) * dir;
+          return (Number(a.total_volume || 0) - Number(b.total_volume || 0)) * dir;
+        });
+      }
+      return tfItems;
+    }
+
     let items = [...combinedMarkets];
+
     if (quoteFilter === "USDT") {
       items = items.filter((m) => (m.symbol || "").toLowerCase() !== "usdt");
     }
+
+    if (topTab === "Alpha") {
+      items = items
+        .filter((m) => getMarketPrice(m) > 0 && Number(m.price_change_percentage_24h || 0) > 0)
+        .sort((a, b) => Number(b.price_change_percentage_24h || 0) - Number(a.price_change_percentage_24h || 0));
+    } else if (topTab === "المفضلات") {
+      const favSet = new Set(favorites.map((s) => s.toUpperCase()));
+      items = items.filter((m) => favSet.has((m.symbol || "").toUpperCase()));
+    } else if (topTab === "توقع") {
+      items = items.filter((m) => Math.abs(Number(m.price_change_percentage_24h || 0)) >= 1.5);
+    }
+
     if (CATS[chip]) {
       const allowed = CATS[chip];
       items = items.filter((m) => allowed.includes((m.symbol || "").toUpperCase()));
     }
-    if (topTab === "المفضلات") {
-      items = items.slice(0, 15);
+
+    if (subTab === "COIN-M") {
+      const coinMSet = new Set(["BTC", "ETH", "SOL", "BNB", "XRP", "ADA", "LINK", "DOT"]);
+      items = items.filter((m) => coinMSet.has((m.symbol || "").toUpperCase()));
     }
-    if (q.trim()) {
-      const term = q.trim().toLowerCase();
+
+    if (term) {
       items = items.filter(
         (m) =>
           (m.symbol || "").toLowerCase().includes(term) ||
           (m.name || "").toLowerCase().includes(term)
       );
     }
-    return items.slice(0, 150);
-  }, [combinedMarkets, chip, q, quoteFilter, topTab]);
+
+    if (sortBy !== "default") {
+      const dir = sortDir === "asc" ? 1 : -1;
+      items.sort((a, b) => {
+        if (sortBy === "price") return (getMarketPrice(a) - getMarketPrice(b)) * dir;
+        if (sortBy === "change")
+          return (Number(a.price_change_percentage_24h || 0) - Number(b.price_change_percentage_24h || 0)) * dir;
+        return (Number(a.total_volume || 0) - Number(b.total_volume || 0)) * dir;
+      });
+    }
+
+    return term ? items : items.slice(0, 500);
+  }, [
+    q,
+    topTab,
+    tradfiSub,
+    combinedMarkets,
+    quoteFilter,
+    favorites,
+    chip,
+    subTab,
+    sortBy,
+    sortDir,
+  ]);
 
   const openChart = (m) => {
     const sym = (m.symbol || "").toUpperCase();
-    if (subTab === "USDⓢ-M" || subTab === "COIN-M") {
+    if (m.isTradFi) {
+      nav(`/chart?symbol=${sym}&market=tradfi`);
+    } else if (subTab === "USDⓢ-M" || subTab === "COIN-M") {
       nav(`/futures?symbol=${sym}`);
     } else {
       nav(`/chart?symbol=${sym}&coin=${m.id}`);
@@ -293,6 +512,15 @@ export default function Markets() {
               className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)] pointer-events-none"
             />
           </div>
+
+          <button
+            type="button"
+            onClick={loadInitial}
+            title="تحديث بيانات السوق"
+            className="p-2.5 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
+          >
+            <RefreshCw size={14} className={loadingFeed ? "animate-spin" : ""} />
+          </button>
 
           <span className="text-[11px] px-2.5 py-1.5 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] mono text-[var(--ax-amber)] font-bold shrink-0">
             {preferredCurrency}
@@ -325,16 +553,16 @@ export default function Markets() {
         </div>
 
         {/* Sub-mode Row */}
-        <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar text-xs font-bold py-0.5">
-          <div className="flex items-center gap-4 whitespace-nowrap">
-            {SUB_MARKET_TABS.map((s) => (
+        {topTab === "التمويل التقليدي" ? (
+          <div className="flex items-center gap-3 overflow-x-auto no-scrollbar text-xs font-bold py-0.5">
+            {["الأسهم", "صناديق المؤشرات المتداولة (ETF)"].map((s) => (
               <button
                 key={s}
                 type="button"
-                onClick={() => setSubTab(s)}
-                className={`transition ${
-                  subTab === s
-                    ? "text-[var(--ax-text)] font-extrabold"
+                onClick={() => setTradfiSub(s)}
+                className={`px-2.5 py-1 rounded-lg transition whitespace-nowrap ${
+                  tradfiSub === s
+                    ? "bg-[var(--ax-s2)] text-[var(--ax-text)] font-extrabold"
                     : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
                 }`}
               >
@@ -342,43 +570,86 @@ export default function Markets() {
               </button>
             ))}
           </div>
-        </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar text-xs font-bold py-0.5">
+            <div className="flex items-center gap-4 whitespace-nowrap">
+              {SUB_MARKET_TABS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSubTab(s)}
+                  className={`transition ${
+                    subTab === s
+                      ? "text-[var(--ax-text)] font-extrabold"
+                      : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+                  }`}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Filter Chips Row */}
-        <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar text-xs py-1">
-          <div className="flex items-center gap-2.5 whitespace-nowrap">
-            <button
-              type="button"
-              onClick={() => setQuoteFilter((prev) => (prev === "USDT" ? "ALL" : "USDT"))}
-              className="inline-flex items-center gap-1 font-bold text-[var(--ax-text)] bg-[var(--ax-s1)] border border-[var(--ax-border)] px-2.5 py-1 rounded-lg"
-            >
-              <SlidersHorizontal size={12} />
-              <span className="mono">{quoteCode} ▾</span>
-            </button>
-
-            {FILTER_CHIPS.map((c) => (
+        {topTab !== "التمويل التقليدي" && (
+          <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar text-xs py-1">
+            <div className="flex items-center gap-2.5 whitespace-nowrap">
               <button
-                key={c}
                 type="button"
-                onClick={() => setChip(c)}
-                className={`px-2 py-1 rounded-lg font-bold transition ${
-                  chip === c
-                    ? "bg-[var(--ax-s2)] text-[var(--ax-text)]"
-                    : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
-                }`}
+                onClick={() => setQuoteFilter((prev) => (prev === "USDT" ? "ALL" : "USDT"))}
+                className="inline-flex items-center gap-1 font-bold text-[var(--ax-text)] bg-[var(--ax-s1)] border border-[var(--ax-border)] px-2.5 py-1 rounded-lg"
               >
-                {c}
+                <SlidersHorizontal size={12} />
+                <span className="mono">{quoteCode} ▾</span>
               </button>
-            ))}
+
+              {FILTER_CHIPS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setChip(c)}
+                  className={`px-2 py-1 rounded-lg font-bold transition ${
+                    chip === c
+                      ? "bg-[var(--ax-s2)] text-[var(--ax-text)]"
+                      : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+                  }`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Column Sort Headers */}
         <div className="flex items-center justify-between text-[11px] text-[var(--ax-text3)] px-2 pt-1 border-b border-[var(--ax-border)] pb-2">
-          <span>الاسم ↕ / الحجم ({list.length})</span>
-          <div className="flex items-center gap-6">
-            <span>آخر سعر ↕</span>
-            <span>التغير خلال 24 ساعة ↕</span>
+          <button
+            type="button"
+            onClick={() => handleSort("volume")}
+            className="inline-flex items-center gap-1 hover:text-[var(--ax-text)]"
+          >
+            <span>الاسم / الحجم ({list.length})</span>
+            <ArrowUpDown size={11} />
+          </button>
+
+          <div className="flex items-center gap-5">
+            <button
+              type="button"
+              onClick={() => handleSort("price")}
+              className="inline-flex items-center gap-1 hover:text-[var(--ax-text)]"
+            >
+              <span>آخر سعر</span>
+              <ArrowUpDown size={11} />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSort("change")}
+              className="inline-flex items-center gap-1 hover:text-[var(--ax-text)]"
+            >
+              <span>التغير خلال 24 ساعة</span>
+              <ArrowUpDown size={11} />
+            </button>
           </div>
         </div>
 
@@ -391,6 +662,7 @@ export default function Markets() {
             const sym = (m.symbol || "").toUpperCase();
             const displayPrice = isSar ? convertVal(price) : price;
             const levTag = i % 5 === 0 ? "10x" : "5x";
+            const isFav = favorites.includes(sym);
 
             return (
               <div
@@ -399,7 +671,19 @@ export default function Markets() {
                 className="py-3 px-2 flex items-center justify-between gap-2.5 hover:bg-[var(--ax-s1)] transition-colors cursor-pointer rounded-xl"
                 data-testid={`market-row-${m.id || sym}`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={(e) => toggleFav(e, sym)}
+                    aria-label="المفضلة"
+                    className="text-[var(--ax-text3)] hover:text-[var(--ax-amber)] shrink-0"
+                  >
+                    <Star
+                      size={13}
+                      className={isFav ? "fill-[var(--ax-amber)] text-[var(--ax-amber)]" : ""}
+                    />
+                  </button>
+
                   {m.image ? (
                     <img
                       src={m.image}
@@ -414,11 +698,13 @@ export default function Markets() {
 
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="px-1.5 py-0.2 rounded bg-[var(--ax-s2)] text-[10px] font-bold mono text-[var(--ax-text2)]">
-                        {levTag}
-                      </span>
+                      {!m.isTradFi && (
+                        <span className="px-1.5 py-0.2 rounded bg-[var(--ax-s2)] text-[10px] font-bold mono text-[var(--ax-text2)]">
+                          {levTag}
+                        </span>
+                      )}
                       <span className="font-heading font-extrabold text-sm text-[var(--ax-text)] mono truncate">
-                        {quoteCode} / {sym}
+                        {m.isTradFi ? sym : `${quoteCode} / ${sym}`}
                       </span>
                     </div>
                     <div className="text-[11px] text-[var(--ax-text3)] flex items-center gap-1.5 mt-0.5 truncate">
@@ -443,7 +729,11 @@ export default function Markets() {
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      nav(`/spot?coin=${m.id || sym.toLowerCase()}&symbol=${sym}`);
+                      if (m.isTradFi) {
+                        nav(`/chart?symbol=${sym}&market=tradfi`);
+                      } else {
+                        nav(`/spot?coin=${m.id || sym.toLowerCase()}&symbol=${sym}`);
+                      }
                     }}
                     data-testid={`trade-btn-${m.id || sym}`}
                     className={`min-w-[72px] h-7 px-2 rounded-md font-mono text-xs font-extrabold flex items-center justify-center transition ${

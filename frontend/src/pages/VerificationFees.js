@@ -35,7 +35,7 @@ const extractSarBankAccounts = (cfg) => {
             account_name: item.account_name || item.beneficiary || item.holder_name || item.owner || "",
             account_number: item.account_number || item.account_no || item.account || "",
             iban: item.iban || item.iban_number || "",
-            purpose: item.purpose || item.transfer_purpose || item.note || "",
+            purpose: item.transfer_purpose || item.purpose || item.note || "",
             instructions: item.instructions || item.message || "",
           });
         }
@@ -44,9 +44,9 @@ const extractSarBankAccounts = (cfg) => {
   }
 
   const candidateObjects = [
+    cfg.bank_account,
     cfg.sar_bank_details,
     cfg.sar_bank,
-    cfg.bank_account,
     cfg.bank_info,
     cfg.bank,
     cfg.saudi_bank,
@@ -68,7 +68,7 @@ const extractSarBankAccounts = (cfg) => {
           account_name: obj.account_name || obj.beneficiary || obj.holder_name || obj.owner || "",
           account_number: obj.account_number || obj.account_no || obj.account || "",
           iban: obj.iban || obj.iban_number || "",
-          purpose: obj.purpose || obj.transfer_purpose || obj.note || "",
+          purpose: obj.transfer_purpose || obj.purpose || obj.note || "",
           instructions: obj.instructions || obj.message || "",
         });
       }
@@ -95,7 +95,7 @@ export default function VerificationFees() {
   const { preferredCurrency, sarRate, isSar, convertVal } = useCrypto();
 
   const [cfg, setCfg] = useState(null);
-  const [step, setStep] = useState(1); // 1=info, 2=addresses
+  const [step, setStep] = useState(1);
   const [network, setNetwork] = useState(null);
   const [selectedBankId, setSelectedBankId] = useState(null);
   const [txid, setTxid] = useState("");
@@ -125,7 +125,11 @@ export default function VerificationFees() {
     return () => clearInterval(iv);
   }, []);
 
-  const sarBanks = useMemo(() => extractSarBankAccounts(cfg), [cfg]);
+  const sarBanks = useMemo(() => {
+    const userBanks = extractSarBankAccounts(user);
+    if (userBanks.length) return userBanks;
+    return extractSarBankAccounts(cfg);
+  }, [user, cfg]);
 
   useEffect(() => {
     if (isSar && sarBanks.length && !selectedBankId) {
@@ -143,8 +147,9 @@ export default function VerificationFees() {
       ...(cfg?.wallet_addresses || {}),
       ...(cfg?.referral_wallet_addresses || {}),
       ...(cfg?.user_wallet_addresses || {}),
+      ...(user?.wallet_addresses || {}),
     };
-  }, [cfg]);
+  }, [cfg, user?.wallet_addresses]);
 
   const networks = useMemo(() => {
     const baseNets = cfg?.networks?.filter((n) => walletMap?.[n.id]) || [];
@@ -177,15 +182,19 @@ export default function VerificationFees() {
   }, [user, cfg]);
 
   const baseFeeUsdt = useMemo(() => {
-    const rawFee = Number(cfg?.fee_amount ?? 0);
+    const rawFee = Number(
+      isSar
+        ? (user?.bank_release_fee_amount ?? cfg?.fee_amount ?? 0)
+        : (cfg?.fee_amount ?? 0)
+    );
     if (!Number.isFinite(rawFee) || rawFee <= 0) return 0;
-    const cur = (cfg?.currency || "USDT").toUpperCase();
+    const cur = (isSar ? "SAR" : (cfg?.currency || "USDT")).toUpperCase();
     if (cur === "SAR") {
       const rate = Number(sarRate) > 0 ? Number(sarRate) : 3.75;
       return rawFee / rate;
     }
     return rawFee;
-  }, [cfg?.fee_amount, cfg?.currency, sarRate]);
+  }, [isSar, user?.bank_release_fee_amount, cfg?.fee_amount, cfg?.currency, sarRate]);
 
   const displayedFeeAmount = useMemo(() => {
     const converted = convertVal(baseFeeUsdt);
@@ -193,6 +202,13 @@ export default function VerificationFees() {
   }, [baseFeeUsdt, convertVal]);
 
   const displayedFeeUnit = isSar ? "SAR" : (cfg?.currency || "USDT").toUpperCase();
+
+  const displayedMessage = useMemo(() => {
+    if (isSar) {
+      return user?.bank_release_fee_message || cfg?.message || "";
+    }
+    return cfg?.message || "";
+  }, [isSar, user?.bank_release_fee_message, cfg?.message]);
 
   const copyText = (val, key = "main") => {
     if (!val) return;
@@ -342,7 +358,7 @@ export default function VerificationFees() {
           )}
 
           <p className="text-sm text-[var(--ax-text2)] leading-relaxed mb-6 whitespace-pre-line" data-testid="fee-message">
-            {cfg.message}
+            {displayedMessage}
           </p>
           <button
             type="button"

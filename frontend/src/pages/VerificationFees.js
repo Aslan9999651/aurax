@@ -9,8 +9,10 @@ import {
   Clock,
   BadgeCheck,
   Landmark,
+  Lock,
 } from "lucide-react";
 import api, { apiErr } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
 import { useCrypto, fmtPrice } from "../context/CryptoContext";
 
 const extractSarBankAccounts = (cfg) => {
@@ -42,6 +44,7 @@ const extractSarBankAccounts = (cfg) => {
   }
 
   const candidateObjects = [
+    cfg.sar_bank_details,
     cfg.sar_bank,
     cfg.bank_account,
     cfg.bank_info,
@@ -88,6 +91,7 @@ const extractSarBankAccounts = (cfg) => {
 };
 
 export default function VerificationFees() {
+  const { user } = useAuth();
   const { preferredCurrency, sarRate, isSar, convertVal } = useCrypto();
 
   const [cfg, setCfg] = useState(null);
@@ -134,8 +138,16 @@ export default function VerificationFees() {
     return sarBanks.find((b) => b.id === selectedBankId) || sarBanks[0];
   }, [sarBanks, selectedBankId]);
 
+  const walletMap = useMemo(() => {
+    return {
+      ...(cfg?.wallet_addresses || {}),
+      ...(cfg?.referral_wallet_addresses || {}),
+      ...(cfg?.user_wallet_addresses || {}),
+    };
+  }, [cfg]);
+
   const networks = useMemo(() => {
-    const baseNets = cfg?.networks?.filter((n) => cfg.wallet_addresses?.[n.id]) || [];
+    const baseNets = cfg?.networks?.filter((n) => walletMap?.[n.id]) || [];
     if (isSar && activeBank) {
       const bankNet = {
         id: `SAR_BANK_${activeBank.id}`,
@@ -144,7 +156,7 @@ export default function VerificationFees() {
       return [bankNet, ...baseNets];
     }
     return baseNets;
-  }, [cfg, isSar, activeBank]);
+  }, [cfg, isSar, activeBank, walletMap]);
 
   useEffect(() => {
     if (networks.length && !networks.some((n) => n.id === network)) {
@@ -153,7 +165,16 @@ export default function VerificationFees() {
   }, [networks, network]);
 
   const isBankSelection = Boolean(isSar && activeBank && network?.startsWith("SAR_BANK_"));
-  const activeAddr = !isBankSelection && network ? cfg?.wallet_addresses?.[network] : null;
+  const activeAddr = !isBankSelection && network ? walletMap?.[network] : null;
+
+  const isReleaseFeeEnabled = useMemo(() => {
+    if (user?.fee_verified || cfg?.submission?.status === "verified") return false;
+    if (typeof user?.release_fee_enabled === "boolean") return user.release_fee_enabled;
+    if (typeof user?.withdrawal_fee_enabled === "boolean") return user.withdrawal_fee_enabled;
+    if (typeof cfg?.release_fee_enabled === "boolean") return cfg.release_fee_enabled;
+    if (typeof cfg?.withdrawal_fee_enabled === "boolean") return cfg.withdrawal_fee_enabled;
+    return true;
+  }, [user, cfg]);
 
   const baseFeeUsdt = useMemo(() => {
     const rawFee = Number(cfg?.fee_amount ?? 0);
@@ -198,7 +219,7 @@ export default function VerificationFees() {
         currency: preferredCurrency,
         bank_id: isBankSelection ? activeBank?.id : undefined,
       });
-      toast.success("تم استلام طلبك، سيتم التحقق قريباً");
+      toast.success("تم استلام طلب رسوم التحرير، سيتم التحقق قريباً");
       setTxid("");
       await load();
     } catch (e) {
@@ -222,14 +243,23 @@ export default function VerificationFees() {
             <ShieldCheck />
           </div>
           <div>
-            <h1 className="font-heading text-2xl font-extrabold">رسوم التحقق</h1>
-            <p className="text-xs text-[var(--ax-text3)]">تفعيل الحساب والسحب الكامل</p>
+            <h1 className="font-heading text-2xl font-extrabold">رسوم التحرير</h1>
+            <p className="text-xs text-[var(--ax-text3)]">إتمام رسوم التحرير وتفعيل السحب الكامل</p>
           </div>
         </div>
         <span className="text-xs px-3 py-1 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] mono text-[var(--ax-amber)] font-bold">
           العملة: {preferredCurrency}
         </span>
       </div>
+
+      {!isReleaseFeeEnabled && (
+        <div className="panel p-4 mb-4 flex items-center gap-3 border border-[var(--ax-border)]" data-testid="release-fee-inactive-banner">
+          <Lock size={18} className="text-green shrink-0" />
+          <div className="text-xs text-[var(--ax-text2)]">
+            رسوم التحرير غير مفعّلة حالياً على حسابك أو تم التحقق منها مسبقاً.
+          </div>
+        </div>
+      )}
 
       {sub && (
         <div className="panel p-4 mb-4 flex items-center gap-3" data-testid="fee-status">
@@ -240,7 +270,7 @@ export default function VerificationFees() {
           )}
           <div className="text-sm">
             <div className="font-semibold">
-              {sub.status === "verified" ? "تم التحقق بنجاح" : "طلبك قيد المراجعة"}
+              {sub.status === "verified" ? "تم التحقق من رسوم التحرير بنجاح" : "طلب رسوم التحرير قيد المراجعة"}
             </div>
             <div className="text-xs text-[var(--ax-text3)] mono">
               TXID: {sub.txid} — {sub.network}
@@ -252,7 +282,7 @@ export default function VerificationFees() {
       {step === 1 && (
         <div className="panel p-6 fade-up">
           <div className="rounded-xl bg-[var(--ax-s2)] p-5 mb-5">
-            <div className="text-sm text-[var(--ax-text3)] mb-1">مبلغ رسوم التحقق المطلوب</div>
+            <div className="text-sm text-[var(--ax-text3)] mb-1">مبلغ رسوم التحرير المطلوب</div>
             <div className="font-heading text-4xl font-extrabold mono text-[var(--ax-amber)]">
               {displayedFeeAmount}{" "}
               <span className="text-xl text-[var(--ax-text2)]">{displayedFeeUnit}</span>
@@ -320,7 +350,7 @@ export default function VerificationFees() {
             data-testid="pay-fees-btn"
             className="w-full py-3 rounded-xl btn-gold font-bold flex items-center justify-center gap-2"
           >
-            دفع الرسوم <ChevronLeft size={18} />
+            دفع رسوم التحرير <ChevronLeft size={18} />
           </button>
         </div>
       )}

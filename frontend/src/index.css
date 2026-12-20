@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -24,6 +24,10 @@
   --ax-text: #EAECEF;
   --ax-text2: #9AA4B2;
   --ax-text3: #6C7685;
+
+  --ax-font-ar: 'Noto Naskh Arabic', 'Amiri', serif;
+  --ax-font-nova: 'Binance Nova', 'Space Grotesk', 'Inter', sans-serif;
+  --ax-font-num: 'Binance Nova', 'JetBrains Mono', 'Space Grotesk', 'Inter', monospace;
 
   --background: 216 22% 9%;
   --foreground: 216 14% 92%;
@@ -67,6 +71,10 @@
   --ax-text2: #474D57;
   --ax-text3: #707A8A;
 
+  --ax-font-ar: 'Noto Naskh Arabic', 'Amiri', serif;
+  --ax-font-nova: 'Binance Nova', 'Space Grotesk', 'Inter', sans-serif;
+  --ax-font-num: 'Binance Nova', 'JetBrains Mono', 'Space Grotesk', 'Inter', monospace;
+
   --background: 0 0% 100%;
   --foreground: 213 15% 14%;
   --card: 216 33% 97%;
@@ -92,16 +100,25 @@
 * { border-color: hsl(var(--border)); }
 
 html {
-  direction: rtl;
   overflow-x: hidden;
-  font-family: 'Noto Naskh Arabic', 'Amiri', serif;
+  font-family: var(--ax-font-nova), var(--ax-font-ar);
+}
+
+html:lang(ar) {
+  direction: rtl;
+  font-family: var(--ax-font-ar), var(--ax-font-nova);
+}
+
+html:lang(en) {
+  direction: ltr;
+  font-family: var(--ax-font-nova), var(--ax-font-ar);
 }
 
 body {
   margin: 0;
   background: var(--ax-bg);
   color: var(--ax-text);
-  font-family: 'Noto Naskh Arabic', 'Amiri', serif;
+  font-family: var(--ax-font-ar), var(--ax-font-nova);
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
@@ -109,22 +126,35 @@ body {
   transition: background-color 0.22s ease, color 0.22s ease;
 }
 
+html:lang(en) body {
+  font-family: var(--ax-font-nova), var(--ax-font-ar);
+}
+
 button,
 input,
 select,
 textarea {
-  font-family: 'Noto Naskh Arabic', 'Amiri', serif;
+  font-family: inherit;
 }
 
 .font-heading {
-  font-family: 'Noto Naskh Arabic', 'Amiri', serif;
+  font-family: var(--ax-font-nova), var(--ax-font-ar);
   font-weight: 700;
 }
 
 .font-mono,
 .mono {
-  font-family: 'Noto Naskh Arabic', 'JetBrains Mono', monospace;
+  font-family: var(--ax-font-num);
   font-variant-numeric: tabular-nums;
+}
+
+.font-nova {
+  font-family: var(--ax-font-nova);
+  font-variant-numeric: tabular-nums;
+}
+
+.font-naskh {
+  font-family: var(--ax-font-ar);
 }
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }

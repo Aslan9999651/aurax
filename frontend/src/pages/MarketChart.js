@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useCrypto, fmtPrice } from "../context/CryptoContext";
+import { useAuth } from "../context/AuthContext";
 import { getSavedAppTheme } from "../App";
 import {
   ChevronDown,
@@ -68,6 +69,7 @@ async function fetchMarketApi(pathAndQuery) {
 
 export default function MarketChart() {
   const { markets = [] } = useCrypto();
+  const { isEn } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -633,9 +635,9 @@ export default function MarketChart() {
 
   return (
     <div
-      dir="rtl"
+      dir={isEn ? "ltr" : "rtl"}
       data-theme={themeMode}
-      className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24 text-right select-none transition-colors duration-200"
+      className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-28 select-none transition-colors duration-200"
     >
       <div className="max-w-[540px] mx-auto px-3 pt-2.5 space-y-2">
         {/* الشريط العلوي */}
@@ -645,23 +647,29 @@ export default function MarketChart() {
               type="button"
               onClick={() => navigate(-1)}
               className="p-1 hover:text-[var(--ax-text)]"
-              title="رجوع"
+              title={isEn ? "Back" : "رجوع"}
             >
-              <ArrowRight size={18} />
+              <ArrowRight size={18} className={isEn ? "rotate-180" : ""} />
             </button>
             <button
               type="button"
               onClick={() => setViewMode((m) => (m === "candles" ? "depth" : "candles"))}
               className="p-1 hover:text-[var(--ax-text)]"
-              title="السجل / العمق"
+              title={isEn ? "History / Depth" : "السجل / العمق"}
             >
               <History size={17} />
             </button>
             <button
               type="button"
-              onClick={() => toast.info(`تنبيه السعر لزوج ${symbolUpper}/USDT`)}
+              onClick={() =>
+                toast.info(
+                  isEn
+                    ? `Price alert for ${symbolUpper}/USDT`
+                    : `تنبيه السعر لزوج ${symbolUpper}/USDT`
+                )
+              }
               className="p-1 hover:text-[var(--ax-text)]"
-              title="تنبيه السعر"
+              title={isEn ? "Price Alert" : "تنبيه السعر"}
             >
               <Bell size={17} />
             </button>
@@ -669,7 +677,7 @@ export default function MarketChart() {
               type="button"
               onClick={() => setIsFavorite((f) => !f)}
               className={`p-1 ${isFavorite ? "text-[#f5b942]" : "hover:text-[var(--ax-text)]"}`}
-              title="المفضلة"
+              title={isEn ? "Favorite" : "المفضلة"}
             >
               <Star size={17} fill={isFavorite ? "#f5b942" : "none"} />
             </button>
@@ -696,7 +704,7 @@ export default function MarketChart() {
                 : "text-[var(--ax-text3)]"
             }`}
           >
-            بيانات التداول
+            {isEn ? "Trading Data" : "بيانات التداول"}
           </button>
           <button
             type="button"
@@ -707,7 +715,7 @@ export default function MarketChart() {
                 : "text-[var(--ax-text3)]"
             }`}
           >
-            معلومات
+            {isEn ? "Info" : "معلومات"}
           </button>
           <button
             type="button"
@@ -718,7 +726,7 @@ export default function MarketChart() {
                 : "text-[var(--ax-text3)]"
             }`}
           >
-            الأسواق
+            {isEn ? "Markets" : "الأسواق"}
           </button>
         </div>
 
@@ -729,27 +737,27 @@ export default function MarketChart() {
               <span className="text-[var(--ax-text)] font-bold">
                 {high24h > 0 ? high24h.toFixed(decimals) : "—"}
               </span>
-              <span className="text-[var(--ax-text3)] font-sans">24 ساعة صعود</span>
+              <span className="text-[var(--ax-text3)]">{isEn ? "24h High" : "24 ساعة صعود"}</span>
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[var(--ax-text)] font-bold">
                 {vol24hUsdt > 0 ? `${(vol24hUsdt / 1e6).toFixed(2)}M` : "—"}
               </span>
-              <span className="text-[var(--ax-text3)] font-sans">حجم 24h (USDT)</span>
+              <span className="text-[var(--ax-text3)]">{isEn ? "24h Vol(USDT)" : "حجم 24h (USDT)"}</span>
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[var(--ax-text)] font-bold">
                 {low24h > 0 ? low24h.toFixed(decimals) : "—"}
               </span>
-              <span className="text-[var(--ax-text3)] font-sans">24 ساعة هبوط</span>
+              <span className="text-[var(--ax-text3)]">{isEn ? "24h Low" : "24 ساعة هبوط"}</span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-green font-bold font-sans">مباشر</span>
-              <span className="text-[var(--ax-text3)] font-sans">الحالة</span>
+              <span className="text-green font-bold">{isEn ? "Live" : "مباشر"}</span>
+              <span className="text-[var(--ax-text3)]">{isEn ? "Status" : "الحالة"}</span>
             </div>
           </div>
 
-          <div className="text-left shrink-0">
+          <div className={isEn ? "text-right shrink-0" : "text-left shrink-0"}>
             <div
               className={`text-2xl font-extrabold mono ${
                 chg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"
@@ -769,10 +777,18 @@ export default function MarketChart() {
 
         {/* شريط الذكاء الاصطناعي */}
         <div className="flex items-center justify-between text-xs py-1 border-b border-[var(--ax-border)] text-[var(--ax-text2)]">
-          <span className="text-[var(--ax-text3)]">أقل</span>
+          <span className="text-[var(--ax-text3)]">{isEn ? "More" : "أقل"}</span>
           <div className="flex items-center gap-1.5">
             <span>
-              هل تقوم الأموال الذكية بتجميع <strong className="mono">{symbolUpper}</strong> أم بتصريفه؟
+              {isEn ? (
+                <>
+                  Is smart money accumulating <strong className="mono">{symbolUpper}</strong> or distributing?
+                </>
+              ) : (
+                <>
+                  هل تقوم الأموال الذكية بتجميع <strong className="mono">{symbolUpper}</strong> أم بتصريفه؟
+                </>
+              )}
             </span>
             <span className="px-1.5 py-0.5 rounded bg-[var(--ax-s2)] text-[#0284c7] dark:text-[#38bdf8] text-[10px] font-bold">
               AI
@@ -783,18 +799,18 @@ export default function MarketChart() {
         {topTab === "info" ? (
           <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-4 space-y-2.5 text-xs">
             <div className="font-bold text-sm text-[var(--ax-text)]">
-              معلومات الأصل: {selectedCoin?.name || symbolUpper} ({symbolUpper})
+              {isEn ? "Asset Info" : "معلومات الأصل"}: {selectedCoin?.name || symbolUpper} ({symbolUpper})
             </div>
             <div className="flex justify-between text-[var(--ax-text2)]">
-              <span>الرمز</span>
+              <span>{isEn ? "Symbol" : "الرمز"}</span>
               <span className="text-[var(--ax-text)] mono">{symbolUpper}/USDT</span>
             </div>
             <div className="flex justify-between text-[var(--ax-text2)]">
-              <span>السعر الحالي</span>
+              <span>{isEn ? "Current Price" : "السعر الحالي"}</span>
               <span className="text-[var(--ax-text)] mono">${fmtPrice(livePrice)}</span>
             </div>
             <div className="flex justify-between text-[var(--ax-text2)]">
-              <span>التغير خلال 24 ساعة</span>
+              <span>{isEn ? "24h Change" : "التغير خلال 24 ساعة"}</span>
               <span className={chg >= 0 ? "text-[#16c784] mono" : "text-[#f6465d] mono"}>
                 {chg >= 0 ? "+" : ""}
                 {chg.toFixed(2)}%
@@ -810,7 +826,7 @@ export default function MarketChart() {
                   type="button"
                   onClick={handleZoomIn}
                   className="p-1 rounded bg-[var(--ax-s2)] hover:text-[var(--ax-text)]"
-                  title="تكبير الشموع"
+                  title={isEn ? "Zoom In" : "تكبير الشموع"}
                 >
                   <ZoomIn size={13} />
                 </button>
@@ -818,7 +834,7 @@ export default function MarketChart() {
                   type="button"
                   onClick={handleZoomOut}
                   className="p-1 rounded bg-[var(--ax-s2)] hover:text-[var(--ax-text)]"
-                  title="تصغير الشموع"
+                  title={isEn ? "Zoom Out" : "تصغير الشموع"}
                 >
                   <ZoomOut size={13} />
                 </button>
@@ -827,7 +843,7 @@ export default function MarketChart() {
                     type="button"
                     onClick={handleResetView}
                     className="p-1 rounded bg-[var(--ax-s2)] text-[#16c784]"
-                    title="العودة لآخر شمعة"
+                    title={isEn ? "Reset View" : "العودة لآخر شمعة"}
                   >
                     <RotateCcw size={13} />
                   </button>
@@ -851,7 +867,7 @@ export default function MarketChart() {
                           : "text-[var(--ax-text3)] hover:text-[var(--ax-text)]"
                       }`}
                     >
-                      {tf.label}
+                      {tf.id === "الخط" && isEn ? "Line" : tf.label}
                     </button>
                   );
                 })}
@@ -877,13 +893,13 @@ export default function MarketChart() {
 
                 {maxPanOffset > 0 && (
                   <div className="pointer-events-none absolute top-1.5 right-2 z-10 px-2 py-0.5 rounded bg-[var(--ax-s2)]/90 text-[10px] mono text-[var(--ax-text2)]">
-                    إزاحة الشموع: -{panOffset} / {maxPanOffset}
+                    -{panOffset} / {maxPanOffset}
                   </div>
                 )}
 
                 {loadingCandles && !visibleCandles.length ? (
                   <div className="w-full h-full flex items-center justify-center text-xs text-[var(--ax-text3)]">
-                    جاري تحميل شموع {marketPair} المباشرة…
+                    {isEn ? `Loading ${marketPair} live candles…` : `جاري تحميل شموع ${marketPair} المباشرة…`}
                   </div>
                 ) : (
                   <svg viewBox="0 0 430 285" className="w-full h-full">
@@ -1065,7 +1081,7 @@ export default function MarketChart() {
                   type="button"
                   onClick={() => setIsExpanded((e) => !e)}
                   className="absolute bottom-7 left-2 p-1.5 rounded bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-                  title="توسيع الشارت"
+                  title={isEn ? "Expand Chart" : "توسيع الشارت"}
                 >
                   {isExpanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
                 </button>
@@ -1109,12 +1125,18 @@ export default function MarketChart() {
               </div>
             </div>
 
-            {/* موجة الشراء والبيع (الأخضر والأحمر) المتحركة تحت الشارت */}
+            {/* موجة الشراء والبيع */}
             <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-2.5 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] mono font-bold">
-                <span className="text-[#16c784]">شراء {buyWavePct.toFixed(1)}%</span>
-                <span className="text-[var(--ax-text2)] font-sans">موجة عمق الشراء والبيع</span>
-                <span className="text-[#f6465d]">بيع {sellWavePct.toFixed(1)}%</span>
+                <span className="text-[#16c784]">
+                  {isEn ? "Buy" : "شراء"} {buyWavePct.toFixed(1)}%
+                </span>
+                <span className="text-[var(--ax-text2)]">
+                  {isEn ? "Buy / Sell Depth Wave" : "موجة عمق الشراء والبيع"}
+                </span>
+                <span className="text-[#f6465d]">
+                  {isEn ? "Sell" : "بيع"} {sellWavePct.toFixed(1)}%
+                </span>
               </div>
 
               <div className="w-full h-20 rounded-lg bg-[var(--ax-bg)] border border-[var(--ax-border)] overflow-hidden">
@@ -1156,11 +1178,15 @@ export default function MarketChart() {
               </div>
             </div>
 
-            {/* دفتر أوامر الشراء والبيع المتحرك تحت الموجة */}
+            {/* دفتر أوامر الشراء والبيع */}
             <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-2.5 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-[var(--ax-text3)] pb-1">
-                <div className="font-bold text-[#16c784]">أسعار وكميات الشراء</div>
-                <div className="font-bold text-[#f6465d]">أسعار وكميات البيع</div>
+                <div className="font-bold text-[#16c784]">
+                  {isEn ? "Bid Prices & Size" : "أسعار وكميات الشراء"}
+                </div>
+                <div className="font-bold text-[#f6465d]">
+                  {isEn ? "Ask Prices & Size" : "أسعار وكميات البيع"}
+                </div>
                 <button
                   type="button"
                   onClick={() =>
@@ -1174,10 +1200,14 @@ export default function MarketChart() {
               </div>
 
               <div className="grid grid-cols-4 text-[10px] text-[var(--ax-text3)] pb-1 border-b border-[var(--ax-border)]">
-                <div className="text-right">الكمية({symbolUpper})</div>
-                <div className="text-center">شراء(USDT)</div>
-                <div className="text-center">بيع(USDT)</div>
-                <div className="text-left">الكمية({symbolUpper})</div>
+                <div className={isEn ? "text-left" : "text-right"}>
+                  {isEn ? `Size(${symbolUpper})` : `الكمية(${symbolUpper})`}
+                </div>
+                <div className="text-center">{isEn ? "Bid(USDT)" : "شراء(USDT)"}</div>
+                <div className="text-center">{isEn ? "Ask(USDT)" : "بيع(USDT)"}</div>
+                <div className={isEn ? "text-right" : "text-left"}>
+                  {isEn ? `Size(${symbolUpper})` : `الكمية(${symbolUpper})`}
+                </div>
               </div>
 
               <div className="space-y-1 mono text-xs">
@@ -1186,57 +1216,64 @@ export default function MarketChart() {
                     key={idx}
                     className="grid grid-cols-4 items-center py-0.5 hover:bg-[var(--ax-s2)]/60 rounded"
                   >
-                    <span className="text-right text-[var(--ax-text2)]">{row.bidSize}</span>
+                    <span className={`${isEn ? "text-left" : "text-right"} text-[var(--ax-text2)]`}>
+                      {row.bidSize}
+                    </span>
                     <span className="text-center text-[#16c784] font-bold">{row.bidPrice}</span>
                     <span className="text-center text-[#f6465d] font-bold">{row.askPrice}</span>
-                    <span className="text-left text-[var(--ax-text2)]">{row.askSize}</span>
+                    <span className={`${isEn ? "text-right" : "text-left"} text-[var(--ax-text2)]`}>
+                      {row.askSize}
+                    </span>
                   </div>
                 ))}
               </div>
             </div>
+
+            {/* شريط الشراء والبيع مباشرة تحت دفتر الأوامر وفوق الشريط السفلي */}
+            <div
+              data-testid="chart-trade-actions"
+              className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-2.5 flex items-center gap-2.5"
+            >
+              <button
+                type="button"
+                onClick={() => navigate(`/spot?symbol=${symbolUpper}&side=sell`)}
+                className="flex-1 py-3 rounded-full bg-[#f6465d] hover:bg-[#ff556d] text-white font-extrabold text-sm transition-all"
+              >
+                {isEn ? "Sell" : "بيع"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate(`/spot?symbol=${symbolUpper}&side=buy`)}
+                className="flex-1 py-3 rounded-full bg-[#16c784] hover:bg-[#19d68f] text-[#05120c] font-extrabold text-sm transition-all"
+              >
+                {isEn ? "Buy" : "شراء"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate(`/spot?symbol=${symbolUpper}`)}
+                className="flex flex-col items-center justify-center px-2 text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+              >
+                <span className="w-5 h-5 rounded-full border border-[var(--ax-text3)] flex items-center justify-center text-xs font-bold">
+                  +
+                </span>
+                <span className="text-[10px] mt-0.5">{isEn ? "Quick" : "سريع"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate(`/futures?symbol=${symbolUpper}`)}
+                className="flex flex-col items-center justify-center px-2 text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+              >
+                <span className="text-sm leading-none">📄</span>
+                <span className="text-[10px] mt-0.5 whitespace-nowrap">
+                  {isEn ? "Futures" : "العقود الآجلة"}
+                </span>
+              </button>
+            </div>
           </>
         )}
-      </div>
-
-      {/* الشريط السفلي للتداول */}
-      <div className="fixed bottom-0 inset-x-0 z-40 bg-[var(--ax-s1)]/95 backdrop-blur border-t border-[var(--ax-border)] px-3 py-2.5">
-        <div className="max-w-[540px] mx-auto flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => navigate(`/spot?symbol=${symbolUpper}&side=sell`)}
-            className="flex-1 py-3 rounded-full bg-[#f6465d] hover:bg-[#ff556d] text-white font-extrabold text-sm transition-all"
-          >
-            بيع
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/spot?symbol=${symbolUpper}&side=buy`)}
-            className="flex-1 py-3 rounded-full bg-[#16c784] hover:bg-[#19d68f] text-[#05120c] font-extrabold text-sm transition-all"
-          >
-            شراء
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/spot?symbol=${symbolUpper}`)}
-            className="flex flex-col items-center justify-center px-2 text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-          >
-            <span className="w-5 h-5 rounded-full border border-[var(--ax-text3)] flex items-center justify-center text-xs font-bold">
-              +
-            </span>
-            <span className="text-[10px] mt-0.5">سريع</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate(`/futures?symbol=${symbolUpper}`)}
-            className="flex flex-col items-center justify-center px-2 text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-          >
-            <span className="text-sm leading-none">📄</span>
-            <span className="text-[10px] mt-0.5 whitespace-nowrap">العقود الآجلة</span>
-          </button>
-        </div>
       </div>
 
       {/* نافذة اختيار العملة */}
@@ -1251,7 +1288,7 @@ export default function MarketChart() {
           >
             <div className="flex justify-between items-center mb-3">
               <h3 className="font-bold text-base text-[var(--ax-text)]">
-                اختر عملة ({allCoinsList.length})
+                {isEn ? `Select Coin (${allCoinsList.length})` : `اختر عملة (${allCoinsList.length})`}
               </h3>
               <button
                 type="button"
@@ -1264,14 +1301,16 @@ export default function MarketChart() {
             <div className="relative mb-3">
               <Search
                 size={16}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]"
+                className={`absolute ${isEn ? "left-3" : "right-3"} top-1/2 -translate-y-1/2 text-[var(--ax-text3)]`}
               />
               <input
                 type="text"
-                placeholder="ابحث عن أي عملة..."
+                placeholder={isEn ? "Search any coin…" : "ابحث عن أي عملة..."}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-sm outline-none text-[var(--ax-text)]"
+                className={`w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2 ${
+                  isEn ? "pl-9 pr-3" : "pr-9 pl-3"
+                } text-sm outline-none text-[var(--ax-text)]`}
               />
             </div>
             <div className="flex-1 overflow-y-auto divide-y divide-[var(--ax-border)]">
@@ -1297,7 +1336,7 @@ export default function MarketChart() {
                         {(m.symbol || "").toUpperCase()}/USDT
                       </span>
                     </div>
-                    <div className="text-left mono text-xs">
+                    <div className={`${isEn ? "text-right" : "text-left"} mono text-xs`}>
                       <div className="text-[var(--ax-text)]">${fmtPrice(mPrice)}</div>
                       <div className={mChg >= 0 ? "text-[#16c784]" : "text-[#f6465d]"}>
                         {mChg >= 0 ? "+" : ""}

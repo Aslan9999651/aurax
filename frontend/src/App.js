@@ -7,6 +7,7 @@ import { CryptoProvider } from "./context/CryptoContext";
 import Layout from "./components/Layout";
 import AuthCallback from "./components/AuthCallback";
 import Home from "./pages/Home";
+import Account from "./pages/Account";
 import Markets from "./pages/Markets";
 import MarketChart from "./pages/MarketChart";
 import Spot from "./pages/Spot";
@@ -108,6 +109,14 @@ function AppRoutes() {
           element={
             <Layout>
               <Home />
+            </Layout>
+          }
+        />
+        <Route
+          path="/account"
+          element={
+            <Layout>
+              <Account />
             </Layout>
           }
         />

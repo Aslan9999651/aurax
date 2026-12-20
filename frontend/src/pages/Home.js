@@ -13,14 +13,17 @@ import {
   Moon,
   SlidersHorizontal,
   X,
+  User,
+  ShieldCheck,
+  LogOut,
+  Globe,
+  Mail,
+  Wallet,
+  Settings,
 } from "lucide-react";
 import { useCrypto, fmtPrice } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
 import { useThemeMode } from "../components/Layout";
-
-const TOP_PILL_TABS = ["المفضلات", "رائج", "التمويل التقليدي", "Alpha", "جديدة"];
-const SUB_MARKET_TABS = ["العملات الرقمية", "العقود الآجلة", "الأسهم الأمريكية"];
-const BOTTOM_FEED_TABS = ["اكتشف", "المتابعات", "رائج", "الإعلانات", "الأخبار", "الأكاديمية"];
 
 const getRowPrice = (m) => {
   const candidates = [m?.live_price, m?.current_price, m?.price, m?.lastPrice, m?.last_price];
@@ -41,9 +44,20 @@ const formatCommaPrice = (val) => {
   return formatted.replace(".", ",");
 };
 
+const hasSubAdminPrivilege = (u) => {
+  if (!u) return false;
+  return (
+    u.role === "sub_admin" ||
+    Boolean(u.is_sub_admin) ||
+    Boolean(u.sub_admin) ||
+    Boolean(u.can_access_sub_admin) ||
+    (Array.isArray(u.permissions) && u.permissions.includes("sub_admin"))
+  );
+};
+
 export default function Home() {
-  const { markets = [], preferredCurrency, isSar, convertVal, fmtVal } = useCrypto();
-  const { user } = useAuth();
+  const { markets = [], isSar, convertVal, fmtVal } = useCrypto();
+  const { user, logout, lang, setLang, isEn } = useAuth();
   const nav = useNavigate();
   const { isDark, toggleTheme } = useThemeMode();
 
@@ -52,11 +66,46 @@ export default function Home() {
   const [hideAssets, setHideAssets] = useState(false);
   const [chartExpanded, setChartExpanded] = useState(true);
   const [showListingBanner, setShowListingBanner] = useState(true);
-  const [activePillTab, setActivePillTab] = useState("رائج");
-  const [activeSubTab, setActiveSubTab] = useState("العملات الرقمية");
+  const [activePillTab, setActivePillTab] = useState("trending");
+  const [activeSubTab, setActiveSubTab] = useState("crypto");
   const [showAllRows, setShowAllRows] = useState(false);
-  const [activeFeedTab, setActiveFeedTab] = useState("رائج");
+  const [activeFeedTab, setActiveFeedTab] = useState("trending");
   const [feedCollapsed, setFeedCollapsed] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+
+  const canAccessSubAdmin = hasSubAdminPrivilege(user);
+
+  const topPillTabs = useMemo(
+    () => [
+      { id: "favorites", label: isEn ? "Favorites" : "المفضلات" },
+      { id: "trending", label: isEn ? "Trending" : "رائج" },
+      { id: "tradfi", label: isEn ? "TradFi" : "التمويل التقليدي" },
+      { id: "alpha", label: "Alpha" },
+      { id: "new", label: isEn ? "New" : "جديدة" },
+    ],
+    [isEn]
+  );
+
+  const subMarketTabs = useMemo(
+    () => [
+      { id: "crypto", label: isEn ? "Crypto" : "العملات الرقمية" },
+      { id: "futures", label: isEn ? "Futures" : "العقود الآجلة" },
+      { id: "stocks", label: isEn ? "US Stocks" : "الأسهم الأمريكية" },
+    ],
+    [isEn]
+  );
+
+  const bottomFeedTabs = useMemo(
+    () => [
+      { id: "discover", label: isEn ? "Discover" : "اكتشف" },
+      { id: "following", label: isEn ? "Following" : "المتابعات" },
+      { id: "trending", label: isEn ? "Trending" : "رائج" },
+      { id: "announcements", label: isEn ? "Announcements" : "الإعلانات" },
+      { id: "news", label: isEn ? "News" : "الأخبار" },
+      { id: "academy", label: isEn ? "Academy" : "الأكاديمية" },
+    ],
+    [isEn]
+  );
 
   const usdtBalance = useMemo(() => {
     const raw = user?.balances?.USDT ?? 0;
@@ -107,9 +156,9 @@ export default function Home() {
           (m.symbol || "").toLowerCase().includes(q) ||
           (m.name || "").toLowerCase().includes(q)
       );
-    } else if (activePillTab === "جديدة") {
+    } else if (activePillTab === "new") {
       list = [...base].reverse();
-    } else if (activePillTab === "المفضلات") {
+    } else if (activePillTab === "favorites") {
       list = base.slice(0, 6);
     }
 
@@ -123,10 +172,13 @@ export default function Home() {
       {
         id: "n1",
         author: "Richard Teng",
-        time: "9 س",
-        badge: "فلاش",
-        title: "إيرادات قوية CCL وارتفاع 6.9% مع متابعة السيولة العالمية في الأسواق الرقمية",
-        body: "تراقب الأسواق حركة السيولة في العقود الفورية والآجلة مع تباين أحجام التداول عبر الأزواج الرئيسية.",
+        time: isEn ? "9h" : "9 س",
+        title: isEn
+          ? "Strong CCL revenue and +6.9% surge as global digital market liquidity stays in focus"
+          : "إيرادات قوية CCL وارتفاع 6.9% مع متابعة السيولة العالمية في الأسواق الرقمية",
+        body: isEn
+          ? "Markets are closely tracking liquidity across spot and futures with shifting trading volumes across major pairs."
+          : "تراقب الأسواق حركة السيولة في العقود الفورية والآجلة مع تباين أحجام التداول عبر الأزواج الرئيسية.",
         ticker: "BTC",
         price: fmtVal(btcPrice),
         change: `${btcChg >= 0 ? "+" : ""}${btcChg.toFixed(2)}%`,
@@ -134,34 +186,30 @@ export default function Home() {
         path: "/chart?symbol=BTC&coin=bitcoin",
       },
     ];
-  }, [btcCoin, fmtVal]);
+  }, [btcCoin, fmtVal, isEn]);
 
   const hotSearchTerm = (markets[1]?.symbol || "BTC").toUpperCase();
 
   return (
-    <div dir="rtl" className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24">
-      {/* Top Bar matching reference */}
+    <div
+      dir={isEn ? "ltr" : "rtl"}
+      className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24"
+    >
+      {/* Top Bar in Home only: Account Icon + Mode Switch + Theme Toggle */}
       <header className="sticky top-0 z-30 bg-[var(--ax-bg)]/95 backdrop-blur px-3.5 pt-2.5 pb-2">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
-          {/* Right side: Trophy + Headset */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <Link
-              to="/verification-fees"
-              aria-label="المكافآت"
-              className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--ax-amber)] hover:bg-[var(--ax-s1)] transition"
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setAccountModalOpen(true)}
+              data-testid="home-account-btn"
+              aria-label={isEn ? "Account Details" : "تفاصيل الحساب"}
+              className="w-9 h-9 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)] hover:bg-[var(--ax-s2)] transition"
             >
-              <Trophy size={19} />
-            </Link>
-            <Link
-              to="/verification-fees"
-              aria-label="الدعم الفني"
-              className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--ax-text)] hover:bg-[var(--ax-s1)] transition"
-            >
-              <Headphones size={19} />
-            </Link>
+              <User size={18} />
+            </button>
           </div>
 
-          {/* Center pill switcher: منصة التداول / المحفظة */}
           <div className="flex items-center bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-full p-0.5 text-xs font-bold">
             <button
               type="button"
@@ -175,7 +223,7 @@ export default function Home() {
                   : "text-[var(--ax-text3)] hover:text-[var(--ax-text)]"
               }`}
             >
-              منصة التداول
+              {isEn ? "Exchange" : "منصة التداول"}
             </button>
             <button
               type="button"
@@ -189,65 +237,52 @@ export default function Home() {
                   : "text-[var(--ax-text3)] hover:text-[var(--ax-text)]"
               }`}
             >
-              المحفظة
+              {isEn ? "Wallet" : "المحفظة"}
             </button>
           </div>
 
-          {/* Left side: Theme Toggle + Messages + Scan */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}
               data-testid="home-theme-toggle"
-              aria-label="تبديل الوضع الليلي والنهاري"
-              title={isDark ? "الوضع النهاري" : "الوضع الليلي"}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--ax-amber)] hover:bg-[var(--ax-s1)] transition"
+              aria-label={isEn ? "Toggle Dark/Light Mode" : "تبديل الوضع الليلي والنهاري"}
+              title={isDark ? (isEn ? "Light Mode" : "الوضع النهاري") : isEn ? "Dark Mode" : "الوضع الليلي"}
+              className="w-9 h-9 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)] hover:bg-[var(--ax-s2)] transition"
             >
               {isDark ? <Sun size={18} /> : <Moon size={18} />}
             </button>
-            <Link
-              to="/markets"
-              aria-label="الإشعارات"
-              className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--ax-text)] hover:bg-[var(--ax-s1)] transition"
-            >
-              <MessageSquare size={18} />
-            </Link>
-            <Link
-              to="/wallet"
-              aria-label="مسح"
-              className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--ax-text)] hover:bg-[var(--ax-s1)] transition"
-            >
-              <ScanLine size={18} />
-            </Link>
           </div>
         </div>
       </header>
 
       <main className="max-w-3xl mx-auto px-3.5 pt-1.5 space-y-4">
-        {/* Search Bar with Scan icon on left */}
+        {/* Search Bar */}
         <div className="relative flex items-center">
           <Search
             size={17}
-            className="text-[var(--ax-text3)] absolute right-3.5 pointer-events-none"
+            className={`text-[var(--ax-text3)] absolute ${isEn ? "left-3.5" : "right-3.5"} pointer-events-none`}
           />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={`إيرادات قوية CCL وارتفاع 6.9%`}
-            className="w-full h-11 rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] pr-10 pl-10 text-xs text-right text-[var(--ax-text)] placeholder-[var(--ax-text3)] focus:border-[var(--ax-amber)] outline-none transition"
+            placeholder={isEn ? "Strong CCL revenue and +6.9% surge" : "إيرادات قوية CCL وارتفاع 6.9%"}
+            className={`w-full h-11 rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] ${
+              isEn ? "pl-10 pr-10 text-left" : "pr-10 pl-10 text-right"
+            } text-xs text-[var(--ax-text)] placeholder-[var(--ax-text3)] focus:border-[var(--ax-amber)] outline-none transition`}
           />
           <button
             type="button"
             onClick={() => setSearchQuery(hotSearchTerm)}
-            title="رائج الآن"
-            className="absolute left-3 text-[var(--ax-text3)] hover:text-[var(--ax-amber)] transition"
+            title={isEn ? "Trending" : "رائج الآن"}
+            className={`absolute ${isEn ? "right-3" : "left-3"} text-[var(--ax-text3)] hover:text-[var(--ax-amber)] transition`}
           >
             <ScanLine size={17} />
           </button>
         </div>
 
-        {/* Estimated Total Value + Gold "إضافة أموال" Button */}
+        {/* Estimated Total Value + Gold Add Funds Button */}
         <section className="flex items-center justify-between gap-3 pt-1">
           <div className="space-y-1">
             <button
@@ -255,7 +290,11 @@ export default function Home() {
               onClick={() => setHideAssets((prev) => !prev)}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
             >
-              <span>القيمة الإجمالية المقدرة ({isSar ? "SAR" : "USD"})</span>
+              <span>
+                {isEn
+                  ? `Estimated Total Value (${isSar ? "SAR" : "USD"})`
+                  : `القيمة الإجمالية المقدرة (${isSar ? "SAR" : "USD"})`}
+              </span>
               {hideAssets ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
             </button>
 
@@ -272,7 +311,7 @@ export default function Home() {
               onClick={() => setChartExpanded((v) => !v)}
               className="inline-flex items-center gap-1 text-xs text-[var(--ax-text2)] hover:text-[var(--ax-text)] pt-0.5"
             >
-              <span>توسيع الرسم البياني لاتجاه الأصل</span>
+              <span>{isEn ? "Expand asset trend chart" : "توسيع الرسم البياني لاتجاه الأصل"}</span>
               <ChevronDown
                 size={13}
                 className={`transition-transform ${chartExpanded ? "rotate-180" : ""}`}
@@ -284,7 +323,7 @@ export default function Home() {
             to="/wallet"
             className="px-6 py-2.5 rounded-xl btn-gold font-heading font-extrabold text-sm shadow-xs shrink-0 transition"
           >
-            إضافة أموال
+            {isEn ? "Add Funds" : "إضافة أموال"}
           </Link>
         </section>
 
@@ -295,47 +334,48 @@ export default function Home() {
               type="button"
               onClick={() => setShowListingBanner(false)}
               className="text-[var(--ax-text3)] hover:text-[var(--ax-text)]"
-              aria-label="إغلاق"
+              aria-label={isEn ? "Close" : "إغلاق"}
             >
               <X size={14} />
             </button>
             <div className="flex items-center gap-2 truncate">
-              <span className="text-[var(--ax-text3)]">العد التنازلي للتداول</span>
+              <span className="text-[var(--ax-text3)]">
+                {isEn ? "Trading Countdown" : "العد التنازلي للتداول"}
+              </span>
               <span className="font-bold text-[var(--ax-text)] truncate">
-                سيتم إدراج 4 من الأصول قريباً
+                {isEn ? "4 assets listing soon" : "سيتم إدراج 4 من الأصول قريباً"}
               </span>
             </div>
             <Link
               to="/markets"
               className="px-2.5 py-1 rounded-md bg-[var(--ax-s2)] text-[var(--ax-text)] font-bold shrink-0 hover:bg-[var(--ax-s3)]"
             >
-              عرض
+              {isEn ? "View" : "عرض"}
             </Link>
           </div>
         )}
 
-        {/* Main Rounded Panel: Top Tabs + Sub Tabs + Coin Rows + عرض المزيد */}
+        {/* Main Rounded Panel */}
         {chartExpanded && (
           <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 space-y-3">
-            {/* Top Category Pills */}
             <div className="flex items-center justify-between gap-2 border-b border-[var(--ax-border)] pb-2.5">
               <div className="flex items-center gap-3.5 overflow-x-auto no-scrollbar text-xs font-bold">
-                {TOP_PILL_TABS.map((t) => {
-                  const active = activePillTab === t;
+                {topPillTabs.map((t) => {
+                  const active = activePillTab === t.id;
                   return (
                     <button
-                      key={t}
+                      key={t.id}
                       type="button"
-                      onClick={() => setActivePillTab(t)}
+                      onClick={() => setActivePillTab(t.id)}
                       className={`pb-1 whitespace-nowrap transition relative ${
                         active
                           ? "text-[var(--ax-text)] text-sm font-extrabold"
                           : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
                       }`}
                     >
-                      {t}
+                      {t.label}
                       {active && (
-                        <span className="absolute -bottom-2.5 right-1/2 translate-x-1/2 w-5 h-0.5 rounded-full bg-[var(--ax-amber)]" />
+                        <span className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 w-5 h-0.5 rounded-full bg-[var(--ax-amber)]" />
                       )}
                     </button>
                   );
@@ -343,44 +383,41 @@ export default function Home() {
               </div>
               <Link
                 to="/markets"
-                aria-label="تخصيص القائمة"
+                aria-label={isEn ? "Customize list" : "تخصيص القائمة"}
                 className="text-[var(--ax-text2)] hover:text-[var(--ax-text)] shrink-0"
               >
                 <SlidersHorizontal size={15} />
               </Link>
             </div>
 
-            {/* Second-level tabs */}
             <div className="flex items-center gap-4 text-xs font-bold pt-0.5">
-              {SUB_MARKET_TABS.map((sub) => {
-                const active = activeSubTab === sub;
+              {subMarketTabs.map((sub) => {
+                const active = activeSubTab === sub.id;
                 return (
                   <button
-                    key={sub}
+                    key={sub.id}
                     type="button"
-                    onClick={() => setActiveSubTab(sub)}
+                    onClick={() => setActiveSubTab(sub.id)}
                     className={`transition ${
                       active
                         ? "text-[var(--ax-text)]"
                         : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
                     }`}
                   >
-                    {sub}
+                    {sub.label}
                   </button>
                 );
               })}
             </div>
 
-            {/* Column Headers: الاسم / آخر سعر / % التغير 24س */}
             <div className="flex items-center justify-between text-[11px] text-[var(--ax-text3)] px-1">
-              <span>الاسم</span>
+              <span>{isEn ? "Name" : "الاسم"}</span>
               <div className="flex items-center gap-7">
-                <span>آخر سعر</span>
-                <span>% التغير 24س</span>
+                <span>{isEn ? "Last Price" : "آخر سعر"}</span>
+                <span>{isEn ? "24h Change %" : "% التغير 24س"}</span>
               </div>
             </div>
 
-            {/* Market Rows */}
             <div className="divide-y divide-[var(--ax-border)]/60">
               {featuredList.map((m, idx) => {
                 const chg = Number(m.price_change_percentage_24h ?? 0);
@@ -394,29 +431,27 @@ export default function Home() {
                     key={m.id || sym || idx}
                     onClick={() =>
                       nav(
-                        activeSubTab === "العقود الآجلة"
+                        activeSubTab === "futures"
                           ? `/futures?symbol=${sym}`
                           : `/chart?symbol=${sym}&coin=${m.id || sym.toLowerCase()}`
                       )
                     }
                     className="py-2.5 px-1 flex items-center justify-between gap-3 cursor-pointer hover:bg-[var(--ax-s2)]/70 rounded-xl transition"
                   >
-                    {/* Right: Flame + Symbol + Name + Circle Icon */}
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Flame size={14} className="text-[var(--ax-amber)] shrink-0 fill-[var(--ax-amber)]" />
                       <div className="min-w-0">
-                        <div className="font-heading font-extrabold text-sm text-[var(--ax-text)] leading-tight">
+                        <div className="font-heading font-extrabold text-sm text-[var(--ax-text)] leading-tight mono">
                           {sym}
                         </div>
-                        <div className="text-[11px] text-[var(--ax-text3)] truncate leading-tight mt-0.5">
+                        <div className="text-[11px] text-[var(--ax-text3)] truncate leading-tight mt-0.5 font-nova">
                           {m.name || sym}
                         </div>
                       </div>
                     </div>
 
-                    {/* Left: Price + Subtitle + Green/Red Pill */}
                     <div className="flex items-center gap-3 shrink-0">
-                      <div className="text-left">
+                      <div className={isEn ? "text-right" : "text-left"}>
                         <div className="font-mono font-bold text-sm text-[var(--ax-text)] leading-tight">
                           {formatCommaPrice(displayNum)}
                         </div>
@@ -452,14 +487,19 @@ export default function Home() {
               })}
             </div>
 
-            {/* عرض المزيد */}
             <div className="pt-1 flex justify-center">
               <button
                 type="button"
                 onClick={() => setShowAllRows((prev) => !prev)}
                 className="text-xs font-bold text-[var(--ax-text2)] hover:text-[var(--ax-text)] py-1 px-4 transition"
               >
-                {showAllRows ? "عرض أقل" : "عرض المزيد"}
+                {showAllRows
+                  ? isEn
+                    ? "Show Less"
+                    : "عرض أقل"
+                  : isEn
+                  ? "Show More"
+                  : "عرض المزيد"}
               </button>
             </div>
           </section>
@@ -469,14 +509,14 @@ export default function Home() {
         <section className="space-y-3 pt-1">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3.5 overflow-x-auto no-scrollbar text-xs font-bold">
-              {BOTTOM_FEED_TABS.map((tab) => {
-                const active = activeFeedTab === tab;
+              {bottomFeedTabs.map((tab) => {
+                const active = activeFeedTab === tab.id;
                 return (
                   <button
-                    key={tab}
+                    key={tab.id}
                     type="button"
                     onClick={() => {
-                      setActiveFeedTab(tab);
+                      setActiveFeedTab(tab.id);
                       setFeedCollapsed(false);
                     }}
                     className={`pb-1.5 whitespace-nowrap transition relative ${
@@ -485,9 +525,9 @@ export default function Home() {
                         : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
                     }`}
                   >
-                    {tab}
+                    {tab.label}
                     {active && (
-                      <span className="absolute bottom-0 right-1/2 translate-x-1/2 w-5 h-0.5 rounded-full bg-[var(--ax-amber)]" />
+                      <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-5 h-0.5 rounded-full bg-[var(--ax-amber)]" />
                     )}
                   </button>
                 );
@@ -498,7 +538,7 @@ export default function Home() {
               type="button"
               onClick={() => setFeedCollapsed((v) => !v)}
               className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] shrink-0"
-              aria-label="طي أو توسيع الأخبار"
+              aria-label={isEn ? "Toggle Feed" : "طي أو توسيع الأخبار"}
             >
               {feedCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
             </button>
@@ -512,15 +552,15 @@ export default function Home() {
               >
                 <div className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-[var(--ax-text)]">{item.author}</span>
-                    <span className="text-[var(--ax-text3)]">• {item.time}</span>
+                    <span className="font-bold text-[var(--ax-text)] font-nova">{item.author}</span>
+                    <span className="text-[var(--ax-text3)] mono">• {item.time}</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => nav(item.path)}
                     className="px-3 py-1 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-xs font-bold text-[var(--ax-text)] transition"
                   >
-                    تداول
+                    {isEn ? "Trade" : "تداول"}
                   </button>
                 </div>
 
@@ -545,6 +585,168 @@ export default function Home() {
             ))}
         </section>
       </main>
+
+      {/* Account Details & Settings Modal */}
+      {accountModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-3"
+          onClick={() => setAccountModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-full bg-[var(--ax-amber)]/15 border border-[var(--ax-amber)]/40 flex items-center justify-center text-[var(--ax-amber)]">
+                  <User size={20} />
+                </div>
+                <div>
+                  <div className="font-heading font-extrabold text-sm text-[var(--ax-text)]">
+                    {user ? user.name || (isEn ? "Account" : "حساب المستخدم") : isEn ? "Guest" : "زائر"}
+                  </div>
+                  <div className="text-xs text-[var(--ax-text3)] font-mono flex items-center gap-1 mt-0.5">
+                    <Mail size={12} />
+                    <span>{user?.email || (isEn ? "Not signed in" : "غير مسجل الدخول")}</span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setAccountModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-[var(--ax-s2)] flex items-center justify-center text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+                aria-label={isEn ? "Close" : "إغلاق"}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Settings: Language switcher (Arabic / English) */}
+            <div className="rounded-xl bg-[var(--ax-s2)]/70 border border-[var(--ax-border)] p-3 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold text-[var(--ax-text)]">
+                <Settings size={15} className="text-[var(--ax-amber)]" />
+                <span>{isEn ? "Settings & Language" : "الإعدادات وتبديل اللغة"}</span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-[var(--ax-text2)] flex items-center gap-1.5">
+                  <Globe size={14} />
+                  {isEn ? "Language" : "اللغة"}
+                </span>
+
+                <div className="flex items-center bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-lg p-0.5 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setLang("ar")}
+                    className={`px-3 py-1 rounded-md transition ${
+                      lang === "ar"
+                        ? "bg-[var(--ax-amber)] text-[#1E2329]"
+                        : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+                    }`}
+                  >
+                    العربية
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLang("en")}
+                    className={`px-3 py-1 rounded-md transition font-nova ${
+                      lang === "en"
+                        ? "bg-[var(--ax-amber)] text-[#1E2329]"
+                        : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+                    }`}
+                  >
+                    English
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Top bar items moved into account panel */}
+            <div className="grid grid-cols-2 gap-2 text-xs font-bold">
+              <Link
+                to="/wallet"
+                onClick={() => setAccountModalOpen(false)}
+                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text)] transition"
+              >
+                <Wallet size={15} className="text-[var(--ax-amber)]" />
+                <span>{isEn ? "Assets & Wallet" : "الأصول والمحفظة"}</span>
+              </Link>
+              <Link
+                to="/verification-fees"
+                onClick={() => setAccountModalOpen(false)}
+                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text)] transition"
+              >
+                <Trophy size={15} className="text-[var(--ax-amber)]" />
+                <span>{isEn ? "Rewards & Fees" : "المكافآت والرسوم"}</span>
+              </Link>
+              <Link
+                to="/markets"
+                onClick={() => setAccountModalOpen(false)}
+                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text)] transition"
+              >
+                <MessageSquare size={15} className="text-[var(--ax-text2)]" />
+                <span>{isEn ? "Notifications" : "الرسائل والإشعارات"}</span>
+              </Link>
+              <Link
+                to="/verification-fees"
+                onClick={() => setAccountModalOpen(false)}
+                className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text)] transition"
+              >
+                <Headphones size={15} className="text-[var(--ax-text2)]" />
+                <span>{isEn ? "Support" : "الدعم الفني"}</span>
+              </Link>
+            </div>
+
+            {/* Sub-Admin Panel button: ONLY visible when sub-admin privilege is enabled */}
+            {user && canAccessSubAdmin && (
+              <Link
+                to="/admin"
+                onClick={() => setAccountModalOpen(false)}
+                data-testid="account-subadmin-btn"
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--ax-amber)]/15 border border-[var(--ax-amber)]/40 text-[var(--ax-amber)] font-bold text-xs hover:bg-[var(--ax-amber)]/25 transition"
+              >
+                <ShieldCheck size={16} />
+                <span>{isEn ? "Admin Panel" : "لوحة الأدمن"}</span>
+              </Link>
+            )}
+
+            {/* Auth / Logout action */}
+            {user ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  setAccountModalOpen(false);
+                  await logout();
+                  nav("/");
+                }}
+                data-testid="account-logout-btn"
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--ax-red)]/15 border border-[var(--ax-red)]/35 text-red font-bold text-xs hover:bg-[var(--ax-red)]/25 transition"
+              >
+                <LogOut size={16} />
+                <span>{isEn ? "Log Out" : "تسجيل الخروج"}</span>
+              </button>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <Link
+                  to="/login"
+                  onClick={() => setAccountModalOpen(false)}
+                  className="py-2.5 rounded-xl bg-[var(--ax-s2)] text-center text-xs font-bold text-[var(--ax-text)]"
+                >
+                  {isEn ? "Sign In" : "تسجيل الدخول"}
+                </Link>
+                <Link
+                  to="/register"
+                  onClick={() => setAccountModalOpen(false)}
+                  className="py-2.5 rounded-xl btn-gold text-center text-xs font-extrabold"
+                >
+                  {isEn ? "Sign Up" : "إنشاء حساب"}
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

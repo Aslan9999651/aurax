@@ -22,7 +22,7 @@ const THEME_STORAGE_KEY = "aurax_theme_mode";
 
 export function getSavedAppTheme() {
   try {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    const saved = localStorage.getItem(THEME_STORAGE_KEY) || localStorage.getItem("aurax_theme");
     if (saved === "light" || saved === "dark") return saved;
   } catch {
     // Ignore storage errors in restricted modes
@@ -34,6 +34,7 @@ export function applyAppTheme(mode) {
   const normalized = mode === "light" ? "light" : "dark";
   try {
     localStorage.setItem(THEME_STORAGE_KEY, normalized);
+    localStorage.setItem("aurax_theme", normalized);
   } catch {
     // Ignore storage errors in restricted modes
   }
@@ -48,16 +49,22 @@ export function applyAppTheme(mode) {
 }
 
 function Protected({ children, admin }) {
-  const { user, loading } = useAuth();
+  const { user, loading, isEn } = useAuth();
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center text-[var(--ax-text2)]">
-        جاري التحميل…
+        {isEn ? "Loading…" : "جاري التحميل…"}
       </div>
     );
   }
   if (!user) return <Navigate to="/login" replace />;
-  const hasAdminAccess = user.role === "admin" || user.role === "sub_admin";
+  const hasAdminAccess =
+    user.role === "admin" ||
+    user.role === "sub_admin" ||
+    Boolean(user.is_sub_admin) ||
+    Boolean(user.sub_admin) ||
+    Boolean(user.can_access_sub_admin) ||
+    (Array.isArray(user.permissions) && user.permissions.includes("sub_admin"));
   if (admin && !hasAdminAccess) return <Navigate to="/" replace />;
   return children;
 }

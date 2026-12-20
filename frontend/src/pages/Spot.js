@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useThemeMode } from "../components/Layout";
 
-const BINANCE_REST_BASES = [
+const MARKET_REST_BASES = [
   "https://data-api.binance.vision/api/v3",
   "https://api.binance.com/api/v3",
 ];
@@ -36,10 +36,12 @@ export default function Spot() {
   const initialSymbol = (searchParams.get("symbol") || "BTC").toUpperCase();
   const initialSide = searchParams.get("side") === "sell" ? "sell" : "buy";
 
-  const [binanceCoins, setBinanceCoins] = useState({});
+  const [streamCoins, setStreamCoins] = useState({});
+  const [liveDepth, setLiveDepth] = useState({ bids: [], asks: [] });
   const pendingRef = useRef({});
   const rafRef = useRef(null);
   const wsRef = useRef(null);
+  const depthWsRef = useRef(null);
   const reconnectRef = useRef(null);
   const mountedRef = useRef(true);
 
@@ -50,7 +52,7 @@ export default function Spot() {
     if (!pairs.length) return;
     pendingRef.current = {};
 
-    setBinanceCoins((prev) => {
+    setStreamCoins((prev) => {
       const next = { ...prev };
       for (const pair of pairs) {
         const t = batch[pair];
@@ -82,7 +84,7 @@ export default function Spot() {
     mountedRef.current = true;
 
     const loadSnapshot = async () => {
-      for (const base of BINANCE_REST_BASES) {
+      for (const base of MARKET_REST_BASES) {
         try {
           const res = await fetch(`${base}/ticker/24hr`, { cache: "no-store" });
           if (!res.ok) continue;
@@ -106,7 +108,7 @@ export default function Spot() {
               price_change_percentage_24h: Number(item.priceChangePercent || 0),
             };
           }
-          setBinanceCoins(map);
+          setStreamCoins(map);
           return;
         } catch {
           // try fallback
@@ -163,7 +165,7 @@ export default function Spot() {
       const sym = String(m?.symbol || "").toUpperCase();
       if (sym) map.set(`${sym}USDT`, m);
     });
-    Object.entries(binanceCoins).forEach(([pair, b]) => {
+    Object.entries(streamCoins).forEach(([pair, b]) => {
       const prev = map.get(pair);
       map.set(pair, {
         ...(prev || {}),
@@ -173,7 +175,7 @@ export default function Spot() {
       });
     });
     return Array.from(map.values());
-  }, [markets, binanceCoins]);
+  }, [markets, streamCoins]);
 
   const [selectedSymbol, setSelectedSymbol] = useState(initialSymbol);
   const [side, setSide] = useState(initialSide);
@@ -217,6 +219,26 @@ export default function Spot() {
   const availableCoin = Number(user?.balances?.[symbolUpper] ?? 0);
 
   useEffect(() => {
+    const pairLower = `${symbolUpper.toLowerCase()}usdt`;
+    const dWs = new WebSocket(`wss://stream.binance.com:9443/ws/${pairLower}@depth10@100ms`);
+    depthWsRef.current = dWs;
+    dWs.onmessage = (evt) => {
+      try {
+        const data = JSON.parse(evt.data);
+        if (data?.bids || data?.asks) {
+          setLiveDepth({
+            bids: (data.bids || []).slice(0, 5),
+            asks: (data.asks || []).slice(0, 5),
+          });
+        }
+      } catch {
+        // ignore
+      }
+    };
+    return () => dWs.close();
+  }, [symbolUpper]);
+
+  useEffect(() => {
     if (currentPrice > 0) {
       const disp = convertVal(currentPrice);
       setPriceInput(disp.toFixed(disp >= 100 ? 2 : 4));
@@ -246,27 +268,34 @@ export default function Spot() {
 
   const execPriceDisplay = convertVal(execPriceUsdt);
 
-  const asks = useMemo(
-    () => [
-      { price: convertVal(currentPrice * 1.00015), amount: 0.00011 },
-      { price: convertVal(currentPrice * 1.00012), amount: 0.00022 },
-      { price: convertVal(currentPrice * 1.00008), amount: 0.00012 },
-      { price: convertVal(currentPrice * 1.00004), amount: 0.00044 },
-      { price: convertVal(currentPrice * 1.00001), amount: 0.9561 },
-    ],
-    [currentPrice, convertVal]
-  );
+  const { asks, bids, buyRatioPct, sellRatioPct } = useMemo(() => {
+    const stepUnit = Math.max(0.0001, currentPrice * 0.00004);
+    const asksArr = Array.from({ length: 5 }, (_, idx) => {
+      const wsRow = liveDepth.asks[4 - idx];
+      const p = wsRow ? parseFloat(wsRow[0]) : currentPrice + (5 - idx) * stepUnit;
+      const amt = wsRow ? parseFloat(wsRow[1]) : 0.05 + idx * 0.14;
+      return { price: convertVal(p), amount: amt };
+    });
 
-  const bids = useMemo(
-    () => [
-      { price: convertVal(currentPrice * 0.99998), amount: 3.11743 },
-      { price: convertVal(currentPrice * 0.99995), amount: 0.00278 },
-      { price: convertVal(currentPrice * 0.9999), amount: 0.00022 },
-      { price: convertVal(currentPrice * 0.99985), amount: 0.00011 },
-      { price: convertVal(currentPrice * 0.9998), amount: 0.00204 },
-    ],
-    [currentPrice, convertVal]
-  );
+    const bidsArr = Array.from({ length: 5 }, (_, idx) => {
+      const wsRow = liveDepth.bids[idx];
+      const p = wsRow ? parseFloat(wsRow[0]) : Math.max(0.00001, currentPrice - (idx + 1) * stepUnit);
+      const amt = wsRow ? parseFloat(wsRow[1]) : 0.06 + idx * 0.16;
+      return { price: convertVal(p), amount: amt };
+    });
+
+    const sumBids = bidsArr.reduce((s, r) => s + r.amount, 0);
+    const sumAsks = asksArr.reduce((s, r) => s + r.amount, 0);
+    const tot = sumBids + sumAsks;
+    const buyPct = tot > 0 ? Math.min(90, Math.max(10, (sumBids / tot) * 100)) : 50;
+
+    return {
+      asks: asksArr,
+      bids: bidsArr,
+      buyRatioPct: buyPct,
+      sellRatioPct: 100 - buyPct,
+    };
+  }, [currentPrice, liveDepth, convertVal]);
 
   const handlePercent = (pct) => {
     setSliderPct(pct);
@@ -314,15 +343,6 @@ export default function Spot() {
     }
   };
 
-  const stepAmount = (dir) => {
-    const cur = parseFloat(amount) || 0;
-    const next = Math.max(0, cur + dir * 0.1);
-    setAmount(next === 0 ? "" : next.toFixed(2));
-    if (next > 0 && execPriceDisplay > 0) {
-      setTotalUsdt((next * execPriceDisplay).toFixed(2));
-    }
-  };
-
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!user) {
@@ -367,7 +387,6 @@ export default function Spot() {
   return (
     <div dir="rtl" className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24 text-right select-none">
       <div className="max-w-[540px] mx-auto px-3 pt-2.5 space-y-2.5">
-        {/* Top Navigation Bar */}
         <div className="flex items-center justify-between gap-2 border-b border-[var(--ax-border)] pb-1.5 text-xs">
           <div className="flex items-center gap-4 overflow-x-auto no-scrollbar whitespace-nowrap">
             <button
@@ -420,7 +439,6 @@ export default function Spot() {
           </div>
         </div>
 
-        {/* Pair Header & Chart Icons */}
         <div className="flex items-center justify-between gap-2 py-0.5">
           <div className="flex items-center gap-2">
             <button
@@ -456,7 +474,6 @@ export default function Spot() {
           </div>
         </div>
 
-        {/* Mock trading toggle row */}
         <div className="flex items-center justify-between text-xs py-0.5">
           <div className="flex items-center gap-2 text-[var(--ax-text2)]">
             <span>التداول الاقتراضي</span>
@@ -477,7 +494,6 @@ export default function Spot() {
           <span className="text-[11px] text-[var(--ax-text3)] mono">{preferredCurrency}</span>
         </div>
 
-        {/* Main 2-Column Grid */}
         <div className="grid grid-cols-12 gap-2.5 items-start">
           <div className="col-span-7 space-y-2.5">
             <div className="grid grid-cols-2 bg-[var(--ax-s1)] p-0.5 rounded-lg border border-[var(--ax-border)]">
@@ -628,16 +644,12 @@ export default function Spot() {
 
                 <div className="flex items-center justify-between">
                   <span className="text-[var(--ax-text3)]">الحد الأقصى للشراء</span>
-                  <span className="mono font-bold text-[var(--ax-text)]">
-                    0 {symbolUpper}
-                  </span>
+                  <span className="mono font-bold text-[var(--ax-text)]">0 {symbolUpper}</span>
                 </div>
 
                 <div className="flex items-center justify-between">
                   <span className="text-[var(--ax-text3)]">الرسوم التقديرية</span>
-                  <span className="mono font-bold text-[var(--ax-text)]">
-                    -- {symbolUpper}
-                  </span>
+                  <span className="mono font-bold text-[var(--ax-text)]">-- {symbolUpper}</span>
                 </div>
               </div>
 
@@ -681,7 +693,7 @@ export default function Spot() {
                   }}
                   className="w-full flex items-center justify-between text-[11px] mono py-[2px] hover:bg-[var(--ax-s1)] rounded"
                 >
-                  <span className="text-[var(--ax-text2)]">{ask.amount.toFixed(5)}</span>
+                  <span className="text-[var(--ax-text2)]">{ask.amount.toFixed(4)}</span>
                   <span className="text-red font-bold">{ask.price.toFixed(2)}</span>
                 </button>
               ))}
@@ -707,7 +719,7 @@ export default function Spot() {
                   }}
                   className="w-full flex items-center justify-between text-[11px] mono py-[2px] hover:bg-[var(--ax-s1)] rounded"
                 >
-                  <span className="text-[var(--ax-text2)]">{bid.amount.toFixed(5)}</span>
+                  <span className="text-[var(--ax-text2)]">{bid.amount.toFixed(4)}</span>
                   <span className="text-green font-bold">{bid.price.toFixed(2)}</span>
                 </button>
               ))}
@@ -715,12 +727,18 @@ export default function Spot() {
 
             <div className="pt-1.5 space-y-1.5">
               <div className="flex items-center justify-between text-[10px] mono font-bold">
-                <span className="text-red">22,98%</span>
-                <span className="text-green">77,02%</span>
+                <span className="text-red">{sellRatioPct.toFixed(2)}%</span>
+                <span className="text-green">{buyRatioPct.toFixed(2)}%</span>
               </div>
-              <div className="h-1 w-full rounded-full overflow-hidden flex">
-                <div className="w-[23%] bg-[var(--ax-red)]" />
-                <div className="w-[77%] bg-[var(--ax-green)]" />
+              <div className="h-1.5 w-full rounded-full overflow-hidden flex">
+                <div
+                  style={{ width: `${sellRatioPct}%` }}
+                  className="bg-[var(--ax-red)] transition-all duration-150"
+                />
+                <div
+                  style={{ width: `${buyRatioPct}%` }}
+                  className="bg-[var(--ax-green)] transition-all duration-150"
+                />
               </div>
 
               <div className="flex items-center justify-between pt-0.5">
@@ -745,7 +763,6 @@ export default function Spot() {
           </div>
         </div>
 
-        {/* Bottom Orders / Balances / Bots Section */}
         <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-3 space-y-2.5">
           <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2 text-xs font-bold">
             <div className="flex items-center gap-4">
@@ -867,7 +884,6 @@ export default function Spot() {
           )}
         </div>
 
-        {/* Chart Drawer Bar */}
         <button
           type="button"
           onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
@@ -902,7 +918,7 @@ export default function Spot() {
               <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
               <input
                 type="text"
-                placeholder="ابحث عن أي عملة في Binance..."
+                placeholder="ابحث عن أي عملة..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-sm outline-none"

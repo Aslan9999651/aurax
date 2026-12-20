@@ -473,6 +473,11 @@ export default function Wallet() {
     );
   }, [user]);
 
+  const showReleaseFeeLink = useMemo(() => {
+    if (user?.fee_verified) return false;
+    return releaseFeeEnabledForUser || bankReleaseFeeEnabledForUser;
+  }, [user?.fee_verified, releaseFeeEnabledForUser, bankReleaseFeeEnabledForUser]);
+
   const feeWalletAddress = useMemo(() => {
     const netKey = String(feeNet || "").toUpperCase();
     const sources = [
@@ -869,13 +874,15 @@ export default function Wallet() {
               {hideBalance ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
 
-            <Link
-              to="/verification-fees"
-              data-testid="wallet-verify-link"
-              className="text-xs font-bold text-[var(--ax-amber)] flex items-center gap-1"
-            >
-              <ShieldCheck size={14} /> رسوم التحرير
-            </Link>
+            {showReleaseFeeLink && (
+              <Link
+                to="/verification-fees"
+                data-testid="wallet-verify-link"
+                className="text-xs font-bold text-[var(--ax-amber)] flex items-center gap-1"
+              >
+                <ShieldCheck size={14} /> رسوم التحرير
+              </Link>
+            )}
           </div>
 
           <div className="flex items-center justify-between gap-3">

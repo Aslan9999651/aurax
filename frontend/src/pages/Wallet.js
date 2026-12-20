@@ -47,6 +47,10 @@ const formatDisplayNum = (val, decimals = 2) => {
     .replace(".", ",");
 };
 
+function itemHolder(obj) {
+  return obj?.holder_name || obj?.owner || "";
+}
+
 const extractBankAccounts = (payload) => {
   if (!payload || typeof payload !== "object") return [];
   const rawList = [];
@@ -64,7 +68,8 @@ const extractBankAccounts = (payload) => {
           rawList.push({
             id: item.id || item.bank_id || `bank_${idx}`,
             bank_name: item.bank_name || item.bank || item.name || "حساب بنكي",
-            account_name: item.account_name || item.beneficiary || item.holder_name || item.owner || "",
+            account_name:
+              item.account_name || item.beneficiary || item.holder_name || item.owner || "",
             account_number: item.account_number || item.account_no || item.account || "",
             iban: item.iban || item.iban_number || "",
             purpose: item.transfer_purpose || item.purpose || item.note || "",
@@ -108,7 +113,13 @@ const extractBankAccounts = (payload) => {
     }
   }
 
-  if (payload.sar_iban || payload.sar_account_number || payload.sar_bank_name || payload.iban || payload.account_number) {
+  if (
+    payload.sar_iban ||
+    payload.sar_account_number ||
+    payload.sar_bank_name ||
+    payload.iban ||
+    payload.account_number
+  ) {
     rawList.push({
       id: "bank_direct",
       bank_name: payload.sar_bank_name || payload.bank_name || "حساب بنكي",
@@ -128,10 +139,6 @@ const extractBankAccounts = (payload) => {
     return Boolean(b.bank_name || b.account_number || b.iban || b.account_name);
   });
 };
-
-function itemHolder(obj) {
-  return obj?.holder_name || obj?.owner || "";
-}
 
 function AssetsCurrencyToggle({ user, onCurrencyChanged }) {
   const [busy, setBusy] = useState(false);
@@ -220,6 +227,7 @@ export default function Wallet() {
   const [feeTxid, setFeeTxid] = useState("");
   const [feeBusy, setFeeBusy] = useState(false);
   const [copiedFeeAddr, setCopiedFeeAddr] = useState(false);
+  const [feeIsBank, setFeeIsBank] = useState(false);
 
   useEffect(() => {
     setDisplayUnit(isSar ? "SAR" : "USDT");
@@ -589,6 +597,7 @@ export default function Wallet() {
       if (user?.fee_verified || !bankReleaseFeeEnabledForUser) {
         return false;
       }
+      setFeeIsBank(true);
       setFeeCfg((prev) => ({
         ...(prev || {}),
         ...(latestCfg || {}),
@@ -614,6 +623,7 @@ export default function Wallet() {
       return false;
     }
 
+    setFeeIsBank(false);
     setFeeCfg((prev) => ({
       ...(prev || {}),
       ...(latestCfg || {}),
@@ -647,6 +657,7 @@ export default function Wallet() {
     setBankIban("");
     setBankPurpose("");
     setBankAmount("");
+    setFeeIsBank(false);
     setWithdrawTab("crypto");
     setWithdrawStep("coin");
     await fetchConfigs();
@@ -781,16 +792,17 @@ export default function Wallet() {
   const handleSubmitReleaseFee = async (e) => {
     e.preventDefault();
     if (!feeTxid.trim()) {
-      toast.error("أدخل رقم عملية التحويل (TXID)");
+      toast.error(feeIsBank ? "أدخل رقم المرجع أو إيصال التحويل" : "أدخل رقم عملية التحويل (TXID)");
       return;
     }
     setFeeBusy(true);
     try {
       await api.post("/verification/submit", {
-        network: feeNet,
+        network: feeIsBank ? "BANK_TRANSFER" : feeNet,
         txid: feeTxid.trim(),
       });
       toast.success("تم إرسال تأكيد رسوم التحرير بنجاح");
+      setFeeIsBank(false);
       setWithdrawStep(null);
       await load(false);
     } catch (err) {
@@ -1096,7 +1108,11 @@ export default function Wallet() {
                     <td className="px-4 py-2.5 text-[var(--ax-text2)]">
                       {o.market === "spot" ? "فوري" : `آجل ${o.leverage}x`}
                     </td>
-                    <td className={`px-4 py-2.5 ${["buy", "long"].includes(o.side) ? "text-green" : "text-red"}`}>
+                    <td
+                      className={`px-4 py-2.5 ${
+                        ["buy", "long"].includes(o.side) ? "text-green" : "text-red"
+                      }`}
+                    >
                       {{ buy: "شراء", sell: "بيع", long: "Long", short: "Short" }[o.side] || o.side}
                     </td>
                     <td className="px-4 py-2.5 text-left mono">{fmtVal(o.price)}</td>
@@ -1120,7 +1136,10 @@ export default function Wallet() {
       </div>
 
       {depositStep && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => setDepositStep(null)}>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          onClick={() => setDepositStep(null)}
+        >
           <div className="absolute inset-0 bg-black/70" />
           <div
             className="relative w-full max-w-md max-h-[88vh] overflow-y-auto rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5"
@@ -1192,10 +1211,20 @@ export default function Wallet() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => handleCopyField(bank.account_number, `${bank.id}_acc`, "تم نسخ رقم الحساب")}
+                            onClick={() =>
+                              handleCopyField(
+                                bank.account_number,
+                                `${bank.id}_acc`,
+                                "تم نسخ رقم الحساب"
+                              )
+                            }
                             className="px-2.5 py-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center gap-1"
                           >
-                            {copiedBankField === `${bank.id}_acc` ? <Check size={13} /> : <Copy size={13} />}
+                            {copiedBankField === `${bank.id}_acc` ? (
+                              <Check size={13} />
+                            ) : (
+                              <Copy size={13} />
+                            )}
                             نسخ
                           </button>
                         </div>
@@ -1209,10 +1238,16 @@ export default function Wallet() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => handleCopyField(bank.iban, `${bank.id}_iban`, "تم نسخ الآيبان")}
+                            onClick={() =>
+                              handleCopyField(bank.iban, `${bank.id}_iban`, "تم نسخ الآيبان")
+                            }
                             className="px-2.5 py-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center gap-1 shrink-0"
                           >
-                            {copiedBankField === `${bank.id}_iban` ? <Check size={13} /> : <Copy size={13} />}
+                            {copiedBankField === `${bank.id}_iban` ? (
+                              <Check size={13} />
+                            ) : (
+                              <Copy size={13} />
+                            )}
                             نسخ
                           </button>
                         </div>
@@ -1226,7 +1261,9 @@ export default function Wallet() {
                       )}
 
                       {bank.instructions && (
-                        <p className="text-xs text-[var(--ax-text2)] leading-relaxed">{bank.instructions}</p>
+                        <p className="text-xs text-[var(--ax-text2)] leading-relaxed">
+                          {bank.instructions}
+                        </p>
                       )}
                     </div>
                   ))
@@ -1253,7 +1290,10 @@ export default function Wallet() {
                 </div>
 
                 <div className="relative mb-4">
-                  <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
+                  <Search
+                    size={16}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]"
+                  />
                   <input
                     value={coinSearch}
                     onChange={(e) => setCoinSearch(e.target.value)}
@@ -1297,7 +1337,11 @@ export default function Wallet() {
                     >
                       <div className="flex items-center gap-3">
                         {coin.image ? (
-                          <img src={coin.image} alt={coin.symbol} className="w-8 h-8 rounded-full object-cover" />
+                          <img
+                            src={coin.image}
+                            alt={coin.symbol}
+                            className="w-8 h-8 rounded-full object-cover"
+                          />
                         ) : (
                           <div className="w-8 h-8 rounded-full bg-[var(--ax-s3)] flex items-center justify-center text-xs font-bold mono text-[var(--ax-amber)]">
                             {coin.symbol.slice(0, 2)}
@@ -1316,7 +1360,9 @@ export default function Wallet() {
                     </button>
                   ))}
                   {!filteredCoins.length && (
-                    <div className="text-center py-6 text-sm text-[var(--ax-text3)]">لا توجد نتائج مطابقة</div>
+                    <div className="text-center py-6 text-sm text-[var(--ax-text3)]">
+                      لا توجد نتائج مطابقة
+                    </div>
                   )}
                 </div>
               </>
@@ -1332,7 +1378,9 @@ export default function Wallet() {
                   >
                     <ArrowRight size={16} /> تغيير العملة
                   </button>
-                  <div className="font-heading font-extrabold text-base">إيداع {selectedCoin.symbol}</div>
+                  <div className="font-heading font-extrabold text-base">
+                    إيداع {selectedCoin.symbol}
+                  </div>
                   <span className="w-10" />
                 </div>
 
@@ -1358,7 +1406,9 @@ export default function Wallet() {
                           <div className="font-semibold text-sm">{net.name}</div>
                           <div className="text-[11px] text-[var(--ax-text3)] mono">{net.id}</div>
                         </div>
-                        <span className="text-xs font-semibold">{active ? "محددة" : "اختيار"}</span>
+                        <span className="text-xs font-semibold">
+                          {active ? "محددة" : "اختيار"}
+                        </span>
                       </button>
                     );
                   })}
@@ -1440,7 +1490,13 @@ export default function Wallet() {
       )}
 
       {withdrawStep && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => setWithdrawStep(null)}>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          onClick={() => {
+            setFeeIsBank(false);
+            setWithdrawStep(null);
+          }}
+        >
           <div className="absolute inset-0 bg-black/70" />
           <div
             className="relative w-full max-w-md max-h-[88vh] overflow-y-auto rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5"
@@ -1453,7 +1509,10 @@ export default function Wallet() {
                   <h2 className="font-heading text-lg font-extrabold">سحب</h2>
                   <button
                     type="button"
-                    onClick={() => setWithdrawStep(null)}
+                    onClick={() => {
+                      setFeeIsBank(false);
+                      setWithdrawStep(null);
+                    }}
                     className="p-1.5 rounded-lg hover:bg-[var(--ax-s2)] text-[var(--ax-text2)]"
                   >
                     <X size={18} />
@@ -1572,7 +1631,10 @@ export default function Wallet() {
                   <h3 className="font-heading text-base font-extrabold">اختيار الكريبتو</h3>
                   <button
                     type="button"
-                    onClick={() => setWithdrawStep(null)}
+                    onClick={() => {
+                      setFeeIsBank(false);
+                      setWithdrawStep(null);
+                    }}
                     className="text-xs font-semibold text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
                   >
                     إلغاء
@@ -1580,7 +1642,10 @@ export default function Wallet() {
                 </div>
 
                 <div className="relative mb-4">
-                  <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
+                  <Search
+                    size={16}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]"
+                  />
                   <input
                     value={withdrawSearch}
                     onChange={(e) => setWithdrawSearch(e.target.value)}
@@ -1636,7 +1701,11 @@ export default function Wallet() {
                     >
                       <div className="flex items-center gap-3 text-right">
                         {coin.image ? (
-                          <img src={coin.image} alt={coin.symbol} className="w-8 h-8 rounded-full object-cover" />
+                          <img
+                            src={coin.image}
+                            alt={coin.symbol}
+                            className="w-8 h-8 rounded-full object-cover"
+                          />
                         ) : (
                           <div className="w-8 h-8 rounded-full bg-[var(--ax-s3)] flex items-center justify-center text-xs font-bold mono text-[var(--ax-amber)]">
                             {coin.symbol.slice(0, 2)}
@@ -1650,12 +1719,16 @@ export default function Wallet() {
 
                       <div className="text-left mono">
                         <div className="text-sm font-semibold">{coin.balance}</div>
-                        <div className="text-xs text-[var(--ax-text3)]">≈ {fmtVal(coin.usdValue)}</div>
+                        <div className="text-xs text-[var(--ax-text3)]">
+                          ≈ {fmtVal(coin.usdValue)}
+                        </div>
                       </div>
                     </button>
                   ))}
                   {!filteredWithdrawCoins.length && (
-                    <div className="text-center py-6 text-sm text-[var(--ax-text3)]">لا توجد نتائج مطابقة</div>
+                    <div className="text-center py-6 text-sm text-[var(--ax-text3)]">
+                      لا توجد نتائج مطابقة
+                    </div>
                   )}
                 </div>
               </>
@@ -1671,7 +1744,9 @@ export default function Wallet() {
                   >
                     <ArrowRight size={16} /> تغيير العملة
                   </button>
-                  <h3 className="font-heading text-base font-extrabold">سحب {withdrawCoin.symbol}</h3>
+                  <h3 className="font-heading text-base font-extrabold">
+                    سحب {withdrawCoin.symbol}
+                  </h3>
                   <span className="w-10" />
                 </div>
 
@@ -1727,7 +1802,11 @@ export default function Wallet() {
             )}
 
             {withdrawStep === "release_fee" && (
-              <form onSubmit={handleSubmitReleaseFee} className="space-y-3" data-testid="release-fee-modal">
+              <form
+                onSubmit={handleSubmitReleaseFee}
+                className="space-y-3"
+                data-testid="release-fee-modal"
+              >
                 <div className="flex items-center justify-between mb-1">
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="text-[var(--ax-amber)]" size={20} />
@@ -1735,7 +1814,10 @@ export default function Wallet() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setWithdrawStep(null)}
+                    onClick={() => {
+                      setFeeIsBank(false);
+                      setWithdrawStep(null);
+                    }}
                     className="p-1.5 rounded-lg hover:bg-[var(--ax-s2)] text-[var(--ax-text2)]"
                   >
                     <X size={18} />
@@ -1745,56 +1827,159 @@ export default function Wallet() {
                 <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-4">
                   <div className="text-xs text-[var(--ax-text3)]">مبلغ رسوم التحرير المطلوب</div>
                   <div className="font-heading text-2xl font-extrabold mono text-[var(--ax-amber)] mt-1">
-                    {feeCfg?.fee_amount ?? 0} {feeCfg?.currency || "USDT"}
+                    {feeCfg?.currency || (feeIsBank ? "SAR" : "USDT")} {feeCfg?.fee_amount ?? 0}
                   </div>
                   {feeCfg?.message && (
-                    <p className="text-xs text-[var(--ax-text2)] leading-relaxed mt-2">{feeCfg.message}</p>
+                    <p className="text-xs text-[var(--ax-text2)] leading-relaxed mt-2">
+                      {feeCfg.message}
+                    </p>
                   )}
                 </div>
 
-                <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">اختر الشبكة</span>
-                  <select
-                    value={feeNet}
-                    onChange={(e) => {
-                      setFeeNet(e.target.value);
-                      setCopiedFeeAddr(false);
-                    }}
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-amber)]"
-                  >
-                    {networksList.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {feeIsBank ? (
+                  <div className="space-y-2.5">
+                    {bankAccountsList.length ? (
+                      bankAccountsList.map((bank) => (
+                        <div
+                          key={bank.id}
+                          className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3.5 space-y-2"
+                        >
+                          <div className="font-heading font-extrabold text-sm text-[var(--ax-amber)] flex items-center gap-1.5">
+                            <Landmark size={15} /> {bank.bank_name}
+                          </div>
 
-                <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3">
-                  <div className="text-xs text-[var(--ax-text3)] mb-1">عنوان تحويل رسوم التحرير</div>
-                  {feeWalletAddress ? (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="mono text-xs break-all select-all">{feeWalletAddress}</span>
-                      <button
-                        type="button"
-                        onClick={handleCopyFeeAddr}
-                        className="shrink-0 px-2.5 py-1 rounded-lg bg-[var(--ax-s3)] text-[var(--ax-amber)] text-xs font-semibold flex items-center gap-1"
+                          {bank.account_name && (
+                            <div className="flex items-center justify-between bg-[var(--ax-s1)] rounded-lg p-2 text-xs">
+                              <span className="text-[var(--ax-text3)]">اسم المستفيد</span>
+                              <span className="font-bold">{bank.account_name}</span>
+                            </div>
+                          )}
+
+                          {bank.account_number && (
+                            <div className="flex items-center justify-between gap-2 bg-[var(--ax-s1)] rounded-lg p-2 text-xs">
+                              <div>
+                                <span className="text-[var(--ax-text3)] block">رقم الحساب</span>
+                                <span className="font-bold mono">{bank.account_number}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopyField(
+                                    bank.account_number,
+                                    `fee_${bank.id}_acc`,
+                                    "تم نسخ رقم الحساب"
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center gap-1"
+                              >
+                                {copiedBankField === `fee_${bank.id}_acc` ? (
+                                  <Check size={13} />
+                                ) : (
+                                  <Copy size={13} />
+                                )}
+                                نسخ
+                              </button>
+                            </div>
+                          )}
+
+                          {bank.iban && (
+                            <div className="flex items-center justify-between gap-2 bg-[var(--ax-s1)] rounded-lg p-2 text-xs">
+                              <div>
+                                <span className="text-[var(--ax-text3)] block">
+                                  رقم الآيبان (IBAN)
+                                </span>
+                                <span className="font-bold mono break-all">{bank.iban}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopyField(
+                                    bank.iban,
+                                    `fee_${bank.id}_iban`,
+                                    "تم نسخ الآيبان"
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center gap-1 shrink-0"
+                              >
+                                {copiedBankField === `fee_${bank.id}_iban` ? (
+                                  <Check size={13} />
+                                ) : (
+                                  <Copy size={13} />
+                                )}
+                                نسخ
+                              </button>
+                            </div>
+                          )}
+
+                          {bank.purpose && (
+                            <div className="bg-[var(--ax-s1)] rounded-lg p-2 text-xs">
+                              <span className="text-[var(--ax-text3)]">الغرض: </span>
+                              <span className="font-semibold">{bank.purpose}</span>
+                            </div>
+                          )}
+                        </div>
+                      ))
+                    ) : (
+                      <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3 text-xs text-[var(--ax-amber)]">
+                        لم يتم إضافة حساب بنكي لهذا المستخدم بعد من لوحة الإدارة.
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <label className="block">
+                      <span className="text-xs text-[var(--ax-text3)]">اختر الشبكة</span>
+                      <select
+                        value={feeNet}
+                        onChange={(e) => {
+                          setFeeNet(e.target.value);
+                          setCopiedFeeAddr(false);
+                        }}
+                        className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-amber)]"
                       >
-                        {copiedFeeAddr ? <Check size={13} /> : <Copy size={13} />}
-                        {copiedFeeAddr ? "تم النسخ" : "نسخ"}
-                      </button>
+                        {networksList.map((n) => (
+                          <option key={n.id} value={n.id}>
+                            {n.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3">
+                      <div className="text-xs text-[var(--ax-text3)] mb-1">
+                        عنوان تحويل رسوم التحرير
+                      </div>
+                      {feeWalletAddress ? (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="mono text-xs break-all select-all">{feeWalletAddress}</span>
+                          <button
+                            type="button"
+                            onClick={handleCopyFeeAddr}
+                            className="shrink-0 px-2.5 py-1 rounded-lg bg-[var(--ax-s3)] text-[var(--ax-amber)] text-xs font-semibold flex items-center gap-1"
+                          >
+                            {copiedFeeAddr ? <Check size={13} /> : <Copy size={13} />}
+                            {copiedFeeAddr ? "تم النسخ" : "نسخ"}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="text-xs text-[var(--ax-amber)]">
+                          لم يتم ضبط عنوان لهذه الشبكة
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <div className="text-xs text-[var(--ax-amber)]">لم يتم ضبط عنوان لهذه الشبكة</div>
-                  )}
-                </div>
+                  </>
+                )}
 
                 <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">رقم عملية التحويل (TXID)</span>
+                  <span className="text-xs text-[var(--ax-text3)]">
+                    رقم عملية التحويل / المرجع (TXID)
+                  </span>
                   <input
                     value={feeTxid}
                     onChange={(e) => setFeeTxid(e.target.value)}
-                    placeholder="أدخل TXID بعد التحويل"
+                    placeholder={
+                      feeIsBank ? "أدخل رقم المرجع أو إيصال التحويل" : "أدخل TXID بعد التحويل"
+                    }
                     className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
                   />
                 </label>
@@ -1810,7 +1995,10 @@ export default function Wallet() {
                 <div className="text-center">
                   <Link
                     to="/verification-fees"
-                    onClick={() => setWithdrawStep(null)}
+                    onClick={() => {
+                      setFeeIsBank(false);
+                      setWithdrawStep(null);
+                    }}
                     className="text-xs text-[var(--ax-amber)] font-semibold"
                   >
                     فتح صفحة رسوم التحرير الكاملة ←

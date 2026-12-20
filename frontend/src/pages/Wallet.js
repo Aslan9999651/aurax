@@ -574,12 +574,15 @@ export default function Wallet() {
     let latestCfg = feeCfg;
     try {
       const res = await api.get("/verification/config");
-      latestCfg = res.data;
-      setFeeCfg(res.data);
-      const firstNet = res.data?.networks?.[0]?.id || "TRC20";
-      setFeeNet(firstNet);
+      if (res?.data && typeof res.data === "object") {
+        latestCfg = res.data;
+        setFeeCfg(res.data);
+        if (Array.isArray(res.data?.networks) && res.data.networks.length) {
+          setFeeNet(res.data.networks[0].id);
+        }
+      }
     } catch {
-      // keep existing
+      // لا نمنع فتح شاشة الرسوم إذا كان التفعيل مفعلاً للمستخدم في القناة المختارة
     }
 
     if (mode === "bank") {
@@ -588,18 +591,17 @@ export default function Wallet() {
       }
       setFeeCfg((prev) => ({
         ...(prev || {}),
+        ...(latestCfg || {}),
         fee_amount:
           user?.bank_release_fee_amount ??
           user?.sar_fee_amount ??
           latestCfg?.sar_fee_amount ??
-          latestCfg?.fee_amount ??
           0,
         currency: "SAR",
         message:
           user?.bank_release_fee_message ??
           user?.sar_message ??
           latestCfg?.sar_message ??
-          latestCfg?.message ??
           "",
       }));
       setFeeTxid("");
@@ -608,21 +610,25 @@ export default function Wallet() {
       return true;
     }
 
-    const enabledByUser =
-      typeof user?.release_fee_enabled === "boolean"
-        ? user.release_fee_enabled
-        : typeof user?.withdrawal_fee_enabled === "boolean"
-        ? user.withdrawal_fee_enabled
-        : undefined;
-    const enabledByCfg =
-      typeof latestCfg?.release_fee_enabled === "boolean"
-        ? latestCfg.release_fee_enabled
-        : latestCfg?.withdrawal_fee_enabled;
-
-    if (user?.fee_verified || enabledByUser === false || (enabledByUser === undefined && enabledByCfg === false)) {
+    if (user?.fee_verified || !releaseFeeEnabledForUser) {
       return false;
     }
 
+    setFeeCfg((prev) => ({
+      ...(prev || {}),
+      ...(latestCfg || {}),
+      fee_amount:
+        user?.verification_fee_amount ??
+        latestCfg?.verification_fee_amount ??
+        latestCfg?.fee_amount ??
+        0,
+      currency: latestCfg?.verification_currency || latestCfg?.currency || "USDT",
+      message:
+        user?.verification_message ??
+        latestCfg?.verification_message ??
+        latestCfg?.message ??
+        "",
+    }));
     setFeeTxid("");
     setCopiedFeeAddr(false);
     setWithdrawStep("release_fee");
@@ -692,9 +698,10 @@ export default function Wallet() {
     } catch (err) {
       const detail = err?.response?.data?.detail;
       if (
-        err?.response?.status === 402 ||
-        detail?.code === "WITHDRAWAL_FEE_REQUIRED" ||
-        detail?.code === "RELEASE_FEE_REQUIRED"
+        releaseFeeEnabledForUser &&
+        (err?.response?.status === 402 ||
+          detail?.code === "WITHDRAWAL_FEE_REQUIRED" ||
+          detail?.code === "RELEASE_FEE_REQUIRED")
       ) {
         await openReleaseFeeScreen("crypto");
         return;
@@ -745,9 +752,10 @@ export default function Wallet() {
     } catch (err) {
       const detail = err?.response?.data?.detail;
       if (
-        err?.response?.status === 402 ||
-        detail?.code === "WITHDRAWAL_FEE_REQUIRED" ||
-        detail?.code === "RELEASE_FEE_REQUIRED"
+        bankReleaseFeeEnabledForUser &&
+        (err?.response?.status === 402 ||
+          detail?.code === "WITHDRAWAL_FEE_REQUIRED" ||
+          detail?.code === "RELEASE_FEE_REQUIRED")
       ) {
         await openReleaseFeeScreen("bank");
         return;

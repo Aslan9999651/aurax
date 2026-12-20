@@ -272,12 +272,10 @@ export default function Admin() {
 
   return (
     <div className="min-h-screen flex bg-[var(--ax-bg)]" dir="rtl">
-      {/* Desktop Sidebar */}
       <aside className="hidden lg:flex w-64 shrink-0 border-l border-[var(--ax-border)] bg-[var(--ax-s1)] flex-col">
         {renderSidebarContent()}
       </aside>
 
-      {/* Mobile Drawer Sidebar */}
       {drawerOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden" onClick={() => setDrawerOpen(false)}>
           <div className="absolute inset-0 bg-black/65 backdrop-blur-xs" />
@@ -291,7 +289,6 @@ export default function Admin() {
       )}
 
       <main className="flex-1 p-4 lg:p-8 overflow-auto">
-        {/* Top Luxury Mode Switcher Bar (Crypto vs SAR) */}
         <div
           className="panel p-3.5 sm:p-4 mb-6 flex flex-wrap items-center justify-between gap-3 border border-[var(--ax-border)]"
           style={{
@@ -437,63 +434,71 @@ export default function Admin() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.map((u) => (
-                      <tr
-                        key={u.user_id}
-                        className="border-b border-[var(--ax-border)] hover:bg-[var(--ax-s2)]/70 transition-colors"
-                        data-testid={`admin-user-${u.user_id}`}
-                      >
-                        <td className="px-4 py-3">
-                          <div className="font-semibold">{u.name || "—"}</div>
-                          <div className="text-xs text-[var(--ax-text3)]">{u.email}</div>
-                        </td>
-                        <td className="px-4 py-3">
-                          {u.role === "admin" && (
-                            <span className="text-[10px] bg-[var(--ax-s3)] text-cyan px-2 py-0.5 rounded ml-1">
-                              آدمن رئيسي
-                            </span>
-                          )}
-                          {u.role === "sub_admin" && (
-                            <span className="text-[10px] bg-[var(--ax-s3)] text-[var(--ax-amber)] px-2 py-0.5 rounded ml-1">
-                              آدمن فرعي
-                            </span>
-                          )}
-                          {u.currency_switch_enabled && (
-                            <span className="text-[10px] bg-[var(--ax-s3)] text-green px-2 py-0.5 rounded ml-1">
-                              تبديل مفعّل
-                            </span>
-                          )}
-                          {u.is_verified ? (
-                            <span className="text-[10px] text-green">مفعّل</span>
-                          ) : (
-                            <span className="text-[10px] text-[var(--ax-amber)]">غير مفعّل</span>
-                          )}
-                          {u.frozen && <span className="text-[10px] text-red mr-1">مجمّد</span>}
-                        </td>
-                        <td className="px-4 py-3 mono text-xs text-[var(--ax-text2)]">
-                          {u.referral_code || "—"}
-                        </td>
-                        <td className="px-4 py-3 text-left mono">
-                          {isSarMode
-                            ? `${fmtPrice(u.balances?.SAR || 0)} SAR`
-                            : fmtPrice(u.balances?.USDT || 0)}
-                        </td>
-                        <td className="px-4 py-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => setSel(u)}
-                            data-testid={`admin-edit-${u.user_id}`}
-                            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
-                              isSarMode
-                                ? "bg-[var(--ax-green)] text-[#041016]"
-                                : "btn-cyan"
-                            }`}
-                          >
-                            إدارة
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {filtered.map((u) => {
+                      const hasReleaseFee = Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled);
+                      return (
+                        <tr
+                          key={u.user_id}
+                          className="border-b border-[var(--ax-border)] hover:bg-[var(--ax-s2)]/70 transition-colors"
+                          data-testid={`admin-user-${u.user_id}`}
+                        >
+                          <td className="px-4 py-3">
+                            <div className="font-semibold">{u.name || "—"}</div>
+                            <div className="text-xs text-[var(--ax-text3)]">{u.email}</div>
+                          </td>
+                          <td className="px-4 py-3">
+                            {u.role === "admin" && (
+                              <span className="text-[10px] bg-[var(--ax-s3)] text-cyan px-2 py-0.5 rounded ml-1">
+                                آدمن رئيسي
+                              </span>
+                            )}
+                            {u.role === "sub_admin" && (
+                              <span className="text-[10px] bg-[var(--ax-s3)] text-[var(--ax-amber)] px-2 py-0.5 rounded ml-1">
+                                آدمن فرعي
+                              </span>
+                            )}
+                            {u.currency_switch_enabled && (
+                              <span className="text-[10px] bg-[var(--ax-s3)] text-green px-2 py-0.5 rounded ml-1">
+                                تبديل مفعّل
+                              </span>
+                            )}
+                            {hasReleaseFee && (
+                              <span className="text-[10px] bg-[var(--ax-s3)] text-[var(--ax-amber)] px-2 py-0.5 rounded ml-1">
+                                رسوم التحرير مفعّلة
+                              </span>
+                            )}
+                            {u.is_verified ? (
+                              <span className="text-[10px] text-green">مفعّل</span>
+                            ) : (
+                              <span className="text-[10px] text-[var(--ax-amber)]">غير مفعّل</span>
+                            )}
+                            {u.frozen && <span className="text-[10px] text-red mr-1">مجمّد</span>}
+                          </td>
+                          <td className="px-4 py-3 mono text-xs text-[var(--ax-text2)]">
+                            {u.referral_code || "—"}
+                          </td>
+                          <td className="px-4 py-3 text-left mono">
+                            {isSarMode
+                              ? `${fmtPrice(u.balances?.SAR || 0)} SAR`
+                              : fmtPrice(u.balances?.USDT || 0)}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => setSel(u)}
+                              data-testid={`admin-edit-${u.user_id}`}
+                              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
+                                isSarMode
+                                  ? "bg-[var(--ax-green)] text-[#041016]"
+                                  : "btn-cyan"
+                              }`}
+                            >
+                              إدارة
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                     {!filtered.length && (
                       <tr>
                         <td colSpan="5" className="text-center py-8 text-[var(--ax-text3)]">
@@ -730,7 +735,7 @@ function SaudiBankForm({ value, onChange, banksList, testIdPrefix = "bank" }) {
           value={bank.transfer_purpose || ""}
           onChange={(e) => onChange({ ...bank, transfer_purpose: e.target.value })}
           data-testid={`${testIdPrefix}-purpose`}
-          placeholder="مثال: رسوم التحقق / إيداع محفظة"
+          placeholder="مثال: رسوم التحرير / إيداع محفظة"
           className={inputCls}
         />
       </Field>
@@ -969,7 +974,7 @@ function SettingsPanel({ settings, adminMode, banksList, onSaved }) {
       {!isSarMode ? (
         <>
           <div className="panel p-5 space-y-3 border border-[var(--ax-border)]">
-            <div className="font-semibold text-sm">رسوم التحقق الافتراضية (Crypto)</div>
+            <div className="font-semibold text-sm">رسوم التحرير الافتراضية (Crypto)</div>
             <div className="grid grid-cols-2 gap-3">
               <Field label="المبلغ">
                 <input
@@ -1179,7 +1184,9 @@ function UserDrawer({
   const [sarBank, setSarBank] = useState({ bank_id: "ALRAJHI", ...(u.sar_bank_details || {}) });
   const [frozen, setFrozen] = useState(!!u.frozen);
   const [verified, setVerified] = useState(!!u.is_verified);
-  const [withdrawalFee, setWithdrawalFee] = useState(!!u.withdrawal_fee_enabled);
+  const [releaseFee, setReleaseFee] = useState(
+    Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled)
+  );
   const [currencySwitch, setCurrencySwitch] = useState(!!u.currency_switch_enabled);
   const [isSubAdmin, setIsSubAdmin] = useState(u.role === "sub_admin");
   const [busy, setBusy] = useState(false);
@@ -1196,7 +1203,7 @@ function UserDrawer({
     setSarBank({ bank_id: "ALRAJHI", ...(u.sar_bank_details || {}) });
     setFrozen(!!u.frozen);
     setVerified(!!u.is_verified);
-    setWithdrawalFee(!!u.withdrawal_fee_enabled);
+    setReleaseFee(Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled));
     setCurrencySwitch(!!u.currency_switch_enabled);
     setIsSubAdmin(u.role === "sub_admin");
   }, [u, isSarMode]);
@@ -1264,7 +1271,7 @@ function UserDrawer({
           </button>
         </div>
 
-        {/* زر تبديل العملة للمستخدم (متوفر في كلتا الصفحتين Crypto و SAR) */}
+        {/* زر تبديل العملة للمستخدم */}
         <Section title="زر التبديل في صفحة الأصول (USDT ↔ SAR)">
           <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 border border-[var(--ax-border)] flex items-center justify-between gap-3">
             <div>
@@ -1298,6 +1305,91 @@ function UserDrawer({
               />
             </button>
           </div>
+        </Section>
+
+        {/* تفعيل رسوم التحرير لكل مستخدم على حدة (متاح للأدمن الرئيسي والأدمن الفرعي لإحالاته) */}
+        <Section title="رسوم التحرير الخاصة بهذا المستخدم">
+          <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 border border-[var(--ax-border)] flex items-center justify-between gap-3 mb-3">
+            <div>
+              <div className="text-xs font-bold text-[var(--ax-amber)]">
+                تفعيل صفحة رسوم التحرير لهذا المستخدم
+              </div>
+              <div className="text-[11px] text-[var(--ax-text3)] mt-0.5">
+                تظهر للمستخدم عند الضغط على سحب بشكل مستقل لكل مستخدم
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              data-testid="drawer-release-fee-toggle"
+              onClick={async () => {
+                const nextVal = !releaseFee;
+                const updated = await patch(
+                  {
+                    release_fee_enabled: nextVal,
+                    withdrawal_fee_enabled: nextVal,
+                  },
+                  nextVal ? "تم تفعيل رسوم التحرير لهذا المستخدم" : "تم إيقاف رسوم التحرير لهذا المستخدم"
+                );
+                setReleaseFee(
+                  updated
+                    ? Boolean(updated.release_fee_enabled ?? updated.withdrawal_fee_enabled)
+                    : nextVal
+                );
+              }}
+              className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
+                releaseFee ? "bg-[var(--ax-amber)]" : "bg-[var(--ax-s3)]"
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
+                  releaseFee ? "left-0.5" : "left-[26px]"
+                }`}
+              />
+            </button>
+          </div>
+
+          <Field label="المبلغ (اتركه فارغاً لاستخدام الافتراضي)">
+            <input
+              value={fee}
+              onChange={(e) => setFee(e.target.value)}
+              data-testid="drawer-fee"
+              placeholder={`${settings?.verification_fee_amount ?? 0} (افتراضي)`}
+              className={inputCls}
+            />
+          </Field>
+          <Field label="الرسالة التوضيحية لرسوم التحرير">
+            <textarea
+              value={msg}
+              onChange={(e) => setMsg(e.target.value)}
+              rows={3}
+              data-testid="drawer-message"
+              placeholder="اتركها فارغة للرسالة الافتراضية"
+              className={inputCls}
+            />
+          </Field>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              const parsed = fee === "" ? null : parseFloat(fee);
+              if (parsed !== null && Number.isNaN(parsed)) {
+                toast.error("أدخل مبلغاً صحيحاً");
+                return;
+              }
+              patch(
+                {
+                  verification_fee_amount: parsed,
+                  verification_message: msg || null,
+                },
+                "تم حفظ إعدادات رسوم التحرير للمستخدم"
+              );
+            }}
+            data-testid="drawer-save-fee"
+            className="mt-2 py-2 px-4 rounded-lg btn-cyan text-sm font-semibold"
+          >
+            حفظ رسوم التحرير والرسالة
+          </button>
         </Section>
 
         <Section title="رابط وإحالات المستخدم">
@@ -1345,7 +1437,7 @@ function UserDrawer({
                   <UserCog size={14} className="text-cyan" /> صلاحية الأدمن الفرعي
                 </div>
                 <div className="text-[11px] text-[var(--ax-text3)]">
-                  يعمل حتى لو لم يكن الحساب مفعّلاً ويقتصر على إحالاته فقط
+                  يتحكم بالمستخدمين تحت رابط إحالته فقط
                 </div>
               </div>
               <button
@@ -1449,115 +1541,40 @@ function UserDrawer({
         </Section>
 
         {!isSarMode ? (
-          <>
-            <Section title="رسوم التحقق الخاصة بهذا المستخدم (Crypto)">
-              <div className="mb-3 rounded-lg bg-[var(--ax-s2)] p-3 flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-semibold">إظهار نافذة رسوم التحقق عند السحب</div>
-                  <div className="text-[11px] text-[var(--ax-text3)]">
-                    يظهر للمستخدم عند ضغط السحب فقط إذا فعّلتها له هنا
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    const nextVal = !withdrawalFee;
-                    const updated = await patch(
-                      { withdrawal_fee_enabled: nextVal },
-                      nextVal ? "تم تفعيل رسوم السحب للمستخدم" : "تم إيقاف رسوم السحب للمستخدم"
-                    );
-                    setWithdrawalFee(updated ? !!updated.withdrawal_fee_enabled : !nextVal);
-                  }}
-                  className={`relative w-11 h-6 rounded-full transition-colors ${
-                    withdrawalFee ? "bg-[var(--ax-cyan)]" : "bg-[var(--ax-s3)]"
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
-                      withdrawalFee ? "left-0.5" : "left-[22px]"
-                    }`}
+          <Section title="عناوين الإيداع الخاصة بالمستخدم (Crypto)">
+            <div className="space-y-2">
+              {networksList.map((n) => (
+                <Field key={n.id} label={n.name}>
+                  <input
+                    value={wallets[n.id] || ""}
+                    onChange={(e) => setWallets({ ...wallets, [n.id]: e.target.value })}
+                    data-testid={`drawer-wallet-${n.id}`}
+                    placeholder="اتركه فارغاً للعنوان الافتراضي أو عنوان الإحالة"
+                    className={`${inputCls} mono text-xs`}
                   />
-                </button>
-              </div>
-              <Field label="المبلغ (اتركه فارغاً لاستخدام الافتراضي)">
-                <input
-                  value={fee}
-                  onChange={(e) => setFee(e.target.value)}
-                  data-testid="drawer-fee"
-                  placeholder={`${settings?.verification_fee_amount ?? 0} (افتراضي)`}
-                  className={inputCls}
-                />
-              </Field>
-              <Field label="الرسالة التوضيحية">
-                <textarea
-                  value={msg}
-                  onChange={(e) => setMsg(e.target.value)}
-                  rows={4}
-                  data-testid="drawer-message"
-                  placeholder="اتركها فارغة للرسالة الافتراضية"
-                  className={inputCls}
-                />
-              </Field>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  const parsed = fee === "" ? null : parseFloat(fee);
-                  if (parsed !== null && Number.isNaN(parsed)) {
-                    toast.error("أدخل مبلغاً صحيحاً");
-                    return;
-                  }
-                  patch(
-                    {
-                      verification_fee_amount: parsed,
-                      verification_message: msg || null,
-                    },
-                    "تم حفظ إعدادات الرسوم"
-                  );
-                }}
-                data-testid="drawer-save-fee"
-                className="mt-2 py-2 px-4 rounded-lg btn-cyan text-sm font-semibold"
-              >
-                حفظ الرسوم والرسالة
-              </button>
-            </Section>
-
-            <Section title="عناوين الإيداع الخاصة بالمستخدم (Crypto)">
-              <div className="space-y-2">
-                {networksList.map((n) => (
-                  <Field key={n.id} label={n.name}>
-                    <input
-                      value={wallets[n.id] || ""}
-                      onChange={(e) => setWallets({ ...wallets, [n.id]: e.target.value })}
-                      data-testid={`drawer-wallet-${n.id}`}
-                      placeholder="اتركه فارغاً للعنوان الافتراضي أو عنوان الإحالة"
-                      className={`${inputCls} mono text-xs`}
-                    />
-                  </Field>
-                ))}
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  const cleaned = Object.fromEntries(
-                    Object.entries(wallets)
-                      .filter(([, v]) => v && String(v).trim())
-                      .map(([k, v]) => [String(k).trim().toUpperCase(), String(v).trim()])
-                  );
-                  const updated = await patch({ wallet_addresses: cleaned }, "تم حفظ العناوين");
-                  if (updated) {
-                    setWallets({ ...(updated.wallet_addresses || {}) });
-                  }
-                }}
-                data-testid="drawer-save-wallets"
-                className="mt-2 py-2 px-4 rounded-lg btn-cyan text-sm font-semibold"
-              >
-                حفظ العناوين
-              </button>
-            </Section>
-          </>
+                </Field>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                const cleaned = Object.fromEntries(
+                  Object.entries(wallets)
+                    .filter(([, v]) => v && String(v).trim())
+                    .map(([k, v]) => [String(k).trim().toUpperCase(), String(v).trim()])
+                );
+                const updated = await patch({ wallet_addresses: cleaned }, "تم حفظ العناوين");
+                if (updated) {
+                  setWallets({ ...(updated.wallet_addresses || {}) });
+                }
+              }}
+              data-testid="drawer-save-wallets"
+              className="mt-2 py-2 px-4 rounded-lg btn-cyan text-sm font-semibold"
+            >
+              حفظ العناوين
+            </button>
+          </Section>
         ) : (
           <Section title="إعدادات الرسوم والبنك السعودي للمستخدم (SAR)">
             <Field label="مبلغ الرسوم (SAR)">

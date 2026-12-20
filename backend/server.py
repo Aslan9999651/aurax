@@ -1,12 +1,15 @@
 from dotenv import load_dotenv
 from pathlib import Path
 import os
+import re
 import json
 import uuid
 import random
 import asyncio
 import logging
 import time
+from html import unescape
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List
 import bcrypt
@@ -799,7 +802,48 @@ async def fetch_ohlc(coin_id: str, days: int) -> List[list]:
 
 # ================================================================== MEXC HOME FEED
 _MEXC_FEED_CACHE = {"ts": 0.0, "payload": None}
-MEXC_FEED_TTL = 60.0
+MEXC_FEED_TTL = 45.0
+
+
+def _strip_html(raw: str) -> str:
+    clean = re.sub(r"<[^>]+>", " ", unescape(raw or ""))
+    return re.sub(r"\s+", " ", clean).strip()
+
+
+def _parse_rss_or_atom(xml_text: str, limit: int = 8) -> List[dict]:
+    items = []
+    if not xml_text or "<" not in xml_text:
+        return items
+    try:
+        root = ET.fromstring(xml_text)
+    except Exception:
+        return items
+
+    for el in root.iter():
+        tag = el.tag.split("}")[-1].lower()
+        if tag not in ("item", "entry"):
+            continue
+        title = ""
+        summary = ""
+        pub_date = ""
+        for child in el:
+            ctag = child.tag.split("}")[-1].lower()
+            txt = "".join(child.itertext()).strip()
+            if ctag == "title" and not title:
+                title = _strip_html(txt)
+            elif ctag in ("description", "summary", "content") and not summary:
+                summary = _strip_html(txt)[:180]
+            elif ctag in ("pubdate", "published", "updated") and not pub_date:
+                pub_date = txt[:16]
+        if title:
+            items.append({
+                "title": title,
+                "summary": summary or "تحديث منشور عبر قنوات MEXC الرسمية.",
+                "time": pub_date or "مباشر",
+            })
+        if len(items) >= limit:
+            break
+    return items
 
 
 @api_router.get("/mexc/home-feed")
@@ -811,54 +855,116 @@ async def mexc_home_feed():
     tickers = []
     listings = []
     articles = []
+    seen_titles = set()
 
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-        "Accept": "application/json, text/plain, */*",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "application/json, text/html, application/xhtml+xml, application/xml;q=0.9, */*;q=0.8",
+        "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
+        "Referer": "https://www.mexc.com/",
     }
 
-    async with httpx.AsyncClient(timeout=8.0, headers=headers) as client:
-        try:
-            ann_resp = await client.get(
-                "https://www.mexc.com/api/platform/support/v2/announcements",
-                params={"page": 1, "limit": 8},
-            )
-            if ann_resp.status_code == 200:
-                data_json = ann_resp.json()
-                raw_items = (
-                    (data_json.get("data") or {}).get("list")
-                    or (data_json.get("data") or {}).get("items")
-                    or (data_json.get("data") if isinstance(data_json.get("data"), list) else [])
-                    or []
-                )
-                if isinstance(raw_items, list):
-                    for idx, item in enumerate(raw_items[:6]):
-                        title = str((item or {}).get("title") or (item or {}).get("name") or "").strip()
-                        if not title:
-                            continue
-                        tickers.append({
-                            "id": f"mexc-ann-tk-{idx}",
-                            "textAr": f"MEXC: {title}",
-                            "textEn": f"MEXC: {title}",
-                            "target": "/markets",
-                        })
-                        articles.append({
-                            "id": f"mexc-ann-{idx}",
-                            "category": "notices" if ("notice" in title.lower() or "إشعار" in title) else "news",
-                            "tag": "ترند" if idx < 2 else ("الأحدث" if idx < 4 else "مميز"),
-                            "timeAr": "MEXC مباشر",
-                            "timeEn": "MEXC Live",
-                            "badgeAr": "MEXC إعلان",
-                            "badgeEn": "MEXC NOTICE",
-                            "titleAr": title,
-                            "titleEn": title,
-                            "summaryAr": str((item or {}).get("summary") or "تحديث رسمي صادر عن منصة MEXC."),
-                            "summaryEn": str((item or {}).get("summary") or "Official update from MEXC."),
-                            "pair": "BTC",
-                            "target": "/markets",
-                        })
-        except Exception:
-            pass
+    def add_news_article(
+        title: str,
+        summary: str = "",
+        time_label: str = "مباشر",
+        category: str = "news",
+        tag: str = "ترند",
+        badge_ar: str = "أخبار",
+        badge_en: str = "NEWS",
+        pair: str = "BTC",
+        target: str = "/markets",
+    ):
+        t = _strip_html(title)
+        if not t or t.lower() in seen_titles:
+            return
+        seen_titles.add(t.lower())
+        s_txt = _strip_html(summary) or "تحديث مباشر من قنوات وأسواق MEXC."
+        articles.append({
+            "id": f"mexc-art-{uuid.uuid4().hex[:8]}",
+            "category": category,
+            "tag": tag,
+            "timeAr": time_label,
+            "timeEn": time_label,
+            "badgeAr": badge_ar,
+            "badgeEn": badge_en,
+            "titleAr": t,
+            "titleEn": t,
+            "summaryAr": s_txt,
+            "summaryEn": s_txt,
+            "pair": pair,
+            "target": target,
+        })
+        tickers.append({
+            "id": f"mexc-tk-{uuid.uuid4().hex[:8]}",
+            "textAr": t,
+            "textEn": t,
+            "target": target,
+        })
+
+    async with httpx.AsyncClient(timeout=8.0, headers=headers, follow_redirects=True) as client:
+        for url in [
+            "https://www.mexc.com/api/platform/support/v2/announcements?page=1&limit=10",
+            "https://www.mexc.com/support/api/v1/announcements?page=1&limit=10",
+        ]:
+            try:
+                resp = await client.get(url)
+                if resp.status_code == 200:
+                    data_json = resp.json()
+                    raw_items = (
+                        (data_json.get("data") or {}).get("list")
+                        or (data_json.get("data") or {}).get("items")
+                        or (data_json.get("data") if isinstance(data_json.get("data"), list) else [])
+                        or []
+                    )
+                    if isinstance(raw_items, list):
+                        for idx, item in enumerate(raw_items[:6]):
+                            title = str((item or {}).get("title") or (item or {}).get("name") or "").strip()
+                            if not title:
+                                continue
+                            is_notice = any(k in title.lower() for k in ("notice", "delist", "maintenance", "إشعار", "صيانة"))
+                            add_news_article(
+                                title=title,
+                                summary=str((item or {}).get("summary") or "إعلان منشور في مركز إعلانات MEXC."),
+                                time_label="مباشر",
+                                category="notices" if is_notice else "news",
+                                tag="ترند" if idx < 2 else ("الأحدث" if idx < 4 else "مميز"),
+                                badge_ar="إشعارات" if is_notice else "أخبار",
+                                badge_en="NOTICES" if is_notice else "NEWS",
+                                pair="BTC",
+                                target="/markets",
+                            )
+                    if articles:
+                        break
+            except Exception:
+                continue
+
+        if not articles:
+            for feed_url in [
+                "https://blog.mexc.com/feed/",
+                "https://www.mexc.com/announcements/rss",
+                "https://www.mexc.com/support/rss",
+            ]:
+                try:
+                    f_resp = await client.get(feed_url)
+                    if f_resp.status_code == 200 and f_resp.text:
+                        parsed = _parse_rss_or_atom(f_resp.text, limit=6)
+                        for idx, p in enumerate(parsed):
+                            add_news_article(
+                                title=p["title"],
+                                summary=p["summary"],
+                                time_label=p["time"],
+                                category="news",
+                                tag="ترند" if idx < 2 else ("الأحدث" if idx < 4 else "مميز"),
+                                badge_ar="أخبار",
+                                badge_en="NEWS",
+                                pair="BTC",
+                                target="/markets",
+                            )
+                        if articles:
+                            break
+                except Exception:
+                    continue
 
         try:
             t_resp = await client.get("https://api.mexc.com/api/v3/ticker/24hr")
@@ -870,9 +976,9 @@ async def mexc_home_feed():
                 ]
                 top_movers = sorted(
                     usdt_pairs,
-                    key=lambda x: float((x or {}).get("priceChangePercent") or 0),
+                    key=lambda x: abs(float((x or {}).get("priceChangePercent") or 0)),
                     reverse=True,
-                )[:5]
+                )[:6]
 
                 for idx, item in enumerate(top_movers[:3]):
                     sym = str(item["symbol"]).replace("USDT", "")
@@ -885,50 +991,26 @@ async def mexc_home_feed():
                         "target": f"/spot?symbol={sym}",
                     })
 
-                for idx, item in enumerate(top_movers[:3]):
+                for idx, item in enumerate(top_movers[:4]):
                     sym = str(item["symbol"]).replace("USDT", "")
                     pct = float(item.get("priceChangePercent") or 0)
                     price = float(item.get("lastPrice") or 0)
+                    vol = float(item.get("quoteVolume") or 0)
                     sign = "+" if pct >= 0 else ""
-                    tickers.append({
-                        "id": f"mexc-mkt-tk-{idx}",
-                        "textAr": f"MEXC {sym}/USDT ({sign}{pct:.2f}%) — السعر {price:g}",
-                        "textEn": f"MEXC {sym}/USDT ({sign}{pct:.2f}%) — Price {price:g}",
-                        "target": f"/spot?symbol={sym}",
-                    })
-                    articles.append({
-                        "id": f"mexc-lst-art-{idx}",
-                        "category": "listings",
-                        "tag": "الأحدث",
-                        "timeAr": "مباشر",
-                        "timeEn": "Live",
-                        "badgeAr": "MEXC إدراج",
-                        "badgeEn": "MEXC LISTING",
-                        "titleAr": f"تحرك زوج {sym}/USDT على MEXC بنسبة {sign}{pct:.2f}%",
-                        "titleEn": f"MEXC {sym}/USDT move at {sign}{pct:.2f}%",
-                        "summaryAr": f"متابعة فورية لزوج {sym}/USDT وحجم التداول والسيولة.",
-                        "summaryEn": f"Real-time tracking for {sym}/USDT volume and liquidity.",
-                        "pair": sym if sym in {"BTC", "ETH", "SOL", "BNB", "XRP", "DOGE"} else "BTC",
-                        "target": f"/spot?symbol={sym}",
-                    })
+                    headline = f"حركة زوج {sym}/USDT ({sign}{pct:.2f}%) عند السعر {price:g}"
+                    add_news_article(
+                        title=headline,
+                        summary=f"حجم التداول خلال 24 ساعة بلغ {vol:,.0f} USDT على زوج {sym}/USDT.",
+                        time_label="24h",
+                        category="listings" if idx == 0 else "news",
+                        tag="الأحدث" if idx % 2 == 1 else "ترند",
+                        badge_ar="إدراجات" if idx == 0 else "أخبار",
+                        badge_en="LISTINGS" if idx == 0 else "NEWS",
+                        pair=sym if sym in {"BTC", "ETH", "SOL", "BNB", "XRP", "DOGE"} else "BTC",
+                        target=f"/spot?symbol={sym}",
+                    )
         except Exception:
             pass
-
-    if not tickers:
-        tickers = [
-            {
-                "id": "mexc-tk-1",
-                "textAr": "MEXC إشعار: متابعة الإدراجات الجديدة وتنبيهات التداول الفوري والعقود",
-                "textEn": "MEXC Notice: Live tracking for new listings, spot & futures alerts",
-                "target": "/markets",
-            },
-            {
-                "id": "mexc-tk-2",
-                "textAr": "MEXC أخبار: تحديثات السيولة وحركة الأزواج الأكثر نشاطاً اليوم",
-                "textEn": "MEXC News: Liquidity updates and most active pairs today",
-                "target": "/futures?symbol=BTC",
-            },
-        ]
 
     if not listings:
         listings = [
@@ -938,53 +1020,28 @@ async def mexc_home_feed():
         ]
 
     if not articles:
-        articles = [
-            {
-                "id": "mexc-n1",
-                "category": "news",
-                "tag": "ترند",
-                "timeAr": "مباشر",
-                "timeEn": "Live",
-                "badgeAr": "MEXC أخبار",
-                "badgeEn": "MEXC NEWS",
-                "titleAr": "آخر أخبار السوق والسيولة على المنصة",
-                "titleEn": "Latest platform market and liquidity updates",
-                "summaryAr": "تغذية إخبارية وإعلانية متجددة مرتبطة بمصدر MEXC مباشرة داخل الصفحة الرئيسية.",
-                "summaryEn": "Live news and announcements synced from MEXC directly on Home.",
-                "pair": "BTC",
-                "target": "/futures?symbol=BTC",
-            },
-            {
-                "id": "mexc-n2",
-                "category": "listings",
-                "tag": "الأحدث",
-                "timeAr": "جديد",
-                "timeEn": "New",
-                "badgeAr": "MEXC إدراجات",
-                "badgeEn": "MEXC LISTINGS",
-                "titleAr": "أحدث الإدراجات وأزواج التداول الجديدة",
-                "titleEn": "Latest token listings and newly added trading pairs",
-                "summaryAr": "استعراض سريع للأصول المضافة حديثاً وحركتها اللحظية.",
-                "summaryEn": "Quick view of newly added assets and their live momentum.",
-                "pair": "ETH",
-                "target": "/spot?symbol=ETH",
-            },
-            {
-                "id": "mexc-n3",
-                "category": "notices",
-                "tag": "مميز",
-                "timeAr": "إشعار",
-                "timeEn": "Notice",
-                "badgeAr": "MEXC إشعارات",
-                "badgeEn": "MEXC NOTICES",
-                "titleAr": "إشعارات النظام وحملات التداول والإعلانات الرسمية",
-                "titleEn": "Official notices, trading campaigns, and system alerts",
-                "summaryAr": "تنبيهات مستمرة في الشريط المتحرك وفي تبويب الإشعارات.",
-                "summaryEn": "Continuous alerts in the moving bar and Notices tab.",
-                "pair": "SOL",
-                "target": "/futures?symbol=SOL",
-            },
-        ]
+        add_news_article(
+            title="متابعة حركة الأزواج الفورية والسيولة اليومية",
+            summary="عرض مستمر لأبرز تحركات الأزواج والتنبيهات في الصفحة الرئيسية.",
+            time_label="مباشر",
+            category="news",
+            tag="ترند",
+            badge_ar="أخبار",
+            badge_en="NEWS",
+            pair="BTC",
+            target="/futures?symbol=BTC",
+        )
+        add_news_article(
+            title="تنبيهات النظام وتحديثات السوق",
+            summary="متابعة الإشعارات الفورية وأحدث الإدراجات من مكان واحد.",
+            time_label="إشعار",
+            category="notices",
+            tag="مميز",
+            badge_ar="إشعارات",
+            badge_en="NOTICES",
+            pair="ETH",
+            target="/markets",
+        )
 
     payload = {
         "tickers": tickers,

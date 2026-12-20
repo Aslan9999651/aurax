@@ -15,16 +15,20 @@
         <link rel="apple-touch-icon" sizes="512x512" href="%PUBLIC_URL%/icon-512.png" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-        <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@600;700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+        <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
         <title>AuraX | تداول</title>
         <script>
           (function () {
             try {
-              var savedTheme = localStorage.getItem("aurax_theme_mode");
+              var savedTheme = localStorage.getItem("aurax_theme_mode") || localStorage.getItem("aurax_theme");
               var theme = savedTheme === "light" ? "light" : "dark";
               document.documentElement.setAttribute("data-theme", theme);
               if (theme === "dark") document.documentElement.classList.add("dark");
               else document.documentElement.classList.remove("dark");
+              var savedLang = localStorage.getItem("aurax_lang");
+              var lang = savedLang === "en" ? "en" : "ar";
+              document.documentElement.setAttribute("lang", lang);
+              document.documentElement.setAttribute("dir", lang === "en" ? "ltr" : "rtl");
             } catch (e) {}
           })();
         </script>

@@ -236,6 +236,12 @@ export default function Futures() {
   const [showStepModal, setShowStepModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
+  const [showTransferModal, setShowTransferModal] = useState(false);
+  const [transferFrom, setTransferFrom] = useState("futures");
+  const [transferTo, setTransferTo] = useState("spot");
+  const [transferAmount, setTransferAmount] = useState("");
+  const [transferring, setTransferring] = useState(false);
+
   const [activeTab, setActiveTab] = useState("positions");
   const [positions, setPositions] = useState([]);
   const [openOrders, setOpenOrders] = useState([]);
@@ -279,7 +285,26 @@ export default function Futures() {
   const chg = Number(selectedCoin?.price_change_percentage_24h || 0);
   const pairLabel = `${symbolUpper}${isSar ? "SAR" : "USDT"}`;
   const quoteLabel = isSar ? "SAR" : "USDT";
-  const availableUsdt = Number(user?.balances?.USDT ?? 0);
+
+  // رصيد العقود الآجلة فقط (منفصل عن رصيد الفوري العام)
+  const futuresBalances = useMemo(() => {
+    if (user?.futures_balances && typeof user.futures_balances === "object") {
+      return user.futures_balances;
+    }
+    return {};
+  }, [user]);
+
+  const spotBalances = useMemo(() => {
+    if (user?.spot_balances && typeof user.spot_balances === "object" && Object.keys(user.spot_balances).length > 0) {
+      return user.spot_balances;
+    }
+    if (user?.futures_balances && typeof user.futures_balances === "object") {
+      return {};
+    }
+    return user?.balances || {};
+  }, [user]);
+
+  const availableUsdt = Number(futuresBalances?.USDT ?? 0);
   const availableDisplay = convertVal(availableUsdt);
   const levNum = Math.max(1, parseInt(String(leverage).replace(/x/i, ""), 10) || 20);
 
@@ -427,7 +452,7 @@ export default function Futures() {
 
     const asksArr = rawAsks.map((r, idx) => {
       const sizeRatio = (r.amount / maxAskAmt) * 58;
-      const flowShift = ((sellPct - 50) * 0.35);
+      const flowShift = (sellPct - 50) * 0.35;
       const waveMotion = Math.sin(waveTick * 0.45 + idx * 1.1) * 7;
       const depthPct = Math.min(96, Math.max(16, Math.round(24 + sizeRatio + flowShift + waveMotion)));
       return { ...r, depthPct };
@@ -435,7 +460,7 @@ export default function Futures() {
 
     const bidsArr = rawBids.map((r, idx) => {
       const sizeRatio = (r.amount / maxBidAmt) * 58;
-      const flowShift = ((buyPct - 50) * 0.35);
+      const flowShift = (buyPct - 50) * 0.35;
       const waveMotion = Math.cos(waveTick * 0.45 + idx * 1.1) * 7;
       const depthPct = Math.min(96, Math.max(16, Math.round(24 + sizeRatio + flowShift + waveMotion)));
       return { ...r, depthPct };
@@ -452,13 +477,65 @@ export default function Futures() {
   const handlePercent = (pct) => {
     setSliderPct(pct);
     if (!availableUsdt || availableUsdt <= 0) {
-      toast.error(isEn ? `Available ${quoteLabel} balance is 0.00` : `رصيد ${quoteLabel} المتاح 0.00`);
+      toast.error(isEn ? `Available futures ${quoteLabel} balance is 0.00` : `رصيد العقود ${quoteLabel} المتاح 0.00`);
       return;
     }
     if (execPriceUsdt > 0) {
       const usdtAlloc = (availableUsdt * pct) / 100;
       const coinQty = (usdtAlloc * levNum) / execPriceUsdt;
       setAmount(coinQty.toFixed(4));
+    }
+  };
+
+  const openTransferDialog = () => {
+    if (!user) {
+      navigate("/login");
+      return;
+    }
+    setTransferFrom("futures");
+    setTransferTo("spot");
+    setTransferAmount("");
+    setShowTransferModal(true);
+  };
+
+  const getSourceTransferUsdt = () => {
+    if (transferFrom === "futures") {
+      return Number(futuresBalances?.USDT ?? 0);
+    }
+    return Number(spotBalances?.USDT ?? 0);
+  };
+
+  const handleConfirmTransfer = async () => {
+    const rawAmt = parseFloat(transferAmount);
+    if (!Number.isFinite(rawAmt) || rawAmt <= 0) {
+      toast.error(isEn ? "Please enter a valid amount greater than 0" : "يرجى إدخال مبلغ صحيح أكبر من صفر");
+      return;
+    }
+    const usdtAmt = isSar ? rawAmt / sarRate : rawAmt;
+    setTransferring(true);
+    try {
+      await api.post("/wallet/transfer", {
+        from_account: transferFrom,
+        to_account: transferTo,
+        currency: "USDT",
+        amount: usdtAmt,
+      });
+      if (typeof refresh === "function") {
+        await refresh();
+      }
+      toast.success(
+        isEn
+          ? "Transferred between Futures and Spot successfully"
+          : "تم التحويل بين العقود والفوري بنجاح"
+      );
+      setShowTransferModal(false);
+      setTransferAmount("");
+    } catch (err) {
+      toast.error(
+        apiErr(err?.response?.data?.detail || (isEn ? "Transfer failed" : "تعذر إتمام التحويل"))
+      );
+    } finally {
+      setTransferring(false);
     }
   };
 
@@ -868,13 +945,14 @@ export default function Futures() {
                 <span className="text-[var(--ax-text3)]">{isEn ? "Avail" : "متاح"}</span>
                 <button
                   type="button"
-                  onClick={() => navigate("/wallet")}
+                  onClick={openTransferDialog}
+                  aria-label={isEn ? "Transfer between Futures and Spot" : "تحويل بين العقود والفوري"}
                   className="w-4 h-4 rounded-full bg-[var(--ax-amber)] text-[#1E2329] inline-flex items-center justify-center text-[10px] font-extrabold"
                 >
                   +
                 </button>
                 <span className="mono font-bold text-[var(--ax-text)]">
-                  {availableDisplay > 0 ? availableDisplay.toFixed(2) : "--"}
+                  {availableDisplay > 0 ? availableDisplay.toFixed(2) : "0.00"}
                 </span>
               </div>
             </div>
@@ -1385,6 +1463,114 @@ export default function Futures() {
           </span>
         </button>
       </div>
+
+      {/* نافذة التحويل بين العقود والفوري */}
+      {showTransferModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setShowTransferModal(false)}
+        >
+          <div
+            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-sm p-4 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2">
+              <h3 className="font-bold text-sm">
+                {isEn ? "Transfer Futures ↔ Spot" : "تحويل بين العقود والفوري"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowTransferModal(false)}
+                className="text-[var(--ax-text3)]"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--ax-text3)]">{isEn ? "From" : "من"}</span>
+                <span className="font-bold text-[var(--ax-text)]">
+                  {transferFrom === "futures"
+                    ? isEn
+                      ? "Futures Wallet"
+                      : "محفظة العقود الآجلة"
+                    : isEn
+                    ? "Spot Wallet"
+                    : "محفظة التداول الفوري"}
+                </span>
+              </div>
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTransferFrom((prev) => (prev === "futures" ? "spot" : "futures"));
+                    setTransferTo((prev) => (prev === "spot" ? "futures" : "spot"));
+                    setTransferAmount("");
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-amber)] font-bold text-[11px]"
+                >
+                  {isEn ? "Switch Direction ⇅" : "تبديل الاتجاه ⇅"}
+                </button>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--ax-text3)]">{isEn ? "To" : "إلى"}</span>
+                <span className="font-bold text-[var(--ax-text)]">
+                  {transferTo === "spot"
+                    ? isEn
+                      ? "Spot Wallet"
+                      : "محفظة التداول الفوري"
+                    : isEn
+                    ? "Futures Wallet"
+                    : "محفظة العقود الآجلة"}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-[var(--ax-text2)]">
+              <span>{isEn ? "Available:" : "الرصيد المتاح:"}</span>
+              <span className="font-bold mono text-[var(--ax-text)]">
+                {convertVal(getSourceTransferUsdt()).toFixed(2)} {quoteLabel}
+              </span>
+            </div>
+
+            <div className="bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+              <input
+                type="number"
+                step="any"
+                placeholder={isEn ? `Amount (${quoteLabel})` : `أدخل المبلغ (${quoteLabel})`}
+                value={transferAmount}
+                onChange={(e) => setTransferAmount(e.target.value)}
+                className="w-full bg-transparent text-xs font-bold mono outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setTransferAmount(convertVal(getSourceTransferUsdt()).toFixed(2))
+                }
+                className="text-[11px] font-bold text-[var(--ax-amber)] shrink-0"
+              >
+                {isEn ? "MAX" : "الحد الأقصى"}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={transferring}
+              onClick={handleConfirmTransfer}
+              className="w-full py-2.5 rounded-xl bg-[var(--ax-amber)] text-[#1E2329] font-extrabold text-xs"
+            >
+              {transferring
+                ? isEn
+                  ? "Transferring..."
+                  : "جارٍ التحويل..."
+                : isEn
+                ? "Confirm Transfer"
+                : "تأكيد التحويل"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {showCoinModal && (
         <div

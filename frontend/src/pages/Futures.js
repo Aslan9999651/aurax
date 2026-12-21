@@ -264,6 +264,7 @@ export default function Futures() {
   const levNum = Math.max(1, parseInt(String(leverage).replace(/x/i, ""), 10) || 20);
 
   useEffect(() => {
+    setLiveDepth({ bids: [], asks: [] });
     const pairLower = `${symbolUpper.toLowerCase()}usdt`;
     const dWs = new WebSocket(`wss://stream.binance.com:9443/ws/${pairLower}@depth10@100ms`);
     depthWsRef.current = dWs;
@@ -381,19 +382,43 @@ export default function Futures() {
 
   const { asks, bids, buyRatioPct, sellRatioPct } = useMemo(() => {
     const stepUnit = Math.max(0.0001, livePrice * 0.00003);
-    const asksArr = Array.from({ length: 5 }, (_, idx) => {
+    const rawAsks = Array.from({ length: 5 }, (_, idx) => {
       const wsRow = liveDepth.asks[4 - idx];
       const p = wsRow ? parseFloat(wsRow[0]) : livePrice + (5 - idx) * stepUnit;
       const amt = wsRow ? parseFloat(wsRow[1]) : 0.05 + idx * 0.14;
-      return { price: convertVal(p), amount: amt };
+      return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
     });
 
-    const bidsArr = Array.from({ length: 5 }, (_, idx) => {
+    const rawBids = Array.from({ length: 5 }, (_, idx) => {
       const wsRow = liveDepth.bids[idx];
       const p = wsRow ? parseFloat(wsRow[0]) : Math.max(0.00001, livePrice - (idx + 1) * stepUnit);
       const amt = wsRow ? parseFloat(wsRow[1]) : 0.06 + idx * 0.16;
-      return { price: convertVal(p), amount: amt };
+      return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
     });
+
+    let askCum = 0;
+    const asksWithCum = rawAsks.map((r) => {
+      askCum += r.amount;
+      return { ...r, cum: askCum };
+    });
+    const maxAskCum = Math.max(0.0001, askCum);
+
+    let bidCum = 0;
+    const bidsWithCum = rawBids.map((r) => {
+      bidCum += r.amount;
+      return { ...r, cum: bidCum };
+    });
+    const maxBidCum = Math.max(0.0001, bidCum);
+
+    const asksArr = asksWithCum.map((r) => ({
+      ...r,
+      depthPct: Math.min(100, Math.max(8, Math.round((r.cum / maxAskCum) * 100))),
+    }));
+
+    const bidsArr = bidsWithCum.map((r) => ({
+      ...r,
+      depthPct: Math.min(100, Math.max(8, Math.round((r.cum / maxBidCum) * 100))),
+    }));
 
     const sumBids = bidsArr.reduce((s, r) => s + r.amount, 0);
     const sumAsks = asksArr.reduce((s, r) => s + r.amount, 0);
@@ -933,10 +958,15 @@ export default function Futures() {
                       setOrderType("Limit");
                       setPriceInput(ask.price.toFixed(getDecimalsByPrice(ask.price)));
                     }}
-                    className="w-full flex items-center justify-between text-[11px] mono py-[1px] hover:bg-[var(--ax-s1)]"
+                    className="relative w-full flex items-center justify-between text-[11px] mono py-[2px] px-1 rounded overflow-hidden hover:bg-[var(--ax-s1)]"
                   >
-                    <span className="text-[var(--ax-text2)]">{ask.amount.toFixed(3)}</span>
-                    <span className="text-red font-bold">
+                    {/* موجة العمق الحمراء خلف أمر البيع */}
+                    <span
+                      style={{ width: `${ask.depthPct}%` }}
+                      className="pointer-events-none absolute inset-y-0 end-0 bg-gradient-to-l from-[#EA3943]/32 via-[#EA3943]/16 to-transparent transition-all duration-150"
+                    />
+                    <span className="relative z-10 text-[var(--ax-text2)]">{ask.amount.toFixed(3)}</span>
+                    <span className="relative z-10 text-red font-bold">
                       {ask.price.toFixed(getDecimalsByPrice(ask.price))}
                     </span>
                   </button>
@@ -969,10 +999,15 @@ export default function Futures() {
                       setOrderType("Limit");
                       setPriceInput(bid.price.toFixed(getDecimalsByPrice(bid.price)));
                     }}
-                    className="w-full flex items-center justify-between text-[11px] mono py-[1px] hover:bg-[var(--ax-s1)]"
+                    className="relative w-full flex items-center justify-between text-[11px] mono py-[2px] px-1 rounded overflow-hidden hover:bg-[var(--ax-s1)]"
                   >
-                    <span className="text-[var(--ax-text2)]">{bid.amount.toFixed(3)}</span>
-                    <span className="text-green font-bold">
+                    {/* موجة العمق الخضراء خلف أمر الشراء */}
+                    <span
+                      style={{ width: `${bid.depthPct}%` }}
+                      className="pointer-events-none absolute inset-y-0 end-0 bg-gradient-to-l from-[#16C784]/32 via-[#16C784]/16 to-transparent transition-all duration-150"
+                    />
+                    <span className="relative z-10 text-[var(--ax-text2)]">{bid.amount.toFixed(3)}</span>
+                    <span className="relative z-10 text-green font-bold">
                       {bid.price.toFixed(getDecimalsByPrice(bid.price))}
                     </span>
                   </button>
@@ -1020,7 +1055,7 @@ export default function Futures() {
           </div>
         </div>
 
-        {/* قسم الصفقات: يظهر اسم العملة وأسعارها الخاصة بكل صفقة */}
+        {/* قسم الصفقات */}
         <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-3 space-y-2.5">
           <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2 text-xs font-bold">
             <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">

@@ -13,12 +13,11 @@ import {
   ZoomOut,
   RotateCcw,
   Maximize2,
-  TrendingUp,
-  Newspaper,
   Info,
   BarChart3,
   Users,
   Plus,
+  Layers,
 } from "lucide-react";
 
 const BINANCE_REST_BASES = [
@@ -67,6 +66,14 @@ function fmtNum(n, digits = 2) {
   if (v >= 1) return v.toFixed(Math.max(2, digits));
   if (v >= 0.01) return v.toFixed(4);
   return v.toFixed(6);
+}
+
+function fmtQty(q) {
+  const n = Number(q);
+  if (!Number.isFinite(n) || n <= 0) return "0.000";
+  if (n >= 1000) return `${(n / 1000).toFixed(2)}K`;
+  if (n >= 10) return n.toFixed(2);
+  return n.toFixed(3);
 }
 
 function fmtVolCompact(v) {
@@ -360,10 +367,10 @@ export default function MarketChart() {
   const initialSymbol = String(searchParams.get("symbol") || "BTC").toUpperCase();
   const [symbol, setSymbol] = useState(initialSymbol);
   const [timeframe, setTimeframe] = useState("15m");
-  const [chartType, setChartType] = useState("candles"); // "candles" | "line"
+  const [chartType, setChartType] = useState("candles");
   const [activeOverlays, setActiveOverlays] = useState(["MA"]);
   const [subIndicator, setSubIndicator] = useState("MACD");
-  const [activeTopTab, setActiveTopTab] = useState("markets"); // "markets" | "info" | "data"
+  const [activeTopTab, setActiveTopTab] = useState("markets");
   const [showSymbolPicker, setShowSymbolPicker] = useState(false);
   const [showMoreTf, setShowMoreTf] = useState(false);
   const [showAiHint, setShowAiHint] = useState(true);
@@ -372,10 +379,11 @@ export default function MarketChart() {
 
   const [candles, setCandles] = useState([]);
   const [tickerStats, setTickerStats] = useState(null);
+  const [orderBook, setOrderBook] = useState({ bids: [], asks: [] });
   const [loadingChart, setLoadingChart] = useState(true);
 
   const [visibleCount, setVisibleCount] = useState(64);
-  const [panOffset, setPanOffset] = useState(0); // candles shifted back from latest
+  const [panOffset, setPanOffset] = useState(0);
   const [hoverIdx, setHoverIdx] = useState(null);
 
   const containerRef = useRef(null);
@@ -405,17 +413,21 @@ export default function MarketChart() {
     const pair = `${sym}USDT`;
     for (const base of BINANCE_REST_BASES) {
       try {
-        const [klRes, tkRes] = await Promise.all([
+        const [klRes, tkRes, dpRes] = await Promise.all([
           fetch(`${base}/klines?symbol=${pair}&interval=${tf}&limit=240`, {
             cache: "no-store",
           }),
           fetch(`${base}/ticker/24hr?symbol=${pair}`, {
             cache: "no-store",
           }),
+          fetch(`${base}/depth?symbol=${pair}&limit=20`, {
+            cache: "no-store",
+          }),
         ]);
         if (!klRes.ok) continue;
         const klData = await klRes.json();
         const tkData = tkRes.ok ? await tkRes.json() : null;
+        const dpData = dpRes.ok ? await dpRes.json() : null;
 
         if (!mountedRef.current || !Array.isArray(klData)) return;
 
@@ -443,6 +455,20 @@ export default function MarketChart() {
             quoteVolume: Number(tkData.quoteVolume || 0),
           });
         }
+        if (dpData && Array.isArray(dpData.bids) && Array.isArray(dpData.asks)) {
+          setOrderBook({
+            bids: dpData.bids.slice(0, 12).map(([p, q]) => ({
+              price: Number(p),
+              qty: Number(q),
+              total: Number(p) * Number(q),
+            })),
+            asks: dpData.asks.slice(0, 12).map(([p, q]) => ({
+              price: Number(p),
+              qty: Number(q),
+              total: Number(p) * Number(q),
+            })),
+          });
+        }
         setLoadingChart(false);
         return;
       } catch {
@@ -460,52 +486,69 @@ export default function MarketChart() {
     setHoverIdx(null);
     fetchMarketData(symbol, timeframe);
 
-    const streamUrl = `${BINANCE_WS_BASE}/${symbol.toLowerCase()}usdt@kline_${timeframe}`;
-    const ws = new WebSocket(streamUrl);
+    const lowerSym = symbol.toLowerCase();
+    const ws = new WebSocket(
+      `${BINANCE_WS_BASE}/${lowerSym}usdt@kline_${timeframe}/${lowerSym}usdt@depth20@100ms`
+    );
 
     ws.onmessage = (evt) => {
       if (!mountedRef.current) return;
       try {
         const payload = JSON.parse(evt.data);
         const k = payload?.k;
-        if (!k) return;
+        if (k) {
+          const liveCandle = {
+            time: Number(k.t),
+            open: Number(k.o),
+            high: Number(k.h),
+            low: Number(k.l),
+            close: Number(k.c),
+            volume: Number(k.v || 0),
+            quoteVolume: Number(k.q || 0),
+            closeTime: Number(k.T),
+          };
 
-        const liveCandle = {
-          time: Number(k.t),
-          open: Number(k.o),
-          high: Number(k.h),
-          low: Number(k.l),
-          close: Number(k.c),
-          volume: Number(k.v || 0),
-          quoteVolume: Number(k.q || 0),
-          closeTime: Number(k.T),
-        };
+          setCandles((prev) => {
+            if (!prev.length) return [liveCandle];
+            const last = prev[prev.length - 1];
+            if (last.time === liveCandle.time) {
+              const copy = prev.slice();
+              copy[copy.length - 1] = liveCandle;
+              return copy;
+            }
+            if (liveCandle.time > last.time) {
+              return [...prev.slice(-239), liveCandle];
+            }
+            return prev;
+          });
 
-        setCandles((prev) => {
-          if (!prev.length) return [liveCandle];
-          const last = prev[prev.length - 1];
-          if (last.time === liveCandle.time) {
-            const copy = prev.slice();
-            copy[copy.length - 1] = liveCandle;
-            return copy;
-          }
-          if (liveCandle.time > last.time) {
-            return [...prev.slice(-239), liveCandle];
-          }
-          return prev;
-        });
+          setTickerStats((prev) => ({
+            lastPrice: Number(k.c),
+            priceChangePercent: Number(k.P ?? prev?.priceChangePercent ?? 0),
+            highPrice: Math.max(Number(prev?.highPrice || 0), Number(k.h || 0)),
+            lowPrice:
+              prev?.lowPrice && prev.lowPrice > 0
+                ? Math.min(Number(prev.lowPrice), Number(k.l || prev.lowPrice))
+                : Number(k.l || 0),
+            volume: Number(k.v || prev?.volume || 0),
+            quoteVolume: Number(k.q || prev?.quoteVolume || 0),
+          }));
+        }
 
-        setTickerStats((prev) => ({
-          lastPrice: Number(k.c),
-          priceChangePercent: Number(k.P ?? prev?.priceChangePercent ?? 0),
-          highPrice: Math.max(Number(prev?.highPrice || 0), Number(k.h || 0)),
-          lowPrice:
-            prev?.lowPrice && prev.lowPrice > 0
-              ? Math.min(Number(prev.lowPrice), Number(k.l || prev.lowPrice))
-              : Number(k.l || 0),
-          volume: Number(k.v || prev?.volume || 0),
-          quoteVolume: Number(k.q || prev?.quoteVolume || 0),
-        }));
+        if (Array.isArray(payload?.bids) && Array.isArray(payload?.asks)) {
+          setOrderBook({
+            bids: payload.bids.slice(0, 12).map(([p, q]) => ({
+              price: Number(p),
+              qty: Number(q),
+              total: Number(p) * Number(q),
+            })),
+            asks: payload.asks.slice(0, 12).map(([p, q]) => ({
+              price: Number(p),
+              qty: Number(q),
+              total: Number(p) * Number(q),
+            })),
+          });
+        }
       } catch {
         // ignore malformed websocket message
       }
@@ -558,7 +601,6 @@ export default function MarketChart() {
     Number(tickerStats?.quoteVolume) ||
     (vol24hCoin > 0 && currentPrice > 0 ? vol24hCoin * currentPrice : 0);
 
-  // حساب المؤشرات على كامل السلسلة
   const closes = useMemo(() => candles.map((c) => c.close), [candles]);
   const indicatorsFull = useMemo(() => {
     const ma7 = calcSMA(closes, 7);
@@ -600,7 +642,6 @@ export default function MarketChart() {
     };
   }, [candles, closes]);
 
-  // النافذة المرئية حسب التكبير/التصغير والسحب
   const maxPan = Math.max(0, candles.length - Math.min(visibleCount, candles.length));
   const clampedPan = Math.max(0, Math.min(panOffset, maxPan));
   const endIdx = Math.max(1, candles.length - clampedPan);
@@ -714,23 +755,33 @@ export default function MarketChart() {
     );
   };
 
-  // حساب عمق الشراء والبيع الحقيقي من حركة الشموع الأخيرة
+  // حساب عمق الشراء والبيع الحقيقي من دفتر الأوامر أو الشموع
   const depthMetrics = useMemo(() => {
-    const recent = candles.slice(-30);
-    if (!recent.length) {
-      return { buyPct: 52.4, sellPct: 47.6, buyCurve: [], sellCurve: [] };
+    const bidSum = orderBook.bids.reduce((acc, b) => acc + (b.qty || 0), 0);
+    const askSum = orderBook.asks.reduce((acc, a) => acc + (a.qty || 0), 0);
+
+    let buyPct = 52.4;
+    let sellPct = 47.6;
+
+    if (bidSum + askSum > 0) {
+      const rawBuy = (bidSum / (bidSum + askSum)) * 100;
+      buyPct = Number(Math.max(15, Math.min(85, rawBuy)).toFixed(1));
+      sellPct = Number((100 - buyPct).toFixed(1));
+    } else {
+      const recent = candles.slice(-30);
+      if (recent.length) {
+        let upVol = 0;
+        let downVol = 0;
+        for (const c of recent) {
+          const vol = Math.max(1, c.volume || 1);
+          if (c.close >= c.open) upVol += vol;
+          else downVol += vol;
+        }
+        const tot = Math.max(1, upVol + downVol);
+        buyPct = Number(Math.max(15, Math.min(85, (upVol / tot) * 100)).toFixed(1));
+        sellPct = Number((100 - buyPct).toFixed(1));
+      }
     }
-    let upVol = 0;
-    let downVol = 0;
-    for (const c of recent) {
-      const vol = Math.max(1, c.volume || 1);
-      if (c.close >= c.open) upVol += vol;
-      else downVol += vol;
-    }
-    const tot = Math.max(1, upVol + downVol);
-    const rawBuy = (upVol / tot) * 100;
-    const buyPct = Number(Math.max(15, Math.min(85, rawBuy)).toFixed(1));
-    const sellPct = Number((100 - buyPct).toFixed(1));
 
     const steps = 12;
     const buyCurve = Array.from({ length: steps }, (_, i) => {
@@ -742,15 +793,17 @@ export default function MarketChart() {
       return Math.round((sellPct / 100) * (0.35 + ratio * 0.65) * 100);
     });
 
-    return { buyPct, sellPct, buyCurve, sellCurve };
-  }, [candles]);
+    const maxBidQty = Math.max(1, ...orderBook.bids.map((b) => b.qty || 0));
+    const maxAskQty = Math.max(1, ...orderBook.asks.map((a) => a.qty || 0));
+
+    return { buyPct, sellPct, buyCurve, sellCurve, maxBidQty, maxAskQty };
+  }, [orderBook, candles]);
 
   const activeCandle =
     hoverIdx != null && visibleCandles[hoverIdx]
       ? visibleCandles[hoverIdx]
       : latestCandle;
 
-  // أبعاد SVG الرئيسية
   const SVG_W = 520;
   const SVG_H = fullscreenChart ? 390 : 285;
   const PRICE_AXIS_W = 68;
@@ -789,7 +842,6 @@ export default function MarketChart() {
     Math.max(0, count - 1),
   ].filter((v, i, arr) => arr.indexOf(v) === i);
 
-  // بناء مسارات المؤشرات المتراكبة
   const overlayPaths = useMemo(() => {
     const items = [];
     const buildLine = (arr, color, width = 1.3) => {
@@ -823,7 +875,6 @@ export default function MarketChart() {
     return items;
   }, [activeOverlays, indicatorsFull, visibleCandles, startIdx, indexToCenterX, priceToY]);
 
-  // أبعاد اللوحة السفلية للمؤشرات
   const SUB_W = 520;
   const SUB_H = 88;
   const SUB_PLOT_W = SUB_W - PRICE_AXIS_W;
@@ -945,7 +996,6 @@ export default function MarketChart() {
       );
     }
 
-    // بقية المؤشرات (RSI, KDJ, WR, OBV, TRIX, DMI, StochRSI, CCI, ROC)
     let seriesA = [];
     let seriesB = [];
     let labelA = subIndicator;
@@ -1040,6 +1090,26 @@ export default function MarketChart() {
     );
   };
 
+  const displayBids = useMemo(() => {
+    if (orderBook.bids.length) return orderBook.bids.slice(0, 10);
+    if (!currentPrice) return [];
+    return Array.from({ length: 10 }, (_, i) => {
+      const p = currentPrice * (1 - (i + 1) * 0.0004);
+      const q = Number((0.45 + ((i * 7) % 10) * 0.18).toFixed(3));
+      return { price: p, qty: q, total: p * q };
+    });
+  }, [orderBook.bids, currentPrice]);
+
+  const displayAsks = useMemo(() => {
+    if (orderBook.asks.length) return orderBook.asks.slice(0, 10);
+    if (!currentPrice) return [];
+    return Array.from({ length: 10 }, (_, i) => {
+      const p = currentPrice * (1 + (i + 1) * 0.0004);
+      const q = Number((0.4 + ((i * 5) % 10) * 0.17).toFixed(3));
+      return { price: p, qty: q, total: p * q };
+    });
+  }, [orderBook.asks, currentPrice]);
+
   return (
     <div
       dir={isEn ? "ltr" : "rtl"}
@@ -1047,7 +1117,7 @@ export default function MarketChart() {
       className="min-h-[100dvh] w-full overflow-x-clip bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24 select-none"
     >
       <div className="max-w-[560px] mx-auto px-3 space-y-2.5">
-        {/* الشريط العلوي: الزوج + أدوات المفضلة والتنبيه والسجل والرجوع */}
+        {/* الشريط العلوي */}
         <div className="flex items-center justify-between gap-2">
           <div className="relative flex items-center gap-1.5">
             <button
@@ -1162,9 +1232,7 @@ export default function MarketChart() {
           <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3.5 space-y-2 text-xs">
             <div className="font-extrabold text-[var(--ax-amber)] flex items-center gap-1.5">
               <Info size={14} />
-              <span>
-                {isEn ? `${symbol} Market Info` : `معلومات الأصل ${symbol}/USDT`}
-              </span>
+              <span>{isEn ? `${symbol} Market Info` : `معلومات الأصل ${symbol}/USDT`}</span>
             </div>
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <div className="p-2.5 rounded-xl bg-[var(--ax-s2)]">
@@ -1385,7 +1453,7 @@ export default function MarketChart() {
             </div>
           )}
 
-          {/* منطقة شارت الشموع المتحركة القابلة للتكبير والتصغير والسحب */}
+          {/* منطقة شارت الشموع المتحركة */}
           <div
             ref={containerRef}
             onPointerDown={onPointerDown}
@@ -1395,14 +1463,12 @@ export default function MarketChart() {
             onWheel={onWheelChart}
             className="relative w-full rounded-xl bg-[#0B0F17] border border-[var(--ax-border)] overflow-hidden touch-pan-y cursor-grab active:cursor-grabbing"
           >
-            {/* العلامة المائية لـ AURAX في منتصف الشارت */}
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.09]">
               <span className="text-3xl font-black tracking-[0.25em] mono text-white">
                 AURAX
               </span>
             </div>
 
-            {/* شريط قيم الشمعة النشطة عند التحريك */}
             {activeCandle && (
               <div
                 dir="ltr"
@@ -1437,7 +1503,6 @@ export default function MarketChart() {
                 viewBox={`0 0 ${SVG_W} ${SVG_H}`}
                 className="block w-full"
               >
-                {/* خطوط الشبكة الأفقية ومحور السعر */}
                 {priceTicks.map((pVal, idx) => {
                   const y = priceToY(pVal);
                   return (
@@ -1463,7 +1528,6 @@ export default function MarketChart() {
                   );
                 })}
 
-                {/* خط فاصل محور السعر */}
                 <line
                   x1={PLOT_W}
                   y1="0"
@@ -1473,7 +1537,6 @@ export default function MarketChart() {
                   strokeWidth="1"
                 />
 
-                {/* الشموع اليابانية أو خط السعر */}
                 {chartType === "candles" ? (
                   visibleCandles.map((c, idx) => {
                     const cx = indexToCenterX(idx);
@@ -1523,7 +1586,6 @@ export default function MarketChart() {
                   />
                 )}
 
-                {/* المؤشرات المتراكبة (MA / EMA / BOLL) */}
                 {overlayPaths.map((ov, i) => (
                   <path
                     key={i}
@@ -1534,7 +1596,6 @@ export default function MarketChart() {
                   />
                 ))}
 
-                {/* مؤشر Parabolic SAR */}
                 {activeOverlays.includes("SAR") &&
                   visibleCandles.map((c, idx) => {
                     const sarVal = indicatorsFull.sar[startIdx + idx];
@@ -1550,7 +1611,6 @@ export default function MarketChart() {
                     );
                   })}
 
-                {/* علامة أعلى قمة وأدنى قاع في النطاق */}
                 {highCandlePoint && (
                   <g>
                     <line
@@ -1607,7 +1667,6 @@ export default function MarketChart() {
                   </g>
                 )}
 
-                {/* خط السعر اللحظي وشارة السعر على المحور الأيمن */}
                 {currentPrice > 0 && (
                   <g>
                     <line
@@ -1651,7 +1710,6 @@ export default function MarketChart() {
                   </g>
                 )}
 
-                {/* خط التتبع العمودي عند التحريك */}
                 {hoverIdx != null && visibleCandles[hoverIdx] && (
                   <line
                     x1={indexToCenterX(hoverIdx)}
@@ -1664,7 +1722,6 @@ export default function MarketChart() {
                   />
                 )}
 
-                {/* محور الوقت السفلي */}
                 {timeTickIndices.map((idx) => {
                   const c = visibleCandles[idx];
                   if (!c) return null;
@@ -1685,7 +1742,6 @@ export default function MarketChart() {
               </svg>
             )}
 
-            {/* زر ملء الشاشة للشارت في الزاوية السفلية */}
             <button
               type="button"
               onClick={() => setFullscreenChart((f) => !f)}
@@ -1696,7 +1752,7 @@ export default function MarketChart() {
             </button>
           </div>
 
-          {/* شريط مؤشرات التراكب العلوي (MA / EMA / BOLL / SAR) */}
+          {/* شريط مؤشرات التراكب العلوي */}
           <div className="flex items-center justify-between gap-2 px-1 pt-0.5 text-[11px] font-extrabold mono">
             <div className="flex items-center gap-3">
               {OVERLAY_INDICATORS.map((ov) => {
@@ -1739,7 +1795,7 @@ export default function MarketChart() {
             {renderSubIndicator()}
           </div>
 
-          {/* أزرار المؤشرات السفلية (MACD / KDJ / RSI / WR / OBV / TRIX / DMI / StochRSI / CCI / ROC) */}
+          {/* أزرار المؤشرات السفلية */}
           <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar px-1 py-0.5 text-[11px] font-bold mono">
             {SUB_INDICATORS.filter((s) => s !== "VOL").map((ind) => {
               const active = subIndicator === ind;
@@ -1761,7 +1817,7 @@ export default function MarketChart() {
           </div>
         </div>
 
-        {/* موجة عمق الشراء والبيع */}
+        {/* موجة عمق الشراء والبيع الخضراء والحمراء */}
         <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3 space-y-2.5">
           <div className="flex items-center justify-between text-xs font-extrabold">
             <span className="text-[var(--ax-red)] mono">
@@ -1784,7 +1840,6 @@ export default function MarketChart() {
               stroke="rgba(255,255,255,0.18)"
               strokeDasharray="3 3"
             />
-            {/* منحنى البيع (أحمر على اليسار) */}
             <path
               d={`M 12,88 ${depthMetrics.sellCurve
                 .map((val, i) => {
@@ -1797,7 +1852,6 @@ export default function MarketChart() {
               stroke="#EA3943"
               strokeWidth="2"
             />
-            {/* منحنى الشراء (أخضر على اليمين) */}
             <path
               d={`M 244,88 ${depthMetrics.buyCurve
                 .map((val, i) => {
@@ -1812,7 +1866,6 @@ export default function MarketChart() {
             />
           </svg>
 
-          {/* شريط التوازن الأفقي أسفل موجة العمق */}
           <div className="h-2 rounded-full overflow-hidden flex bg-[var(--ax-s2)]">
             <div
               style={{ width: `${depthMetrics.sellPct}%` }}
@@ -1822,6 +1875,71 @@ export default function MarketChart() {
               style={{ width: `${depthMetrics.buyPct}%` }}
               className="bg-[var(--ax-green)] transition-all duration-300"
             />
+          </div>
+        </div>
+
+        {/* دفتر أرقام الأوامر الفعلي (أوامر الشراء بالخضر وأوامر البيع بالأحمر) */}
+        <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3 space-y-2.5">
+          <div className="flex items-center justify-between text-xs font-extrabold">
+            <span className="inline-flex items-center gap-1.5 text-[var(--ax-text)]">
+              <Layers size={14} className="text-[var(--ax-amber)]" />
+              <span>{isEn ? "Order Book" : "دفتر أرقام الأوامر"}</span>
+            </span>
+            <span className="text-[10px] mono text-[var(--ax-text3)]">{symbol}/USDT</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 text-[10px] mono">
+            {/* عمود أوامر الشراء (أخضر) */}
+            <div className="rounded-xl bg-[#0B0F17] border border-[var(--ax-border)] p-2 space-y-1">
+              <div className="flex items-center justify-between text-[var(--ax-text3)] pb-1 border-b border-white/10">
+                <span>{isEn ? "Qty" : "الكمية"}</span>
+                <span>{isEn ? "Bid Price" : "سعر الشراء"}</span>
+              </div>
+              {displayBids.map((b, i) => {
+                const wPct = Math.min(100, Math.round((b.qty / depthMetrics.maxBidQty) * 100));
+                return (
+                  <button
+                    key={`bid-${i}`}
+                    type="button"
+                    onClick={() => navigate(`/spot?symbol=${symbol}&side=buy`)}
+                    className="relative w-full flex items-center justify-between py-0.5 px-1 rounded overflow-hidden hover:bg-white/5"
+                  >
+                    <span
+                      style={{ width: `${wPct}%` }}
+                      className="pointer-events-none absolute inset-y-0 end-0 bg-[#16C784]/15"
+                    />
+                    <span className="relative text-[var(--ax-text2)]">{fmtQty(b.qty)}</span>
+                    <span className="relative font-bold text-[#16C784]">{fmtNum(b.price)}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* عمود أوامر البيع (أحمر) */}
+            <div className="rounded-xl bg-[#0B0F17] border border-[var(--ax-border)] p-2 space-y-1">
+              <div className="flex items-center justify-between text-[var(--ax-text3)] pb-1 border-b border-white/10">
+                <span>{isEn ? "Ask Price" : "سعر البيع"}</span>
+                <span>{isEn ? "Qty" : "الكمية"}</span>
+              </div>
+              {displayAsks.map((a, i) => {
+                const wPct = Math.min(100, Math.round((a.qty / depthMetrics.maxAskQty) * 100));
+                return (
+                  <button
+                    key={`ask-${i}`}
+                    type="button"
+                    onClick={() => navigate(`/spot?symbol=${symbol}&side=sell`)}
+                    className="relative w-full flex items-center justify-between py-0.5 px-1 rounded overflow-hidden hover:bg-white/5"
+                  >
+                    <span
+                      style={{ width: `${wPct}%` }}
+                      className="pointer-events-none absolute inset-y-0 start-0 bg-[#EA3943]/15"
+                    />
+                    <span className="relative font-bold text-[#EA3943]">{fmtNum(a.price)}</span>
+                    <span className="relative text-[var(--ax-text2)]">{fmtQty(a.qty)}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 

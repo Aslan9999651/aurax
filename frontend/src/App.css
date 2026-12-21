@@ -3,5 +3,6 @@
   background: var(--ax-bg);
   color: var(--ax-text);
   font-family: var(--ax-font-nova), var(--ax-font-ar);
+  font-variant-numeric: tabular-nums lining-nums;
   transition: background-color 0.22s ease, color 0.22s ease;
 }

@@ -58,6 +58,17 @@ function getDepthBarStyle(pct, isBuy) {
   };
 }
 
+async function submitWalletTransfer(payload) {
+  try {
+    return await api.post("/wallet/transfer", payload);
+  } catch (err) {
+    if (err?.response?.status === 404) {
+      return await api.post("/api/wallet/transfer", payload);
+    }
+    throw err;
+  }
+}
+
 export default function Futures() {
   const { markets = [], preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
   const { user, refresh, isEn } = useAuth();
@@ -286,7 +297,7 @@ export default function Futures() {
   const pairLabel = `${symbolUpper}${isSar ? "SAR" : "USDT"}`;
   const quoteLabel = isSar ? "SAR" : "USDT";
 
-  // رصيد العقود الآجلة فقط (منفصل عن رصيد الفوري العام)
+  // رصيد العقود الآجلة فقط (منفصل عن رصيد الفوري)
   const futuresBalances = useMemo(() => {
     if (user?.futures_balances && typeof user.futures_balances === "object") {
       return user.futures_balances;
@@ -295,7 +306,11 @@ export default function Futures() {
   }, [user]);
 
   const spotBalances = useMemo(() => {
-    if (user?.spot_balances && typeof user.spot_balances === "object" && Object.keys(user.spot_balances).length > 0) {
+    if (
+      user?.spot_balances &&
+      typeof user.spot_balances === "object" &&
+      Object.keys(user.spot_balances).length > 0
+    ) {
       return user.spot_balances;
     }
     if (user?.futures_balances && typeof user.futures_balances === "object") {
@@ -477,7 +492,9 @@ export default function Futures() {
   const handlePercent = (pct) => {
     setSliderPct(pct);
     if (!availableUsdt || availableUsdt <= 0) {
-      toast.error(isEn ? `Available futures ${quoteLabel} balance is 0.00` : `رصيد العقود ${quoteLabel} المتاح 0.00`);
+      toast.error(
+        isEn ? `Available futures ${quoteLabel} balance is 0.00` : `رصيد العقود ${quoteLabel} المتاح 0.00`
+      );
       return;
     }
     if (execPriceUsdt > 0) {
@@ -508,13 +525,21 @@ export default function Futures() {
   const handleConfirmTransfer = async () => {
     const rawAmt = parseFloat(transferAmount);
     if (!Number.isFinite(rawAmt) || rawAmt <= 0) {
-      toast.error(isEn ? "Please enter a valid amount greater than 0" : "يرجى إدخال مبلغ صحيح أكبر من صفر");
+      toast.error(
+        isEn ? "Please enter a valid amount greater than 0" : "يرجى إدخال مبلغ صحيح أكبر من صفر"
+      );
       return;
     }
     const usdtAmt = isSar ? rawAmt / sarRate : rawAmt;
+    if (usdtAmt > getSourceTransferUsdt() + 1e-9) {
+      toast.error(
+        isEn ? "Insufficient balance in source wallet" : "الرصيد المتاح في المحفظة المصدر غير كافٍ"
+      );
+      return;
+    }
     setTransferring(true);
     try {
-      await api.post("/wallet/transfer", {
+      await submitWalletTransfer({
         from_account: transferFrom,
         to_account: transferTo,
         currency: "USDT",
@@ -525,15 +550,20 @@ export default function Futures() {
       }
       toast.success(
         isEn
-          ? "Transferred between Futures and Spot successfully"
-          : "تم التحويل بين العقود والفوري بنجاح"
+          ? "Transferred and updated balances across all pages"
+          : "تم التحويل وتحديث الرصيد في المحفظة والفوري والعقود"
       );
       setShowTransferModal(false);
       setTransferAmount("");
     } catch (err) {
-      toast.error(
-        apiErr(err?.response?.data?.detail || (isEn ? "Transfer failed" : "تعذر إتمام التحويل"))
-      );
+      const detail = err?.response?.data?.detail;
+      const msg =
+        typeof detail === "string"
+          ? detail
+          : err?.response?.status === 404
+          ? "مسار التحويل غير موجود في الخادم؛ تأكد من إضافة /wallet/transfer في server.py وإعادة تشغيل الخادم"
+          : "تعذر إتمام التحويل";
+      toast.error(apiErr(msg));
     } finally {
       setTransferring(false);
     }

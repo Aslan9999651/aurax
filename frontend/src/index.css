@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@500;600;700;800&family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -26,8 +26,8 @@
   --ax-text3: #6C7685;
 
   --ax-font-ar: 'Noto Naskh Arabic', 'Amiri', serif;
-  --ax-font-nova: 'Binance Nova', 'Space Grotesk', 'Inter', sans-serif;
-  --ax-font-num: 'Binance Nova', 'JetBrains Mono', 'Space Grotesk', 'Inter', monospace;
+  --ax-font-nova: 'Plus Jakarta Sans', 'Inter', 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+  --ax-font-num: 'Plus Jakarta Sans', 'Inter', 'Space Grotesk', sans-serif;
 
   --background: 216 22% 9%;
   --foreground: 216 14% 92%;
@@ -72,8 +72,8 @@
   --ax-text3: #707A8A;
 
   --ax-font-ar: 'Noto Naskh Arabic', 'Amiri', serif;
-  --ax-font-nova: 'Binance Nova', 'Space Grotesk', 'Inter', sans-serif;
-  --ax-font-num: 'Binance Nova', 'JetBrains Mono', 'Space Grotesk', 'Inter', monospace;
+  --ax-font-nova: 'Plus Jakarta Sans', 'Inter', 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+  --ax-font-num: 'Plus Jakarta Sans', 'Inter', 'Space Grotesk', sans-serif;
 
   --background: 0 0% 100%;
   --foreground: 213 15% 14%;
@@ -102,11 +102,12 @@
 html {
   overflow-x: hidden;
   font-family: var(--ax-font-nova), var(--ax-font-ar);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 html:lang(ar) {
   direction: rtl;
-  font-family: var(--ax-font-ar), var(--ax-font-nova);
+  font-family: var(--ax-font-nova), var(--ax-font-ar);
 }
 
 html:lang(en) {
@@ -118,16 +119,14 @@ body {
   margin: 0;
   background: var(--ax-bg);
   color: var(--ax-text);
-  font-family: var(--ax-font-ar), var(--ax-font-nova);
+  font-family: var(--ax-font-nova), var(--ax-font-ar);
+  font-variant-numeric: tabular-nums lining-nums;
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
   padding-bottom: env(safe-area-inset-bottom);
   transition: background-color 0.22s ease, color 0.22s ease;
-}
-
-html:lang(en) body {
-  font-family: var(--ax-font-nova), var(--ax-font-ar);
 }
 
 button,
@@ -135,22 +134,24 @@ input,
 select,
 textarea {
   font-family: inherit;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .font-heading {
   font-family: var(--ax-font-nova), var(--ax-font-ar);
   font-weight: 700;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .font-mono,
 .mono {
-  font-family: var(--ax-font-num);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--ax-font-num), var(--ax-font-ar);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .font-nova {
-  font-family: var(--ax-font-nova);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--ax-font-nova), var(--ax-font-ar);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .font-naskh {

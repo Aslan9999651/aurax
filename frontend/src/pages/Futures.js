@@ -297,7 +297,6 @@ export default function Futures() {
   const pairLabel = `${symbolUpper}${isSar ? "SAR" : "USDT"}`;
   const quoteLabel = isSar ? "SAR" : "USDT";
 
-  // رصيد العقود الآجلة فقط (منفصل عن رصيد الفوري)
   const futuresBalances = useMemo(() => {
     if (user?.futures_balances && typeof user.futures_balances === "object") {
       return user.futures_balances;
@@ -404,7 +403,7 @@ export default function Futures() {
     const mktPrice = getMarketPriceForSymbol(posSym, entry) || entry;
     const isLong = ["buy", "long"].includes((pos.side || "").toLowerCase());
     const rawPnl = isLong ? (mktPrice - entry) * qty : (entry - mktPrice) * qty;
-    const pnl = Number.isFinite(rawPnl) ? rawPnl : 0;
+    const pnl = Number.isFinite(rawPnl) ? Math.max(-margin, rawPnl) : 0;
     const roePct = margin > 0 ? (pnl / margin) * 100 : 0;
     return { posSym, pnl, roePct, mktPrice, isLong, margin, qty, lev, entry };
   };
@@ -573,7 +572,11 @@ export default function Futures() {
     if (!pos?.id) return;
     setClosingId(pos.id);
     try {
-      const { data } = await api.post(`/positions/${pos.id}/close`);
+      const posSym = resolvePositionSymbol(pos);
+      const posMktPrice = getMarketPriceForSymbol(posSym, pos.entry_price);
+      const { data } = await api.post(`/positions/${pos.id}/close`, {
+        close_price: posMktPrice > 0 ? posMktPrice : undefined,
+      });
       const pnlVal = convertVal(Number(data?.pnl || 0));
       if (typeof refresh === "function") {
         await refresh();
@@ -606,7 +609,9 @@ export default function Futures() {
 
     setClosingId(pos.id);
     try {
-      await api.post(`/positions/${pos.id}/close`);
+      await api.post(`/positions/${pos.id}/close`, {
+        close_price: posMktPrice > 0 ? posMktPrice : undefined,
+      });
       await api.post("/orders", {
         pair: `${posSym}/USDT`,
         symbol: posSym,
@@ -614,6 +619,7 @@ export default function Futures() {
         side: nextSide,
         order_type: "market",
         price: posMktPrice,
+        entry_price: posMktPrice,
         amount: nextQty,
         leverage: posLev,
       });
@@ -1171,7 +1177,6 @@ export default function Futures() {
           </div>
         </div>
 
-        {/* قسم الصفقات */}
         <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-3 space-y-2.5">
           <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2 text-xs font-bold">
             <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
@@ -1494,7 +1499,6 @@ export default function Futures() {
         </button>
       </div>
 
-      {/* نافذة التحويل بين العقود والفوري */}
       {showTransferModal && (
         <div
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
@@ -1524,10 +1528,10 @@ export default function Futures() {
                   {transferFrom === "futures"
                     ? isEn
                       ? "Futures Wallet"
-                      : "محفظة العقود الآجلة"
+                      : "محفظة العقود الآجلة (Futures)"
                     : isEn
                     ? "Spot Wallet"
-                    : "محفظة التداول الفوري"}
+                    : "محفظة التداول الفوري (Spot)"}
                 </span>
               </div>
               <div className="flex justify-center">
@@ -1549,16 +1553,16 @@ export default function Futures() {
                   {transferTo === "spot"
                     ? isEn
                       ? "Spot Wallet"
-                      : "محفظة التداول الفوري"
+                      : "محفظة التداول الفوري (Spot)"
                     : isEn
                     ? "Futures Wallet"
-                    : "محفظة العقود الآجلة"}
+                    : "محفظة العقود الآجلة (Futures)"}
                 </span>
               </div>
             </div>
 
             <div className="flex items-center justify-between text-xs text-[var(--ax-text2)]">
-              <span>{isEn ? "Available:" : "الرصيد المتاح:"}</span>
+              <span>{isEn ? "Available in source wallet:" : "الرصيد المتاح في المحفظة المحددة:"}</span>
               <span className="font-bold mono text-[var(--ax-text)]">
                 {convertVal(getSourceTransferUsdt()).toFixed(2)} {quoteLabel}
               </span>
@@ -1568,7 +1572,7 @@ export default function Futures() {
               <input
                 type="number"
                 step="any"
-                placeholder={isEn ? `Amount (${quoteLabel})` : `أدخل المبلغ (${quoteLabel})`}
+                placeholder={isEn ? `Enter amount (${quoteLabel})` : `أدخل المبلغ (${quoteLabel})`}
                 value={transferAmount}
                 onChange={(e) => setTransferAmount(e.target.value)}
                 className="w-full bg-transparent text-xs font-bold mono outline-none"
@@ -1580,7 +1584,7 @@ export default function Futures() {
                 }
                 className="text-[11px] font-bold text-[var(--ax-amber)] shrink-0"
               >
-                {isEn ? "MAX" : "الحد الأقصى"}
+                {isEn ? "Max" : "الحد الأقصى"}
               </button>
             </div>
 
@@ -1613,37 +1617,33 @@ export default function Futures() {
           >
             <div className="flex justify-between items-center mb-3">
               <h3 className="font-bold text-base">
-                {isEn ? `Select Contract (${liveMarkets.length})` : `اختر عقد التداول (${liveMarkets.length})`}
+                {isEn ? `Select Contract (${liveMarkets.length})` : `اختر العقد الدائم (${liveMarkets.length})`}
               </h3>
               <button type="button" onClick={() => setShowCoinModal(false)} className="p-1 text-[var(--ax-text3)]">
                 <X size={18} />
               </button>
             </div>
             <div className="relative mb-3">
-              <Search
-                size={16}
-                className={`absolute ${isEn ? "left-3" : "right-3"} top-1/2 -translate-y-1/2 text-[var(--ax-text3)]`}
-              />
+              <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
               <input
                 type="text"
-                placeholder={isEn ? "Search any coin..." : "ابحث عن أي عملة..."}
+                placeholder={isEn ? "Search coin..." : "ابحث عن أي عملة..."}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className={`w-full bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl py-2 ${
-                  isEn ? "pl-9 pr-3" : "pr-9 pl-3"
-                } text-sm outline-none`}
+                className="w-full bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-sm outline-none"
               />
             </div>
             <div className="flex-1 overflow-y-auto divide-y divide-[var(--ax-border)]">
               {filteredMarkets.map((m) => {
                 const mChg = Number(m.price_change_percentage_24h || 0);
                 const mPrice = Number(m.live_price || m.current_price || 0);
+                const mSym = cleanSymbol(m.symbol);
                 return (
                   <button
                     type="button"
-                    key={m.id || m.symbol}
+                    key={m.id || mSym}
                     onClick={() => {
-                      setSelectedSymbol(cleanSymbol(m.symbol) || "BTC");
+                      setSelectedSymbol(mSym || "BTC");
                       setShowCoinModal(false);
                       setSearchQuery("");
                     }}
@@ -1651,18 +1651,18 @@ export default function Futures() {
                   >
                     <div className="flex items-center gap-2">
                       {m.image ? (
-                        <img src={m.image} alt={m.symbol} className="w-6 h-6 rounded-full" />
+                        <img src={m.image} alt={mSym} className="w-6 h-6 rounded-full" />
                       ) : (
                         <div className="w-6 h-6 rounded-full bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center justify-center text-[10px] font-bold mono">
-                          {cleanSymbol(m.symbol).slice(0, 2)}
+                          {mSym.slice(0, 2)}
                         </div>
                       )}
                       <span className="font-bold text-sm mono">
-                        {cleanSymbol(m.symbol)}
+                        {mSym}
                         {quoteLabel}
                       </span>
                     </div>
-                    <div className={`${isEn ? "text-right" : "text-left"} mono text-xs`}>
+                    <div className="text-left mono text-xs">
                       <div>{fmtVal(mPrice)}</div>
                       <div className={mChg >= 0 ? "text-green" : "text-red"}>
                         {mChg >= 0 ? "+" : ""}
@@ -1683,26 +1683,28 @@ export default function Futures() {
           onClick={() => setShowLeverageModal(false)}
         >
           <div
-            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-xs p-5 text-center"
+            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-sm p-5 text-center"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="font-bold text-sm mb-3">{isEn ? "Select Leverage" : "اختر الرافعة المالية"}</h3>
+            <h3 className="font-bold text-base mb-4">
+              {isEn ? "Select Leverage" : "اختر الرافعة المالية"}
+            </h3>
             <div className="grid grid-cols-3 gap-2">
-              {LEVERAGES.map((lvl) => (
+              {LEVERAGES.map((l) => (
                 <button
                   type="button"
-                  key={lvl}
+                  key={l}
                   onClick={() => {
-                    setLeverage(lvl);
+                    setLeverage(l);
                     setShowLeverageModal(false);
                   }}
-                  className={`py-2 rounded-xl text-xs font-bold mono border ${
-                    leverage.toLowerCase() === lvl.toLowerCase()
-                      ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)]"
-                      : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text)]"
+                  className={`py-2.5 rounded-xl font-bold mono text-sm border ${
+                    leverage === l
+                      ? "bg-[var(--ax-amber)] text-[#1E2329] border-[var(--ax-amber)]"
+                      : "bg-[var(--ax-bg)] border-[var(--ax-border)]"
                   }`}
                 >
-                  {lvl}
+                  {l}
                 </button>
               ))}
             </div>
@@ -1719,25 +1721,27 @@ export default function Futures() {
             className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-xs p-5 text-center space-y-2"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="font-bold text-sm mb-2">{isEn ? "Select Margin Mode" : "اختر وضع الهامش"}</h3>
+            <h3 className="font-bold text-sm mb-2">
+              {isEn ? "Margin Mode" : "اختر نوع الهامش"}
+            </h3>
             {[
               { id: "Cross", label: isEn ? "Cross" : "المتبادل (Cross)" },
               { id: "Isolated", label: isEn ? "Isolated" : "المعزول (Isolated)" },
-            ].map((item) => (
+            ].map((m) => (
               <button
                 type="button"
-                key={item.id}
+                key={m.id}
                 onClick={() => {
-                  setMarginType(item.id);
+                  setMarginType(m.id);
                   setShowMarginModal(false);
                 }}
                 className={`w-full py-2.5 rounded-xl text-xs font-bold border ${
-                  marginType === item.id
+                  marginType === m.id
                     ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)]"
                     : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text)]"
                 }`}
               >
-                {item.label}
+                {m.label}
               </button>
             ))}
           </div>
@@ -1753,7 +1757,9 @@ export default function Futures() {
             className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-xs p-5 text-center space-y-2"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="font-bold text-sm mb-2">{isEn ? "Select Order Type" : "اختر نوع الأمر"}</h3>
+            <h3 className="font-bold text-sm mb-2">
+              {isEn ? "Order Type" : "اختر نوع الأمر"}
+            </h3>
             {[
               { id: "Limit", label: isEn ? "Limit" : "طلب حدي (Limit)" },
               { id: "Market", label: isEn ? "Market" : "طلب السوق (Market)" },
@@ -1784,38 +1790,41 @@ export default function Futures() {
           onClick={() => setShowStepModal(false)}
         >
           <div
-            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-xs p-4 text-center"
+            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-xs p-5 text-center space-y-2"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="font-bold text-sm mb-3">{isEn ? "Order Book Step" : "دقة دفتر الأوامر"}</h3>
-            <div className="grid grid-cols-3 gap-2">
-              {["0,01", "0,1", "1", "10", "50", "100"].map((st) => (
-                <button
-                  type="button"
-                  key={st}
-                  onClick={() => {
-                    setOrderBookStep(st);
-                    setShowStepModal(false);
-                  }}
-                  className={`py-2 rounded-lg text-xs font-bold mono border ${
-                    orderBookStep === st
-                      ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)]"
-                      : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text)]"
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
+            <h3 className="font-bold text-sm mb-2">
+              {isEn ? "Order Book Precision" : "دقة دفتر الأوامر"}
+            </h3>
+            {["0,01", "0,1", "1", "10"].map((st) => (
+              <button
+                type="button"
+                key={st}
+                onClick={() => {
+                  setOrderBookStep(st);
+                  setShowStepModal(false);
+                }}
+                className={`w-full py-2 rounded-xl text-xs font-bold mono border ${
+                  orderBookStep === st
+                    ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)]"
+                    : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text)]"
+                }`}
+              >
+                {st}
+              </button>
+            ))}
           </div>
         </div>
       )}
 
-      <FuturesShareCardModal
-        position={sharePositionCard}
-        onClose={() => setSharePositionCard(null)}
-        isEn={isEn}
-      />
+      {sharePositionCard && (
+        <FuturesShareCardModal
+          position={sharePositionCard}
+          quoteLabel={quoteLabel}
+          isEn={isEn}
+          onClose={() => setSharePositionCard(null)}
+        />
+      )}
     </div>
   );
 }

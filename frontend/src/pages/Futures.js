@@ -46,17 +46,15 @@ function getDecimalsByPrice(val) {
   return 5;
 }
 
-function getRowWaveStyle(pct, isBuy) {
-  const safePct = Math.min(100, Math.max(14, Number(pct) || 14));
-  const stop1 = Math.max(8, Math.round(safePct * 0.65));
-  const stop2 = safePct;
-  if (isBuy) {
-    return {
-      background: `linear-gradient(to left, rgba(16, 185, 129, 0.34) 0%, rgba(16, 185, 129, 0.16) ${stop1}%, rgba(16, 185, 129, 0.04) ${stop2}%, transparent ${stop2}%)`,
-    };
-  }
+function getDepthBarStyle(pct, isBuy) {
+  const widthPct = Math.min(100, Math.max(12, Number(pct) || 12));
+  const fillColor = isBuy ? "rgba(16, 185, 129, 0.30)" : "rgba(220, 38, 38, 0.32)";
   return {
-    background: `linear-gradient(to left, rgba(239, 68, 68, 0.36) 0%, rgba(239, 68, 68, 0.18) ${stop1}%, rgba(239, 68, 68, 0.04) ${stop2}%, transparent ${stop2}%)`,
+    backgroundImage: `linear-gradient(to left, ${fillColor}, ${fillColor})`,
+    backgroundPosition: "right center",
+    backgroundRepeat: "no-repeat",
+    backgroundSize: `${widthPct}% 100%`,
+    transition: "background-size 180ms ease-out",
   };
 }
 
@@ -71,12 +69,20 @@ export default function Futures() {
 
   const [streamMap, setStreamMap] = useState({});
   const [liveDepth, setLiveDepth] = useState({ bids: [], asks: [] });
+  const [waveTick, setWaveTick] = useState(0);
   const pendingRef = useRef({});
   const rafRef = useRef(null);
   const wsRef = useRef(null);
   const depthWsRef = useRef(null);
   const reconnectRef = useRef(null);
   const mountedRef = useRef(true);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setWaveTick((t) => (t + 1) % 360);
+    }, 320);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const flushTickers = useCallback(() => {
     rafRef.current = null;
@@ -410,44 +416,38 @@ export default function Futures() {
       return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
     });
 
-    let askCum = 0;
-    const asksWithCum = rawAsks.map((r, i) => {
-      askCum += r.amount;
-      return { ...r, cum: askCum, rank: i };
-    });
-    const maxAskCum = Math.max(0.0001, askCum);
-
-    let bidCum = 0;
-    const bidsWithCum = rawBids.map((r, i) => {
-      bidCum += r.amount;
-      return { ...r, cum: bidCum, rank: i };
-    });
-    const maxBidCum = Math.max(0.0001, bidCum);
-
-    const asksArr = asksWithCum.map((r, idx) => {
-      const ratioPct = Math.round((r.cum / maxAskCum) * 100);
-      const wavePct = Math.min(96, Math.max(18 + idx * 14, ratioPct));
-      return { ...r, depthPct: wavePct };
-    });
-
-    const bidsArr = bidsWithCum.map((r, idx) => {
-      const ratioPct = Math.round((r.cum / maxBidCum) * 100);
-      const wavePct = Math.min(96, Math.max(18 + idx * 14, ratioPct));
-      return { ...r, depthPct: wavePct };
-    });
-
-    const sumBids = bidsArr.reduce((s, r) => s + r.amount, 0);
-    const sumAsks = asksArr.reduce((s, r) => s + r.amount, 0);
+    const sumBids = rawBids.reduce((s, r) => s + r.amount, 0);
+    const sumAsks = rawAsks.reduce((s, r) => s + r.amount, 0);
     const tot = sumBids + sumAsks;
     const buyPct = tot > 0 ? Math.min(90, Math.max(10, (sumBids / tot) * 100)) : 50;
+    const sellPct = 100 - buyPct;
+
+    const maxAskAmt = Math.max(0.0001, ...rawAsks.map((r) => r.amount));
+    const maxBidAmt = Math.max(0.0001, ...rawBids.map((r) => r.amount));
+
+    const asksArr = rawAsks.map((r, idx) => {
+      const sizeRatio = (r.amount / maxAskAmt) * 58;
+      const flowShift = ((sellPct - 50) * 0.35);
+      const waveMotion = Math.sin(waveTick * 0.45 + idx * 1.1) * 7;
+      const depthPct = Math.min(96, Math.max(16, Math.round(24 + sizeRatio + flowShift + waveMotion)));
+      return { ...r, depthPct };
+    });
+
+    const bidsArr = rawBids.map((r, idx) => {
+      const sizeRatio = (r.amount / maxBidAmt) * 58;
+      const flowShift = ((buyPct - 50) * 0.35);
+      const waveMotion = Math.cos(waveTick * 0.45 + idx * 1.1) * 7;
+      const depthPct = Math.min(96, Math.max(16, Math.round(24 + sizeRatio + flowShift + waveMotion)));
+      return { ...r, depthPct };
+    });
 
     return {
       asks: asksArr,
       bids: bidsArr,
       buyRatioPct: buyPct,
-      sellRatioPct: 100 - buyPct,
+      sellRatioPct: sellPct,
     };
-  }, [livePrice, liveDepth, convertVal]);
+  }, [livePrice, liveDepth, convertVal, waveTick]);
 
   const handlePercent = (pct) => {
     setSliderPct(pct);
@@ -970,14 +970,14 @@ export default function Futures() {
                   <button
                     type="button"
                     key={idx}
-                    style={getRowWaveStyle(ask.depthPct, false)}
+                    style={getDepthBarStyle(ask.depthPct, false)}
                     onClick={() => {
                       setOrderType("Limit");
                       setPriceInput(ask.price.toFixed(getDecimalsByPrice(ask.price)));
                     }}
-                    className="w-full flex items-center justify-between text-[11px] mono py-[3px] px-1.5 rounded transition-all"
+                    className="w-full flex items-center justify-between text-[11px] mono py-[3px] px-1.5 rounded-sm"
                   >
-                    <span className="text-[var(--ax-text2)]">{ask.amount.toFixed(3)}</span>
+                    <span className="text-[var(--ax-text)] font-medium">{ask.amount.toFixed(3)}</span>
                     <span className="text-red font-bold">
                       {ask.price.toFixed(getDecimalsByPrice(ask.price))}
                     </span>
@@ -1007,14 +1007,14 @@ export default function Futures() {
                   <button
                     type="button"
                     key={idx}
-                    style={getRowWaveStyle(bid.depthPct, true)}
+                    style={getDepthBarStyle(bid.depthPct, true)}
                     onClick={() => {
                       setOrderType("Limit");
                       setPriceInput(bid.price.toFixed(getDecimalsByPrice(bid.price)));
                     }}
-                    className="w-full flex items-center justify-between text-[11px] mono py-[3px] px-1.5 rounded transition-all"
+                    className="w-full flex items-center justify-between text-[11px] mono py-[3px] px-1.5 rounded-sm"
                   >
-                    <span className="text-[var(--ax-text2)]">{bid.amount.toFixed(3)}</span>
+                    <span className="text-[var(--ax-text)] font-medium">{bid.amount.toFixed(3)}</span>
                     <span className="text-green font-bold">
                       {bid.price.toFixed(getDecimalsByPrice(bid.price))}
                     </span>

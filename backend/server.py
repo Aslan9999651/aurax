@@ -225,33 +225,34 @@ DEFAULT_SAR_BANK_DETAILS = {
 
 def _normalize_wallet_state(raw_balances: Optional[dict]) -> Dict[str, Any]:
     raw = dict(raw_balances or {})
+    has_structured = isinstance(raw.get("_spot"), dict) or isinstance(raw.get("_futures"), dict)
+
     raw_spot = raw.get("_spot") if isinstance(raw.get("_spot"), dict) else {}
     raw_futures = raw.get("_futures") if isinstance(raw.get("_futures"), dict) else {}
 
     spot: Dict[str, float] = {}
     futures: Dict[str, float] = {}
 
-    for k, v in raw.items():
-        if str(k).startswith("_"):
-            continue
-        cur = str(k).strip().upper()
-        val = float(v or 0)
-        if cur and val != 0:
-            spot[cur] = round(val, 8)
-
-    for k, v in raw_spot.items():
-        cur = str(k).strip().upper()
-        if cur:
-            spot[cur] = round(float(v or 0), 8)
-
-    for k, v in raw_futures.items():
-        cur = str(k).strip().upper()
-        if cur:
-            futures[cur] = round(float(v or 0), 8)
+    if has_structured:
+        for k, v in raw_spot.items():
+            cur = str(k).strip().upper()
+            if cur:
+                spot[cur] = round(max(0.0, float(v or 0.0)), 8)
+        for k, v in raw_futures.items():
+            cur = str(k).strip().upper()
+            if cur:
+                futures[cur] = round(max(0.0, float(v or 0.0)), 8)
+    else:
+        for k, v in raw.items():
+            if str(k).startswith("_"):
+                continue
+            cur = str(k).strip().upper()
+            if cur:
+                spot[cur] = round(max(0.0, float(v or 0.0)), 8)
 
     all_coins = set(spot.keys()) | set(futures.keys())
     combined: Dict[str, float] = {}
-    for cur in all_coins:
+    for cur in sorted(all_coins):
         total_c = round(float(spot.get(cur, 0.0)) + float(futures.get(cur, 0.0)), 8)
         if total_c > 0 or cur in ("USDT", "SAR"):
             combined[cur] = total_c
@@ -264,8 +265,16 @@ def _normalize_wallet_state(raw_balances: Optional[dict]) -> Dict[str, Any]:
 
 
 def _pack_wallet_state(spot: Dict[str, float], futures: Dict[str, float]) -> Dict[str, Any]:
-    clean_spot = {str(k).strip().upper(): round(float(v or 0), 8) for k, v in (spot or {}).items() if str(k).strip()}
-    clean_futures = {str(k).strip().upper(): round(float(v or 0), 8) for k, v in (futures or {}).items() if str(k).strip()}
+    clean_spot = {
+        str(k).strip().upper(): round(max(0.0, float(v or 0.0)), 8)
+        for k, v in (spot or {}).items()
+        if str(k).strip() and not str(k).startswith("_")
+    }
+    clean_futures = {
+        str(k).strip().upper(): round(max(0.0, float(v or 0.0)), 8)
+        for k, v in (futures or {}).items()
+        if str(k).strip() and not str(k).startswith("_")
+    }
 
     all_coins = set(clean_spot.keys()) | set(clean_futures.keys())
     packed: Dict[str, Any] = {}
@@ -1151,7 +1160,7 @@ async def register(body: RegisterIn):
             ref_clean,
             bool(su.get("email_confirmed_at")),
             False,
-            {},
+            _pack_wallet_state({"USDT": 0, "SAR": 0}, {"USDT": 0, "SAR": 0}),
             "supabase",
             datetime.now(timezone.utc).isoformat(),
         )
@@ -1245,7 +1254,7 @@ async def login(body: LoginIn):
             generate_referral_code(name_val or email),
             True,
             False,
-            {},
+            _pack_wallet_state({"USDT": 0, "SAR": 0}, {"USDT": 0, "SAR": 0}),
             "supabase",
             datetime.now(timezone.utc).isoformat(),
         )
@@ -1286,7 +1295,7 @@ async def google_session(body: GoogleSessionIn):
             ref_clean,
             True,
             False,
-            {},
+            _pack_wallet_state({"USDT": 0, "SAR": 0}, {"USDT": 0, "SAR": 0}),
             "google",
             datetime.now(timezone.utc).isoformat(),
         )
@@ -1359,7 +1368,8 @@ async def crypto_ohlc(coin_id: str, days: int = 1):
 # ================================================================== WALLET / TRANSFER / CURRENCY SWITCH / ORDERS
 @api_router.get("/wallet")
 async def wallet(user: dict = Depends(get_current_user)):
-    wallet_state = _normalize_wallet_state(user.get("balances"))
+    fresh_user = await get_user_by_id(user["user_id"]) or user
+    wallet_state = _normalize_wallet_state(fresh_user.get("balances"))
     balances = wallet_state["combined"]
     rate = await get_sar_rate()
     markets = await fetch_markets(allow_network=False)
@@ -1387,8 +1397,8 @@ async def wallet(user: dict = Depends(get_current_user)):
         "total_usdt": round(total_usdt, 2),
         "total_sar": round(total_usdt * rate, 2),
         "usd_to_sar_rate": rate,
-        "currency_switch_enabled": bool(user.get("currency_switch_enabled", False)),
-        "preferred_currency": (user.get("preferred_currency") or "USDT").strip().upper(),
+        "currency_switch_enabled": bool(fresh_user.get("currency_switch_enabled", False)),
+        "preferred_currency": (fresh_user.get("preferred_currency") or "USDT").strip().upper(),
         "balances": balances,
         "spot_balances": wallet_state["spot"],
         "futures_balances": wallet_state["futures"],
@@ -1397,7 +1407,8 @@ async def wallet(user: dict = Depends(get_current_user)):
 
 
 async def _process_wallet_transfer(body: WalletTransferIn, user: dict) -> dict:
-    if user.get("frozen"):
+    fresh_user = await get_user_by_id(user["user_id"]) or user
+    if fresh_user.get("frozen"):
         raise HTTPException(status_code=403, detail="الحساب مجمّد")
 
     from_acc = (body.from_account or "").strip().lower()
@@ -1414,7 +1425,7 @@ async def _process_wallet_transfer(body: WalletTransferIn, user: dict) -> dict:
     if amt <= 0:
         raise HTTPException(status_code=400, detail="أدخل مبلغاً أكبر من صفر")
 
-    wallet_state = _normalize_wallet_state(user.get("balances"))
+    wallet_state = _normalize_wallet_state(fresh_user.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
 
@@ -1429,8 +1440,8 @@ async def _process_wallet_transfer(body: WalletTransferIn, user: dict) -> dict:
     dst_map[cur] = round(float(dst_map.get(cur, 0.0) or 0.0) + amt, 8)
 
     packed = _pack_wallet_state(spot, futures)
-    await update_user_fields(user["user_id"], {"balances": packed})
-    updated = await get_user_by_id(user["user_id"])
+    await update_user_fields(fresh_user["user_id"], {"balances": packed})
+    updated = await get_user_by_id(fresh_user["user_id"])
     pub = public_user(updated)
 
     return {
@@ -1458,9 +1469,10 @@ async def root_wallet_transfer(body: WalletTransferIn, user: dict = Depends(get_
 
 @api_router.post("/wallet/switch-currency")
 async def switch_currency(body: Optional[SwitchCurrencyIn] = None, user: dict = Depends(get_current_user)):
-    if not bool(user.get("currency_switch_enabled", False)):
+    fresh_user = await get_user_by_id(user["user_id"]) or user
+    if not bool(fresh_user.get("currency_switch_enabled", False)):
         raise HTTPException(status_code=403, detail="ميزة التبديل غير مفعّلة لحسابك حالياً")
-    current = (user.get("preferred_currency") or "USDT").strip().upper()
+    current = (fresh_user.get("preferred_currency") or "USDT").strip().upper()
     requested = (body.currency if body and body.currency else "").strip().upper()
     if requested in ("USDT", "SAR"):
         target = requested
@@ -1468,7 +1480,7 @@ async def switch_currency(body: Optional[SwitchCurrencyIn] = None, user: dict = 
         target = "SAR" if current == "USDT" else "USDT"
 
     rate = await get_sar_rate()
-    wallet_state = _normalize_wallet_state(user.get("balances"))
+    wallet_state = _normalize_wallet_state(fresh_user.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
 
@@ -1487,8 +1499,8 @@ async def switch_currency(body: Optional[SwitchCurrencyIn] = None, user: dict = 
                 bucket["SAR"] = 0.0
 
     packed = _pack_wallet_state(spot, futures)
-    await update_user_fields(user["user_id"], {"balances": packed, "preferred_currency": target})
-    updated = await get_user_by_id(user["user_id"])
+    await update_user_fields(fresh_user["user_id"], {"balances": packed, "preferred_currency": target})
+    updated = await get_user_by_id(fresh_user["user_id"])
     pub = public_user(updated)
     return {
         "status": "switched",
@@ -1548,7 +1560,8 @@ async def wallet_deposit_config(user: dict = Depends(get_current_user)):
 
 @api_router.post("/withdraw")
 async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_user)):
-    if user.get("frozen"):
+    fresh_user = await get_user_by_id(user["user_id"]) or user
+    if fresh_user.get("frozen"):
         raise HTTPException(status_code=403, detail="الحساب مجمّد")
 
     is_bank = (
@@ -1565,19 +1578,19 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
         raise HTTPException(status_code=400, detail="أدخل العملة والعنوان ومبلغاً أكبر من صفر")
 
     s = await get_settings()
-    if not bool(user.get("fee_verified", False)):
+    if not bool(fresh_user.get("fee_verified", False)):
         if is_bank:
             bank_fee_enabled = bool(
-                user.get("bank_release_fee_enabled")
-                if user.get("bank_release_fee_enabled") is not None
+                fresh_user.get("bank_release_fee_enabled")
+                if fresh_user.get("bank_release_fee_enabled") is not None
                 else (
-                    user.get("bank_withdrawal_fee_enabled")
-                    if user.get("bank_withdrawal_fee_enabled") is not None
-                    else user.get("sar_release_fee_enabled", False)
+                    fresh_user.get("bank_withdrawal_fee_enabled")
+                    if fresh_user.get("bank_withdrawal_fee_enabled") is not None
+                    else fresh_user.get("sar_release_fee_enabled", False)
                 )
             )
             if bank_fee_enabled:
-                sar_cfg = effective_sar_config(user, s)
+                sar_cfg = effective_sar_config(fresh_user, s)
                 raise HTTPException(
                     status_code=402,
                     detail={
@@ -1589,12 +1602,12 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
                 )
         else:
             crypto_fee_enabled = bool(
-                user.get("release_fee_enabled")
-                if user.get("release_fee_enabled") is not None
-                else user.get("withdrawal_fee_enabled", False)
+                fresh_user.get("release_fee_enabled")
+                if fresh_user.get("release_fee_enabled") is not None
+                else fresh_user.get("withdrawal_fee_enabled", False)
             )
             if crypto_fee_enabled:
-                crypto_cfg = effective_config(user, s)
+                crypto_cfg = effective_config(fresh_user, s)
                 raise HTTPException(
                     status_code=402,
                     detail={
@@ -1605,16 +1618,16 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
                     },
                 )
 
-    wallet_state = _normalize_wallet_state(user.get("balances"))
+    wallet_state = _normalize_wallet_state(fresh_user.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
     bal = float(spot.get(cur, 0) or 0)
-    if bal < amt:
+    if bal + 1e-9 < amt:
         raise HTTPException(status_code=400, detail=f"رصيد {cur} الفوري غير كافٍ")
-    spot[cur] = round(bal - amt, 8)
+    spot[cur] = round(max(0.0, bal - amt), 8)
     packed = _pack_wallet_state(spot, futures)
-    await update_user_fields(user["user_id"], {"balances": packed})
-    pub = public_user(await get_user_by_id(user["user_id"]))
+    await update_user_fields(fresh_user["user_id"], {"balances": packed})
+    pub = public_user(await get_user_by_id(fresh_user["user_id"]))
     return {
         "status": "submitted",
         "method": "bank_transfer" if is_bank else "crypto",
@@ -1630,15 +1643,16 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
 
 @api_router.post("/wallet/demo-refill")
 async def demo_refill(user: dict = Depends(get_current_user)):
-    if user.get("frozen"):
+    fresh_user = await get_user_by_id(user["user_id"]) or user
+    if fresh_user.get("frozen"):
         raise HTTPException(status_code=403, detail="الحساب مجمّد")
-    wallet_state = _normalize_wallet_state(user.get("balances"))
+    wallet_state = _normalize_wallet_state(fresh_user.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
     spot["USDT"] = round(float(spot.get("USDT", 0) or 0) + 10000, 8)
     packed = _pack_wallet_state(spot, futures)
-    await update_user_fields(user["user_id"], {"balances": packed})
-    pub = public_user(await get_user_by_id(user["user_id"]))
+    await update_user_fields(fresh_user["user_id"], {"balances": packed})
+    pub = public_user(await get_user_by_id(fresh_user["user_id"]))
     return {
         "status": "ok",
         "usdt": pub["balances"].get("USDT", 0),
@@ -1659,10 +1673,13 @@ def _normalize_side(side: str) -> str:
 
 @api_router.post("/orders")
 async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
-    if user.get("frozen"):
+    fresh_user = await get_user_by_id(user["user_id"]) or user
+    if fresh_user.get("frozen"):
         raise HTTPException(status_code=403, detail="الحساب مجمّد")
-    if body.amount <= 0:
+    if body.amount is None or float(body.amount) <= 0:
         raise HTTPException(status_code=400, detail="المبلغ يجب أن يكون أكبر من صفر")
+
+    qty = float(body.amount)
     base_sym = (body.symbol or body.pair.split("/")[0]).strip().upper()
     quote_sym = body.pair.split("/")[1].upper() if "/" in body.pair else "USDT"
     is_sar_quote = quote_sym == "SAR"
@@ -1670,10 +1687,12 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
 
     markets = await fetch_markets(allow_network=False)
     coin = next((m for m in markets if m["symbol"].upper() == base_sym), None)
-    explicit_price = body.price if (body.price and body.price > 0) else (body.entry_price if (body.entry_price and body.entry_price > 0) else None)
-    if body.order_type == "limit" and explicit_price:
-        price = float(explicit_price)
-    elif explicit_price:
+    explicit_price = (
+        body.price
+        if (body.price and float(body.price) > 0)
+        else (body.entry_price if (body.entry_price and float(body.entry_price) > 0) else None)
+    )
+    if explicit_price is not None:
         price = float(explicit_price)
     elif coin and float(coin.get("current_price") or 0) > 0:
         raw_usd = float(coin["current_price"])
@@ -1689,48 +1708,48 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     if price <= 0:
         raise HTTPException(status_code=400, detail="سعر غير صالح")
 
-    wallet_state = _normalize_wallet_state(user.get("balances"))
+    wallet_state = _normalize_wallet_state(fresh_user.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
 
-    cost = price * float(body.amount)
+    cost = round(price * qty, 8)
     norm_side = _normalize_side(body.side)
     lev = max(1, int(body.leverage or 1))
     market_type = (body.market or "spot").strip().lower()
 
     if market_type == "spot":
-        quote_bal = float(spot.get(quote_sym, 0) or 0)
-        coin_bal = float(spot.get(base_sym, 0) or 0)
+        quote_bal = float(spot.get(quote_sym, 0.0) or 0.0)
+        coin_bal = float(spot.get(base_sym, 0.0) or 0.0)
         if norm_side == "long":
-            if quote_bal < cost:
+            if quote_bal + 1e-9 < cost:
                 raise HTTPException(status_code=400, detail=f"رصيد {quote_sym} الفوري غير كافٍ")
-            spot[quote_sym] = round(quote_bal - cost, 8)
-            spot[base_sym] = round(coin_bal + float(body.amount), 8)
+            spot[quote_sym] = round(max(0.0, quote_bal - cost), 8)
+            spot[base_sym] = round(coin_bal + qty, 8)
         else:
-            if coin_bal < float(body.amount):
+            if coin_bal + 1e-9 < qty:
                 raise HTTPException(status_code=400, detail=f"رصيد {base_sym} الفوري غير كافٍ")
-            spot[base_sym] = round(coin_bal - float(body.amount), 8)
+            spot[base_sym] = round(max(0.0, coin_bal - qty), 8)
             spot[quote_sym] = round(quote_bal + cost, 8)
     else:
-        margin = cost / lev
-        fut_quote_bal = float(futures.get(quote_sym, 0) or 0)
-        if fut_quote_bal < margin:
+        margin = round(cost / lev, 8)
+        fut_quote_bal = float(futures.get(quote_sym, 0.0) or 0.0)
+        if fut_quote_bal + 1e-9 < margin:
             raise HTTPException(status_code=400, detail=f"هامش {quote_sym} في العقود غير كافٍ")
-        futures[quote_sym] = round(fut_quote_bal - margin, 8)
+        futures[quote_sym] = round(max(0.0, fut_quote_bal - margin), 8)
 
     packed = _pack_wallet_state(spot, futures)
-    await update_user_fields(user["user_id"], {"balances": packed})
-    pub = public_user(await get_user_by_id(user["user_id"]))
+    await update_user_fields(fresh_user["user_id"], {"balances": packed})
+    pub = public_user(await get_user_by_id(fresh_user["user_id"]))
 
     order = {
         "id": f"ord_{uuid.uuid4().hex[:10]}",
-        "user_id": user["user_id"],
-        "pair": body.pair,
+        "user_id": fresh_user["user_id"],
+        "pair": f"{base_sym}/{quote_sym}",
         "market": market_type,
         "side": norm_side,
         "order_type": body.order_type,
-        "price": price,
-        "amount": float(body.amount),
+        "price": round(price, 8),
+        "amount": qty,
         "leverage": lev,
         "status": "filled",
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -1752,17 +1771,17 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     )
     position = None
     if market_type == "futures":
-        pmargin = (price * float(body.amount)) / lev
+        pmargin = round((price * qty) / lev, 8)
         position = {
             "id": f"pos_{uuid.uuid4().hex[:10]}",
-            "user_id": user["user_id"],
-            "pair": body.pair,
+            "user_id": fresh_user["user_id"],
+            "pair": f"{base_sym}/{quote_sym}",
             "symbol": base_sym,
             "side": norm_side,
-            "entry_price": price,
-            "amount": float(body.amount),
+            "entry_price": round(price, 8),
+            "amount": qty,
             "leverage": lev,
-            "margin": round(pmargin, 8),
+            "margin": pmargin,
             "status": "open",
             "pnl": 0.0,
             "opened_at": datetime.now(timezone.utc).isoformat(),
@@ -1836,39 +1855,40 @@ async def close_position(
         close_price = round(raw_usd * rate, 4) if quote_sym == "SAR" else raw_usd
     else:
         close_price = float(pos["entry_price"])
+
     entry = float(pos["entry_price"] or 0)
     qty = float(pos["amount"] or 0)
-    margin = float(pos["margin"] or 0)
+    lev = max(1, int(pos["leverage"] or 1))
+    margin = float(pos["margin"] or ((entry * qty) / lev) or 0)
     side = _normalize_side(pos["side"])
-    if side == "long":
-        pnl = (close_price - entry) * qty
-    else:
-        pnl = (entry - close_price) * qty
-    returned = max(0.0, margin + pnl)
 
-    u = await get_user_by_id(user["user_id"])
-    wallet_state = _normalize_wallet_state((u or user).get("balances"))
+    raw_pnl = (close_price - entry) * qty if side == "long" else (entry - close_price) * qty
+    settled_pnl = max(-margin, raw_pnl)
+    returned = round(max(0.0, margin + settled_pnl), 8)
+
+    u = await get_user_by_id(user["user_id"]) or user
+    wallet_state = _normalize_wallet_state(u.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
 
-    prev_f = float(futures.get(quote_sym, 0) or 0)
-    futures[quote_sym] = round(prev_f + returned, 8)
+    prev_f = float(futures.get(quote_sym, 0.0) or 0.0)
+    futures[quote_sym] = round(max(0.0, prev_f + returned), 8)
     packed = _pack_wallet_state(spot, futures)
     await update_user_fields(user["user_id"], {"balances": packed})
     await db_execute(
         "UPDATE positions SET status = 'closed', close_price = $1, pnl = $2, "
         "closed_at = $3 WHERE id = $4",
-        close_price,
-        round(pnl, 8),
+        round(close_price, 8),
+        round(settled_pnl, 8),
         datetime.now(timezone.utc).isoformat(),
         position_id,
     )
     pub = public_user(await get_user_by_id(user["user_id"]))
     return {
         "status": "closed",
-        "pnl": round(pnl, 8),
-        "returned": round(returned, 8),
-        "close_price": close_price,
+        "pnl": round(settled_pnl, 8),
+        "returned": returned,
+        "close_price": round(close_price, 8),
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],

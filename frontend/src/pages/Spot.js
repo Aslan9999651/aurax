@@ -39,6 +39,17 @@ function getDepthBarStyle(pct, isBuy) {
   };
 }
 
+async function submitWalletTransfer(payload) {
+  try {
+    return await api.post("/wallet/transfer", payload);
+  } catch (err) {
+    if (err?.response?.status === 404) {
+      return await api.post("/api/wallet/transfer", payload);
+    }
+    throw err;
+  }
+}
+
 export default function Spot() {
   const { markets = [], preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
   const { user, refresh } = useAuth();
@@ -432,9 +443,13 @@ export default function Spot() {
       return;
     }
     const usdtAmt = isSar ? rawAmt / sarRate : rawAmt;
+    if (usdtAmt > getSourceTransferUsdt() + 1e-9) {
+      toast.error("الرصيد المتاح في المحفظة المصدر غير كافٍ");
+      return;
+    }
     setTransferring(true);
     try {
-      await api.post("/wallet/transfer", {
+      await submitWalletTransfer({
         from_account: transferFrom,
         to_account: transferTo,
         currency: "USDT",
@@ -443,11 +458,18 @@ export default function Spot() {
       if (typeof refresh === "function") {
         await refresh();
       }
-      toast.success("تم التحويل بين الفوري والعقود بنجاح");
+      toast.success("تم التحويل وتحديث الرصيد في المحفظة والفوري والعقود");
       setShowTransferModal(false);
       setTransferAmount("");
     } catch (err) {
-      toast.error(apiErr(err?.response?.data?.detail || "تعذر إتمام التحويل"));
+      const detail = err?.response?.data?.detail;
+      const msg =
+        typeof detail === "string"
+          ? detail
+          : err?.response?.status === 404
+          ? "مسار التحويل غير موجود في الخادم؛ تأكد من إضافة /wallet/transfer في server.py وإعادة تشغيل الخادم"
+          : "تعذر إتمام التحويل";
+      toast.error(apiErr(msg));
     } finally {
       setTransferring(false);
     }

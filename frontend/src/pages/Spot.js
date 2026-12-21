@@ -234,6 +234,7 @@ export default function Spot() {
   const [openOrders, setOpenOrders] = useState([]);
   const [executedOrders, setExecutedOrders] = useState([]);
   const [hideOtherPairs, setHideOtherPairs] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const selectedCoin = useMemo(() => {
     return (
@@ -253,7 +254,6 @@ export default function Spot() {
   const quoteLabel = isSar ? "SAR" : "USDT";
   const pairLabel = `${symbolUpper}/${quoteLabel}`;
 
-  // رصيد التداول الفوري فقط (منفصل عن العقود الآجلة)
   const spotBalances = useMemo(() => {
     if (user?.spot_balances && typeof user.spot_balances === "object") {
       return user.spot_balances;
@@ -475,7 +475,7 @@ export default function Spot() {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!user) {
       toast.error("يرجى تسجيل الدخول أولاً");
@@ -491,23 +491,63 @@ export default function Spot() {
       return;
     }
 
+    if (!execPriceUsdt || execPriceUsdt <= 0) {
+      toast.error("سعر العملة غير متاح حالياً");
+      return;
+    }
+
     const totalUsdtVal = effectiveQty * execPriceUsdt;
-    const record = {
-      id: Date.now(),
-      pair: pairLabel,
-      side: side === "buy" ? "شراء" : "بيع",
-      type: orderType === "Limit" ? "الحد" : "السوق",
-      priceUsdt: execPriceUsdt,
-      amount: effectiveQty,
-      totalUsdt: totalUsdtVal,
-      time: new Date().toLocaleTimeString("ar-EG"),
-    };
 
     if (orderType === "Market") {
-      setExecutedOrders((prev) => [record, ...prev]);
-      toast.success(`تم تنفيذ أمر ${record.side} ${symbolUpper} الفوري`);
+      setSubmitting(true);
+      try {
+        await api.post("/orders", {
+          pair: `${symbolUpper}/USDT`,
+          symbol: symbolUpper,
+          market: "spot",
+          side: side === "buy" ? "long" : "short",
+          order_type: "market",
+          price: execPriceUsdt,
+          amount: effectiveQty,
+          leverage: 1,
+        });
+        if (typeof refresh === "function") {
+          await refresh();
+        }
+        setExecutedOrders((prev) => [
+          {
+            id: Date.now(),
+            pair: pairLabel,
+            side: side === "buy" ? "شراء" : "بيع",
+            type: "السوق",
+            priceUsdt: execPriceUsdt,
+            amount: effectiveQty,
+            totalUsdt: totalUsdtVal,
+            time: new Date().toLocaleTimeString("ar-EG"),
+          },
+          ...prev,
+        ]);
+        toast.success(`تم تنفيذ أمر ${side === "buy" ? "شراء" : "بيع"} ${symbolUpper} الفوري`);
+      } catch (err) {
+        toast.error(apiErr(err?.response?.data?.detail || "تعذر تنفيذ الأمر الفوري"));
+        return;
+      } finally {
+        setSubmitting(false);
+      }
     } else {
-      setOpenOrders((prev) => [record, ...prev]);
+      setOpenOrders((prev) => [
+        {
+          id: Date.now(),
+          pair: pairLabel,
+          side: side === "buy" ? "شراء" : "بيع",
+          type: "الحد",
+          priceUsdt: execPriceUsdt,
+          amount: effectiveQty,
+          totalUsdt: totalUsdtVal,
+          time: new Date().toLocaleTimeString("ar-EG"),
+        },
+        ...prev,
+      ]);
       toast.success("تم تسجيل أمر الحد بنجاح");
     }
 
@@ -788,13 +828,16 @@ export default function Spot() {
 
               <button
                 type="submit"
+                disabled={submitting}
                 className={`w-full py-3 rounded-lg font-heading font-extrabold text-sm transition-all mt-1 ${
                   side === "buy"
                     ? "bg-[var(--ax-green)] hover:bg-[var(--ax-green-hover)] text-white"
                     : "bg-[var(--ax-red)] hover:bg-[var(--ax-red-hover)] text-white"
                 }`}
               >
-                {user
+                {submitting
+                  ? "جارٍ التنفيذ..."
+                  : user
                   ? side === "buy"
                     ? `شراء ${symbolUpper}`
                     : `بيع ${symbolUpper}`
@@ -1034,7 +1077,6 @@ export default function Spot() {
         </button>
       </div>
 
-      {/* نافذة التحويل بين الفوري والعقود */}
       {showTransferModal && (
         <div
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"

@@ -292,11 +292,12 @@ function SparkWave({ history, changePct, width = 84, height = 24 }) {
 
 function SentimentGauge({ pct = 50, isEn = false }) {
   const [animatedPct, setAnimatedPct] = useState(50);
+  const animatedPctRef = useRef(50);
 
   useEffect(() => {
     const target = Math.max(5, Math.min(98, Math.round(Number(pct) || 0)));
     let rafId = null;
-    const startVal = animatedPct;
+    const startVal = animatedPctRef.current;
     const delta = target - startVal;
     const duration = 450;
     const startTime = performance.now();
@@ -304,7 +305,9 @@ function SentimentGauge({ pct = 50, isEn = false }) {
     const step = (now) => {
       const progress = Math.min(1, (now - startTime) / duration);
       const eased = 1 - Math.pow(1 - progress, 3);
-      setAnimatedPct(Math.round(startVal + delta * eased));
+      const nextVal = Math.round(startVal + delta * eased);
+      animatedPctRef.current = nextVal;
+      setAnimatedPct(nextVal);
       if (progress < 1) {
         rafId = window.requestAnimationFrame(step);
       }

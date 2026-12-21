@@ -26,6 +26,20 @@ const MARKET_REST_BASES = [
   "https://api.binance.com/api/v3",
 ];
 
+function getRowWaveStyle(pct, isBuy) {
+  const safePct = Math.min(100, Math.max(14, Number(pct) || 14));
+  const stop1 = Math.max(8, Math.round(safePct * 0.65));
+  const stop2 = safePct;
+  if (isBuy) {
+    return {
+      background: `linear-gradient(to left, rgba(16, 185, 129, 0.34) 0%, rgba(16, 185, 129, 0.16) ${stop1}%, rgba(16, 185, 129, 0.04) ${stop2}%, transparent ${stop2}%)`,
+    };
+  }
+  return {
+    background: `linear-gradient(to left, rgba(239, 68, 68, 0.36) 0%, rgba(239, 68, 68, 0.18) ${stop1}%, rgba(239, 68, 68, 0.04) ${stop2}%, transparent ${stop2}%)`,
+  };
+}
+
 export default function Spot() {
   const { markets = [], preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
   const { user } = useAuth();
@@ -299,15 +313,17 @@ export default function Spot() {
     });
     const maxBidCum = Math.max(0.0001, bidCum);
 
-    const asksArr = asksWithCum.map((r) => ({
-      ...r,
-      depthPct: Math.min(100, Math.max(8, Math.round((r.cum / maxAskCum) * 100))),
-    }));
+    const asksArr = asksWithCum.map((r, idx) => {
+      const ratioPct = Math.round((r.cum / maxAskCum) * 100);
+      const wavePct = Math.min(96, Math.max(18 + idx * 14, ratioPct));
+      return { ...r, depthPct: wavePct };
+    });
 
-    const bidsArr = bidsWithCum.map((r) => ({
-      ...r,
-      depthPct: Math.min(100, Math.max(8, Math.round((r.cum / maxBidCum) * 100))),
-    }));
+    const bidsArr = bidsWithCum.map((r, idx) => {
+      const ratioPct = Math.round((r.cum / maxBidCum) * 100);
+      const wavePct = Math.min(96, Math.max(18 + idx * 14, ratioPct));
+      return { ...r, depthPct: wavePct };
+    });
 
     const sumBids = bidsArr.reduce((s, r) => s + r.amount, 0);
     const sumAsks = asksArr.reduce((s, r) => s + r.amount, 0);
@@ -712,19 +728,15 @@ export default function Spot() {
                 <button
                   type="button"
                   key={idx}
+                  style={getRowWaveStyle(ask.depthPct, false)}
                   onClick={() => {
                     setOrderType("Limit");
                     setPriceInput(ask.price.toFixed(2));
                   }}
-                  className="relative w-full flex items-center justify-between text-[11px] mono py-[2px] px-1 rounded overflow-hidden hover:bg-[var(--ax-s1)]"
+                  className="w-full flex items-center justify-between text-[11px] mono py-[3px] px-1.5 rounded transition-all"
                 >
-                  {/* موجة العمق الحمراء خلف أمر البيع */}
-                  <span
-                    style={{ width: `${ask.depthPct}%` }}
-                    className="pointer-events-none absolute inset-y-0 end-0 bg-gradient-to-l from-[#EA3943]/32 via-[#EA3943]/16 to-transparent transition-all duration-150"
-                  />
-                  <span className="relative z-10 text-[var(--ax-text2)]">{ask.amount.toFixed(4)}</span>
-                  <span className="relative z-10 text-red font-bold">{ask.price.toFixed(2)}</span>
+                  <span className="text-[var(--ax-text2)]">{ask.amount.toFixed(4)}</span>
+                  <span className="text-red font-bold">{ask.price.toFixed(2)}</span>
                 </button>
               ))}
             </div>
@@ -743,19 +755,15 @@ export default function Spot() {
                 <button
                   type="button"
                   key={idx}
+                  style={getRowWaveStyle(bid.depthPct, true)}
                   onClick={() => {
                     setOrderType("Limit");
                     setPriceInput(bid.price.toFixed(2));
                   }}
-                  className="relative w-full flex items-center justify-between text-[11px] mono py-[2px] px-1 rounded overflow-hidden hover:bg-[var(--ax-s1)]"
+                  className="w-full flex items-center justify-between text-[11px] mono py-[3px] px-1.5 rounded transition-all"
                 >
-                  {/* موجة العمق الخضراء خلف أمر الشراء */}
-                  <span
-                    style={{ width: `${bid.depthPct}%` }}
-                    className="pointer-events-none absolute inset-y-0 end-0 bg-gradient-to-l from-[#16C784]/32 via-[#16C784]/16 to-transparent transition-all duration-150"
-                  />
-                  <span className="relative z-10 text-[var(--ax-text2)]">{bid.amount.toFixed(4)}</span>
-                  <span className="relative z-10 text-green font-bold">{bid.price.toFixed(2)}</span>
+                  <span className="text-[var(--ax-text2)]">{bid.amount.toFixed(4)}</span>
+                  <span className="text-green font-bold">{bid.price.toFixed(2)}</span>
                 </button>
               ))}
             </div>

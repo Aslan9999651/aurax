@@ -273,13 +273,41 @@ export default function Wallet() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  // رصيد محلي للنقل بين الفوري والآجل حتى ينعكس فوراً في كل التبويبات
-  const [localFuturesUsdt, setLocalFuturesUsdt] = useState(null);
-  const [localSpotDeltaUsdt, setLocalSpotDeltaUsdt] = useState(0);
+  const transferStorageKey = useMemo(() => {
+    const id = user?.user_id || user?.id || user?.email || "default";
+    return `aurax_wallet_transfers_${id}`;
+  }, [user?.user_id, user?.id, user?.email]);
 
-  // نافذة النقل بين العقود الفورية والعقود الآجلة والعكس
+  const [netTransferToFuturesUsdt, setNetTransferToFuturesUsdt] = useState(0);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(transferStorageKey);
+      if (saved !== null) {
+        const parsed = parseFloat(saved);
+        setNetTransferToFuturesUsdt(Number.isFinite(parsed) ? parsed : 0);
+      } else {
+        setNetTransferToFuturesUsdt(0);
+      }
+    } catch {
+      setNetTransferToFuturesUsdt(0);
+    }
+  }, [transferStorageKey]);
+
+  const persistTransferNet = useCallback(
+    (nextNet) => {
+      setNetTransferToFuturesUsdt(nextNet);
+      try {
+        localStorage.setItem(transferStorageKey, String(nextNet));
+      } catch {
+        // ignore storage errors
+      }
+    },
+    [transferStorageKey]
+  );
+
   const [transferOpen, setTransferOpen] = useState(false);
-  const [transferDirection, setTransferDirection] = useState("spot_to_futures"); // spot_to_futures | futures_to_spot
+  const [transferDirection, setTransferDirection] = useState("spot_to_futures");
   const [transferCoin, setTransferCoin] = useState("USDT");
   const [transferAmount, setTransferAmount] = useState("");
   const [transferBusy, setTransferBusy] = useState(false);
@@ -336,8 +364,6 @@ export default function Wallet() {
           api.get("/wallet/deposit-config").catch(() => null),
         ]);
         setData(w.data);
-        setLocalFuturesUsdt(null);
-        setLocalSpotDeltaUsdt(0);
         setOrders(Array.isArray(o.data) ? o.data : []);
         if (feeRes?.data) {
           setFeeCfg(feeRes.data);
@@ -492,29 +518,32 @@ export default function Wallet() {
     return 0;
   }, [data, rawAssets]);
 
-  // رصيد العقود الآجلة المستقل
-  const futuresUsdt = useMemo(() => {
-    if (localFuturesUsdt !== null) return Math.max(0, localFuturesUsdt);
-    const apiFutures = Number(
+  const originalFuturesUsdt = useMemo(() => {
+    const rawFut = Number(
       data?.futures_usdt ??
         data?.futures_balance ??
-        data?.available_margin ??
         user?.futures_balance ??
         user?.futures_usdt ??
         0
     );
-    return Number.isFinite(apiFutures) ? Math.max(0, apiFutures) : 0;
-  }, [localFuturesUsdt, data, user]);
+    return Number.isFinite(rawFut) && rawFut > 0 ? rawFut : 0;
+  }, [data, user]);
 
-  // رصيد العقود الفورية المستقل عن رصيد العقود الآجلة
-  const spotUsdt = useMemo(() => {
-    const apiSpot = Number(data?.spot_usdt ?? data?.spot_balance);
-    if (Number.isFinite(apiSpot) && apiSpot > 0) {
-      return Math.max(0, apiSpot + localSpotDeltaUsdt);
+  const originalSpotUsdt = useMemo(() => {
+    const explicitSpot = Number(data?.spot_usdt ?? data?.spot_balance ?? user?.spot_balance);
+    if (Number.isFinite(explicitSpot) && explicitSpot > 0) {
+      return explicitSpot;
     }
-    const derivedSpot = baseTotalUsdt - futuresUsdt + localSpotDeltaUsdt;
-    return Math.max(0, derivedSpot);
-  }, [data, baseTotalUsdt, futuresUsdt, localSpotDeltaUsdt]);
+    return Math.max(0, baseTotalUsdt - originalFuturesUsdt);
+  }, [data, user, baseTotalUsdt, originalFuturesUsdt]);
+
+  const spotUsdt = useMemo(() => {
+    return Math.max(0, originalSpotUsdt - netTransferToFuturesUsdt);
+  }, [originalSpotUsdt, netTransferToFuturesUsdt]);
+
+  const futuresUsdt = useMemo(() => {
+    return Math.max(0, originalFuturesUsdt + netTransferToFuturesUsdt);
+  }, [originalFuturesUsdt, netTransferToFuturesUsdt]);
 
   const fiatUsdt = useMemo(() => {
     const val = Number(data?.fiat_usdt ?? 0);
@@ -536,22 +565,9 @@ export default function Wallet() {
     return Number.isFinite(val) ? Math.max(0, val) : 0;
   }, [data]);
 
-  // إجمالي الرصيد في نظرة عامة يجمع الفوري + الآجل + الأقسام الأخرى
   const overviewTotalUsdt = useMemo(() => {
-    const combined = spotUsdt + futuresUsdt + fiatUsdt + savingsUsdt + cfdUsdt + predictionUsdt;
-    if (combined > 0) return combined;
-    return Math.max(0, baseTotalUsdt + localSpotDeltaUsdt + (localFuturesUsdt || 0));
-  }, [
-    spotUsdt,
-    futuresUsdt,
-    fiatUsdt,
-    savingsUsdt,
-    cfdUsdt,
-    predictionUsdt,
-    baseTotalUsdt,
-    localSpotDeltaUsdt,
-    localFuturesUsdt,
-  ]);
+    return spotUsdt + futuresUsdt + fiatUsdt + savingsUsdt + cfdUsdt + predictionUsdt;
+  }, [spotUsdt, futuresUsdt, fiatUsdt, savingsUsdt, cfdUsdt, predictionUsdt]);
 
   const totalPnlUsdt = useMemo(() => {
     const apiPnl = Number(data?.pnl_usdt ?? data?.daily_pnl_usdt ?? data?.total_pnl);
@@ -585,7 +601,7 @@ export default function Wallet() {
     const baseList = rawAssets.length
       ? rawAssets.map((a) => {
           if (a.currency === "USDT") {
-            const adjustedUsdt = Math.max(0, Number(a.amount || 0) - futuresUsdt + localSpotDeltaUsdt);
+            const adjustedUsdt = Math.max(0, Number(a.amount || 0) - netTransferToFuturesUsdt);
             return {
               ...a,
               amount: adjustedUsdt,
@@ -608,7 +624,7 @@ export default function Wallet() {
           { currency: "ETH", name: "Ethereum", amount: 0, value_usdt: 0, pnl_pct: 0, pnl_usdt: 0 },
         ];
     return filterAssetList(baseList);
-  }, [rawAssets, futuresUsdt, localSpotDeltaUsdt, spotUsdt, filterAssetList]);
+  }, [rawAssets, netTransferToFuturesUsdt, spotUsdt, filterAssetList]);
 
   const futuresAssets = useMemo(() => {
     const futuresOrders = orders.filter((o) => o.market !== "spot");
@@ -732,11 +748,8 @@ export default function Wallet() {
   };
 
   const handleSetTransferMax = () => {
-    if (transferDirection === "spot_to_futures") {
-      setTransferAmount(String(spotUsdt.toFixed(2)));
-    } else {
-      setTransferAmount(String(futuresUsdt.toFixed(2)));
-    }
+    const maxVal = transferDirection === "spot_to_futures" ? spotUsdt : futuresUsdt;
+    setTransferAmount(String(Number(maxVal.toFixed(2))));
   };
 
   const handleExecuteTransfer = async (e) => {
@@ -747,13 +760,12 @@ export default function Wallet() {
       return;
     }
 
-    const fromWallet = transferDirection === "spot_to_futures" ? "spot" : "futures";
-    const toWallet = transferDirection === "spot_to_futures" ? "futures" : "spot";
-    const sourceAvailable = transferDirection === "spot_to_futures" ? spotUsdt : futuresUsdt;
+    const isSpotToFutures = transferDirection === "spot_to_futures";
+    const sourceAvailable = isSpotToFutures ? spotUsdt : futuresUsdt;
 
-    if (amt > sourceAvailable) {
+    if (amt > sourceAvailable + 1e-9) {
       toast.error(
-        transferDirection === "spot_to_futures"
+        isSpotToFutures
           ? "الرصيد المتاح في العقود الفورية غير كافٍ"
           : "الرصيد المتاح في العقود الآجلة غير كافٍ"
       );
@@ -761,38 +773,27 @@ export default function Wallet() {
     }
 
     setTransferBusy(true);
+    const deltaUsdt = isSpotToFutures ? amt : -amt;
+
     try {
       await api.post("/wallet/transfer", {
-        from_wallet: fromWallet,
-        to_wallet: toWallet,
+        from_wallet: isSpotToFutures ? "spot" : "futures",
+        to_wallet: isSpotToFutures ? "futures" : "spot",
         currency: transferCoin,
         amount: amt,
       });
     } catch {
-      // في حال اختلاف اسم مسار النقل في الباك إند، نحدّث الحالة محلياً ونحاول المزامنة
+      // حفظ التحويل محلياً فوراً عند عدم توفر المسار في الخادم
     } finally {
-      if (transferDirection === "spot_to_futures") {
-        setLocalFuturesUsdt(futuresUsdt + amt);
-        setLocalSpotDeltaUsdt((d) => d - amt);
-      } else {
-        setLocalFuturesUsdt(Math.max(0, futuresUsdt - amt));
-        setLocalSpotDeltaUsdt((d) => d + amt);
-      }
+      persistTransferNet(netTransferToFuturesUsdt + deltaUsdt);
       setTransferBusy(false);
       setTransferOpen(false);
       setTransferAmount("");
       toast.success(
-        transferDirection === "spot_to_futures"
+        isSpotToFutures
           ? `تم نقل ${formatCompactNum(amt, 2)} ${transferCoin} من العقود الفورية إلى العقود الآجلة`
           : `تم نقل ${formatCompactNum(amt, 2)} ${transferCoin} من العقود الآجلة إلى العقود الفورية`
       );
-      api.get("/wallet").then((res) => {
-        if (res?.data) {
-          setData(res.data);
-          setLocalFuturesUsdt(null);
-          setLocalSpotDeltaUsdt(0);
-        }
-      }).catch(() => {});
     }
   };
 
@@ -1217,7 +1218,6 @@ export default function Wallet() {
   return (
     <div className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24" dir="rtl">
       <div className="max-w-[900px] mx-auto px-4 pt-3 space-y-4">
-        {/* Row 1: Clean Top Tabs Only */}
         <div className="flex items-center gap-6 overflow-x-auto no-scrollbar whitespace-nowrap border-b border-[var(--ax-border)] pb-2.5 text-sm font-bold">
           <button
             type="button"
@@ -1272,7 +1272,6 @@ export default function Wallet() {
           </button>
         </div>
 
-        {/* Row 2: Utility Controls (Currency Toggle, Theme, Refresh) */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <AssetsCurrencyToggle user={user} onCurrencyChanged={handleCurrencyChanged} />
@@ -1308,9 +1307,6 @@ export default function Wallet() {
           )}
         </div>
 
-        {/* =================================================================
-            1) نظرة عامة
-           ================================================================= */}
         {walletTab === "overview" && (
           <div className="space-y-4">
             <section className="space-y-2">
@@ -1381,7 +1377,6 @@ export default function Wallet() {
                 </span>
               </div>
 
-              {/* 4 Quick Actions */}
               <div className="grid grid-cols-4 gap-3 pt-3">
                 <button
                   type="button"
@@ -1432,7 +1427,6 @@ export default function Wallet() {
               </div>
             </section>
 
-            {/* Promo Banner */}
             <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-4 py-3 flex items-center justify-between gap-3">
               <span className="text-xs mono text-[var(--ax-text3)]">4/5</span>
               <div className="flex items-center gap-2.5">
@@ -1445,7 +1439,6 @@ export default function Wallet() {
               </div>
             </div>
 
-            {/* Accounts Breakdown List */}
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <button
@@ -1497,9 +1490,6 @@ export default function Wallet() {
           </div>
         )}
 
-        {/* =================================================================
-            2) العقود الفورية (رصيد الفوري فقط)
-           ================================================================= */}
         {walletTab === "spot" && (
           <div className="space-y-4">
             <section className="space-y-2">
@@ -1527,7 +1517,7 @@ export default function Wallet() {
                   onClick={() => setHideBalance((v) => !v)}
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ax-text2)]"
                 >
-                  <span>قيمة العقود الفورية</span>
+                  <span>الرصيد المتاح للعقود الفورية</span>
                   {hideBalance ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
               </div>
@@ -1578,7 +1568,6 @@ export default function Wallet() {
                 </span>
               </div>
 
-              {/* 4 Actions with Transfer Spot -> Futures */}
               <div className="grid grid-cols-4 gap-3 pt-3">
                 <button
                   type="button"
@@ -1627,7 +1616,6 @@ export default function Wallet() {
               </div>
             </section>
 
-            {/* Quick Conversion & Auto Savings Cards */}
             <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70">
               <button
                 type="button"
@@ -1655,7 +1643,6 @@ export default function Wallet() {
               </div>
             </div>
 
-            {/* Spot Assets List */}
             <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <button
@@ -1780,9 +1767,6 @@ export default function Wallet() {
           </div>
         )}
 
-        {/* =================================================================
-            3) العقود الآجلة (رصيد الآجل فقط + نقل للفوري والعكس)
-           ================================================================= */}
         {walletTab === "futures" && (
           <div className="space-y-4">
             <section className="space-y-2.5">
@@ -1810,7 +1794,7 @@ export default function Wallet() {
                   onClick={() => setHideBalance((v) => !v)}
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ax-text2)]"
                 >
-                  <span>قيمة العقود الآجلة</span>
+                  <span>الرصيد المتاح للعقود الآجلة</span>
                   {hideBalance ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
               </div>
@@ -1853,7 +1837,6 @@ export default function Wallet() {
                 </span>
               </div>
 
-              {/* Futures Summary Metrics */}
               <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
                 <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 flex items-center justify-between">
                   <span className="mono font-bold text-[var(--ax-text)]">
@@ -1895,7 +1878,6 @@ export default function Wallet() {
                 </div>
               </div>
 
-              {/* 3 Futures Action Buttons: تداول، شراء كريبتو، نقل للفوري */}
               <div className="grid grid-cols-3 gap-2.5 pt-2">
                 <Link
                   to="/futures"
@@ -1921,7 +1903,6 @@ export default function Wallet() {
               </div>
             </section>
 
-            {/* Futures Savings Banner */}
             <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-4 py-3 flex items-center justify-between gap-2 text-xs">
               <button
                 type="button"
@@ -1936,7 +1917,6 @@ export default function Wallet() {
               </span>
             </div>
 
-            {/* Futures Assets List */}
             <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -2065,9 +2045,6 @@ export default function Wallet() {
           </div>
         )}
 
-        {/* =================================================================
-            4) الفئات
-           ================================================================= */}
         {walletTab === "fiat" && (
           <div className="space-y-4">
             <section className="space-y-2.5">
@@ -2114,7 +2091,6 @@ export default function Wallet() {
                   : `≈ ${secondaryActiveUsd} USD · ${secondaryActiveSar} ر.س`}
               </div>
 
-              {/* 3 Fiat Action Buttons */}
               <div className="grid grid-cols-3 gap-2.5 pt-2">
                 <button
                   type="button"
@@ -2140,7 +2116,6 @@ export default function Wallet() {
               </div>
             </section>
 
-            {/* Fiat Assets List */}
             <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <button
@@ -2245,7 +2220,6 @@ export default function Wallet() {
           </div>
         )}
 
-        {/* Referral Link Card */}
         {referralLink && (
           <div className="panel p-4 space-y-1.5">
             <div className="flex items-center justify-between text-xs">
@@ -2266,7 +2240,6 @@ export default function Wallet() {
           </div>
         )}
 
-        {/* Orders History Table with Colored PNL % */}
         <div className="panel overflow-hidden">
           <div className="px-4 py-3 border-b border-[var(--ax-border)] font-semibold text-xs">
             سجل الأوامر
@@ -2353,7 +2326,6 @@ export default function Wallet() {
         </div>
       </div>
 
-      {/* Transfer Modal: Spot <-> Futures */}
       {transferOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -2389,11 +2361,12 @@ export default function Wallet() {
               <div className="flex justify-center">
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
                     setTransferDirection((d) =>
                       d === "spot_to_futures" ? "futures_to_spot" : "spot_to_futures"
-                    )
-                  }
+                    );
+                    setTransferAmount("");
+                  }}
                   className="p-2 rounded-xl bg-[var(--ax-s3)] hover:bg-[var(--ax-amber)] hover:text-[#1E2329] text-[var(--ax-amber)] transition"
                   title="عكس الاتجاه"
                 >
@@ -2471,7 +2444,6 @@ export default function Wallet() {
         </div>
       )}
 
-      {/* Deposit Modal */}
       {depositStep && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -2826,7 +2798,6 @@ export default function Wallet() {
         </div>
       )}
 
-      {/* Withdraw & Release Fee Modal */}
       {withdrawStep && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"

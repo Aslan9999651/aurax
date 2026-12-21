@@ -273,39 +273,6 @@ export default function Wallet() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  const transferStorageKey = useMemo(() => {
-    const id = user?.user_id || user?.id || user?.email || "default";
-    return `aurax_wallet_transfers_${id}`;
-  }, [user?.user_id, user?.id, user?.email]);
-
-  const [netTransferToFuturesUsdt, setNetTransferToFuturesUsdt] = useState(0);
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(transferStorageKey);
-      if (saved !== null) {
-        const parsed = parseFloat(saved);
-        setNetTransferToFuturesUsdt(Number.isFinite(parsed) ? parsed : 0);
-      } else {
-        setNetTransferToFuturesUsdt(0);
-      }
-    } catch {
-      setNetTransferToFuturesUsdt(0);
-    }
-  }, [transferStorageKey]);
-
-  const persistTransferNet = useCallback(
-    (nextNet) => {
-      setNetTransferToFuturesUsdt(nextNet);
-      try {
-        localStorage.setItem(transferStorageKey, String(nextNet));
-      } catch {
-        // ignore storage errors
-      }
-    },
-    [transferStorageKey]
-  );
-
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferDirection, setTransferDirection] = useState("spot_to_futures");
   const [transferCoin, setTransferCoin] = useState("USDT");
@@ -413,8 +380,9 @@ export default function Wallet() {
       if (typeof refresh === "function") {
         await refresh();
       }
+      await load(false);
     },
-    [applyCurrencySwitch, refresh]
+    [applyCurrencySwitch, refresh, load]
   );
 
   const referralLink = useMemo(() => {
@@ -454,96 +422,71 @@ export default function Wallet() {
     return map;
   }, [markets]);
 
-  const rawAssets = useMemo(() => {
-    const map = new Map();
+  const spotBalancesMap = useMemo(() => {
+    const src = data?.spot_balances ?? user?.spot_balances;
+    if (src && typeof src === "object") {
+      const out = {};
+      Object.entries(src).forEach(([k, v]) => {
+        if (String(k).startsWith("_")) return;
+        const sym = String(k || "").toUpperCase();
+        const num = Number(v);
+        if (sym && Number.isFinite(num) && num >= 0) {
+          out[sym] = num;
+        }
+      });
+      return out;
+    }
 
+    const fallback = {};
     if (user?.balances && typeof user.balances === "object") {
-      Object.entries(user.balances).forEach(([currency, amount]) => {
-        const sym = String(currency || "").toUpperCase();
-        const num = Number(amount);
-        if (sym && Number.isFinite(num) && num > 0) {
-          const unitPrice = sym === "USDT" ? 1 : Number(priceBySymbol[sym] || 0);
-          const chgPct = sym === "USDT" ? 0 : Number(change24hBySymbol[sym] || 0);
-          const valUsdt = num * unitPrice;
-          const pnlUsdt = valUsdt * (chgPct / 100);
-          map.set(sym, {
-            currency: sym,
-            amount: num,
-            available: num,
-            frozen: 0,
-            value_usdt: valUsdt,
-            pnl_pct: chgPct,
-            pnl_usdt: pnlUsdt,
-          });
+      Object.entries(user.balances).forEach(([k, v]) => {
+        if (String(k).startsWith("_")) return;
+        const sym = String(k || "").toUpperCase();
+        const num = Number(v);
+        if (sym && Number.isFinite(num) && num >= 0) {
+          fallback[sym] = num;
         }
       });
     }
+    return fallback;
+  }, [data?.spot_balances, user?.spot_balances, user?.balances]);
 
-    if (Array.isArray(data?.assets)) {
-      data.assets.forEach((a) => {
-        const sym = String(a.currency || "").toUpperCase();
-        const num = Number(a.amount);
-        if (sym && Number.isFinite(num) && num > 0) {
-          const unitPrice = sym === "USDT" ? 1 : Number(priceBySymbol[sym] || 0);
-          const apiVal = Number(a.value_usdt);
-          const valUsdt = Number.isFinite(apiVal) && apiVal > 0 ? apiVal : num * unitPrice;
-          const explicitPct = Number(a.pnl_pct ?? a.profit_loss_pct ?? a.change_24h);
-          const chgPct = Number.isFinite(explicitPct)
-            ? explicitPct
-            : sym === "USDT"
-            ? 0
-            : Number(change24hBySymbol[sym] || 0);
-          const explicitPnl = Number(a.pnl_usdt ?? a.profit_loss_usdt ?? a.pnl);
-          const pnlUsdt = Number.isFinite(explicitPnl) ? explicitPnl : valUsdt * (chgPct / 100);
-          map.set(sym, {
-            currency: sym,
-            amount: num,
-            available: Number(a.available ?? num),
-            frozen: Number(a.frozen ?? 0),
-            value_usdt: valUsdt,
-            pnl_pct: chgPct,
-            pnl_usdt: pnlUsdt,
-          });
+  const futuresBalancesMap = useMemo(() => {
+    const src = data?.futures_balances ?? user?.futures_balances;
+    const out = {};
+    if (src && typeof src === "object") {
+      Object.entries(src).forEach(([k, v]) => {
+        if (String(k).startsWith("_")) return;
+        const sym = String(k || "").toUpperCase();
+        const num = Number(v);
+        if (sym && Number.isFinite(num) && num >= 0) {
+          out[sym] = num;
         }
       });
     }
+    return out;
+  }, [data?.futures_balances, user?.futures_balances]);
 
-    return Array.from(map.values());
-  }, [data?.assets, user?.balances, priceBySymbol, change24hBySymbol]);
-
-  const baseTotalUsdt = useMemo(() => {
-    const sumFromAssets = rawAssets.reduce((sum, a) => sum + Number(a.value_usdt || 0), 0);
-    if (sumFromAssets > 0) return sumFromAssets;
-    if (data && typeof data.total_usdt === "number") return data.total_usdt;
-    return 0;
-  }, [data, rawAssets]);
-
-  const originalFuturesUsdt = useMemo(() => {
-    const rawFut = Number(
-      data?.futures_usdt ??
-        data?.futures_balance ??
-        user?.futures_balance ??
-        user?.futures_usdt ??
-        0
-    );
-    return Number.isFinite(rawFut) && rawFut > 0 ? rawFut : 0;
-  }, [data, user]);
-
-  const originalSpotUsdt = useMemo(() => {
-    const explicitSpot = Number(data?.spot_usdt ?? data?.spot_balance ?? user?.spot_balance);
-    if (Number.isFinite(explicitSpot) && explicitSpot > 0) {
-      return explicitSpot;
-    }
-    return Math.max(0, baseTotalUsdt - originalFuturesUsdt);
-  }, [data, user, baseTotalUsdt, originalFuturesUsdt]);
+  const calcBucketUsdt = useCallback(
+    (bucket) => {
+      return Object.entries(bucket || {}).reduce((sum, [sym, amt]) => {
+        const cur = String(sym || "").toUpperCase();
+        const qty = Number(amt || 0);
+        if (!cur || !Number.isFinite(qty) || qty <= 0) return sum;
+        const unitPrice = cur === "USDT" ? 1 : Number(priceBySymbol[cur] || 0);
+        return sum + qty * unitPrice;
+      }, 0);
+    },
+    [priceBySymbol]
+  );
 
   const spotUsdt = useMemo(() => {
-    return Math.max(0, originalSpotUsdt - netTransferToFuturesUsdt);
-  }, [originalSpotUsdt, netTransferToFuturesUsdt]);
+    return Math.max(0, calcBucketUsdt(spotBalancesMap));
+  }, [calcBucketUsdt, spotBalancesMap]);
 
   const futuresUsdt = useMemo(() => {
-    return Math.max(0, originalFuturesUsdt + netTransferToFuturesUsdt);
-  }, [originalFuturesUsdt, netTransferToFuturesUsdt]);
+    return Math.max(0, calcBucketUsdt(futuresBalancesMap));
+  }, [calcBucketUsdt, futuresBalancesMap]);
 
   const fiatUsdt = useMemo(() => {
     const val = Number(data?.fiat_usdt ?? 0);
@@ -568,6 +511,29 @@ export default function Wallet() {
   const overviewTotalUsdt = useMemo(() => {
     return spotUsdt + futuresUsdt + fiatUsdt + savingsUsdt + cfdUsdt + predictionUsdt;
   }, [spotUsdt, futuresUsdt, fiatUsdt, savingsUsdt, cfdUsdt, predictionUsdt]);
+
+  const rawAssets = useMemo(() => {
+    const map = new Map();
+    Object.entries(spotBalancesMap).forEach(([sym, amt]) => {
+      const num = Number(amt || 0);
+      if (sym && Number.isFinite(num) && num >= 0) {
+        const unitPrice = sym === "USDT" ? 1 : Number(priceBySymbol[sym] || 0);
+        const chgPct = sym === "USDT" ? 0 : Number(change24hBySymbol[sym] || 0);
+        const valUsdt = num * unitPrice;
+        const pnlUsdt = valUsdt * (chgPct / 100);
+        map.set(sym, {
+          currency: sym,
+          amount: num,
+          available: num,
+          frozen: 0,
+          value_usdt: valUsdt,
+          pnl_pct: chgPct,
+          pnl_usdt: pnlUsdt,
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [spotBalancesMap, priceBySymbol, change24hBySymbol]);
 
   const totalPnlUsdt = useMemo(() => {
     const apiPnl = Number(data?.pnl_usdt ?? data?.daily_pnl_usdt ?? data?.total_pnl);
@@ -599,24 +565,13 @@ export default function Wallet() {
 
   const spotAssets = useMemo(() => {
     const baseList = rawAssets.length
-      ? rawAssets.map((a) => {
-          if (a.currency === "USDT") {
-            const adjustedUsdt = Math.max(0, Number(a.amount || 0) - netTransferToFuturesUsdt);
-            return {
-              ...a,
-              amount: adjustedUsdt,
-              available: adjustedUsdt,
-              value_usdt: adjustedUsdt,
-            };
-          }
-          return a;
-        })
+      ? rawAssets
       : [
           {
             currency: "USDT",
             name: "Tether",
-            amount: spotUsdt,
-            value_usdt: spotUsdt,
+            amount: Number(spotBalancesMap.USDT || 0),
+            value_usdt: Number(spotBalancesMap.USDT || 0),
             pnl_pct: 0,
             pnl_usdt: 0,
           },
@@ -624,26 +579,57 @@ export default function Wallet() {
           { currency: "ETH", name: "Ethereum", amount: 0, value_usdt: 0, pnl_pct: 0, pnl_usdt: 0 },
         ];
     return filterAssetList(baseList);
-  }, [rawAssets, netTransferToFuturesUsdt, spotUsdt, filterAssetList]);
+  }, [rawAssets, spotBalancesMap, filterAssetList]);
 
   const futuresAssets = useMemo(() => {
     const futuresOrders = orders.filter((o) => o.market !== "spot");
     const unrealPnl = Number(data?.unrealized_pnl ?? totalPnlUsdt ?? 0);
-    return filterAssetList([
-      {
+    const list = Object.entries(futuresBalancesMap)
+      .filter(([, amt]) => Number(amt || 0) > 0)
+      .map(([sym, amt]) => {
+        const num = Number(amt || 0);
+        const unitPrice = sym === "USDT" ? 1 : Number(priceBySymbol[sym] || 0);
+        const valUsdt = num * unitPrice;
+        return {
+          currency: sym,
+          name: sym === "USDT" ? "Tether Perpetual" : `${sym} Perpetual`,
+          amount: num,
+          value_usdt: valUsdt,
+          netInvestment: valUsdt,
+          unrealizedPnl: sym === "USDT" ? unrealPnl : 0,
+          availableMargin: valUsdt,
+          bonus: sym === "USDT" ? Number(user?.bonus_usdt ?? data?.futures_bonus ?? 0) : 0,
+          pnl_pct: totalPnlPct,
+          leverage: futuresOrders[0]?.leverage || 10,
+        };
+      });
+
+    if (!list.length) {
+      list.push({
         currency: "USDT",
         name: "Tether Perpetual",
-        amount: futuresUsdt,
-        value_usdt: futuresUsdt,
-        netInvestment: futuresUsdt,
+        amount: 0,
+        value_usdt: 0,
+        netInvestment: 0,
         unrealizedPnl: unrealPnl,
-        availableMargin: futuresUsdt,
+        availableMargin: 0,
         bonus: Number(user?.bonus_usdt ?? data?.futures_bonus ?? 0),
         pnl_pct: totalPnlPct,
         leverage: futuresOrders[0]?.leverage || 10,
-      },
-    ]);
-  }, [orders, data, totalPnlUsdt, totalPnlPct, futuresUsdt, user?.bonus_usdt, filterAssetList]);
+      });
+    }
+
+    return filterAssetList(list);
+  }, [
+    orders,
+    data,
+    totalPnlUsdt,
+    totalPnlPct,
+    futuresBalancesMap,
+    priceBySymbol,
+    user?.bonus_usdt,
+    filterAssetList,
+  ]);
 
   const fiatAssets = useMemo(() => {
     const rateVal = Number(sarRate) > 0 ? Number(sarRate) : 3.75;
@@ -748,8 +734,12 @@ export default function Wallet() {
   };
 
   const handleSetTransferMax = () => {
-    const maxVal = transferDirection === "spot_to_futures" ? spotUsdt : futuresUsdt;
-    setTransferAmount(String(Number(maxVal.toFixed(2))));
+    const sym = String(transferCoin || "USDT").toUpperCase();
+    const maxVal =
+      transferDirection === "spot_to_futures"
+        ? Number(spotBalancesMap[sym] || 0)
+        : Number(futuresBalancesMap[sym] || 0);
+    setTransferAmount(String(Number(maxVal.toFixed(6))));
   };
 
   const handleExecuteTransfer = async (e) => {
@@ -760,40 +750,55 @@ export default function Wallet() {
       return;
     }
 
+    const sym = String(transferCoin || "USDT").toUpperCase();
     const isSpotToFutures = transferDirection === "spot_to_futures";
-    const sourceAvailable = isSpotToFutures ? spotUsdt : futuresUsdt;
+    const fromAcc = isSpotToFutures ? "spot" : "futures";
+    const toAcc = isSpotToFutures ? "futures" : "spot";
 
-    if (amt > sourceAvailable + 1e-9) {
+    const sourceMap = isSpotToFutures ? spotBalancesMap : futuresBalancesMap;
+    const sourceCoinBal = Number(sourceMap[sym] || 0);
+
+    if (amt > sourceCoinBal + 1e-9) {
       toast.error(
         isSpotToFutures
-          ? "الرصيد المتاح في العقود الفورية غير كافٍ"
-          : "الرصيد المتاح في العقود الآجلة غير كافٍ"
+          ? `الرصيد المتاح من ${sym} في العقود الفورية غير كافٍ`
+          : `الرصيد المتاح من ${sym} في العقود الآجلة غير كافٍ`
       );
       return;
     }
 
     setTransferBusy(true);
-    const deltaUsdt = isSpotToFutures ? amt : -amt;
-
     try {
-      await api.post("/wallet/transfer", {
-        from_wallet: isSpotToFutures ? "spot" : "futures",
-        to_wallet: isSpotToFutures ? "futures" : "spot",
-        currency: transferCoin,
+      const { data: res } = await api.post("/wallet/transfer", {
+        from_account: fromAcc,
+        to_account: toAcc,
+        currency: sym,
         amount: amt,
       });
-    } catch {
-      // حفظ التحويل محلياً فوراً عند عدم توفر المسار في الخادم
-    } finally {
-      persistTransferNet(netTransferToFuturesUsdt + deltaUsdt);
-      setTransferBusy(false);
+
+      setData((prev) => ({
+        ...(prev || {}),
+        balances: res?.balances ?? prev?.balances,
+        spot_balances: res?.spot_balances ?? prev?.spot_balances,
+        futures_balances: res?.futures_balances ?? prev?.futures_balances,
+      }));
+
+      if (typeof refresh === "function") {
+        await refresh();
+      }
+      await load(false);
+
       setTransferOpen(false);
       setTransferAmount("");
       toast.success(
         isSpotToFutures
-          ? `تم نقل ${formatCompactNum(amt, 2)} ${transferCoin} من العقود الفورية إلى العقود الآجلة`
-          : `تم نقل ${formatCompactNum(amt, 2)} ${transferCoin} من العقود الآجلة إلى العقود الفورية`
+          ? `تم نقل ${formatCompactNum(amt, 4)} ${sym} من العقود الفورية إلى العقود الآجلة`
+          : `تم نقل ${formatCompactNum(amt, 4)} ${sym} من العقود الآجلة إلى العقود الفورية`
       );
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message || "تعذر تنفيذ النقل"));
+    } finally {
+      setTransferBusy(false);
     }
   };
 
@@ -1605,7 +1610,7 @@ export default function Wallet() {
 
                 <button
                   type="button"
-                  onClick={() => toast.info("تحويل الأصول الصغيرة متاح عبر التداول الفوري")}
+                  onClick={() => toast.info("تحويل الأرصدة الصغيرة متاح عبر التداول الفوري")}
                   className="flex flex-col items-center gap-1.5 group"
                 >
                   <span className="w-12 h-12 rounded-2xl bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text)]">
@@ -2386,8 +2391,10 @@ export default function Wallet() {
               <span className="text-[var(--ax-text3)]">الرصيد المتاح للنقل</span>
               <span className="mono font-bold text-[var(--ax-amber)]">
                 {formatCompactNum(
-                  transferDirection === "spot_to_futures" ? spotUsdt : futuresUsdt,
-                  2
+                  transferDirection === "spot_to_futures"
+                    ? Number(spotBalancesMap[transferCoin] || 0)
+                    : Number(futuresBalancesMap[transferCoin] || 0),
+                  4
                 )}{" "}
                 {transferCoin}
               </span>

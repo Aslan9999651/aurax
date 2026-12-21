@@ -217,20 +217,27 @@ function formatPrice(val) {
   return n.toFixed(6);
 }
 
+function formatSignedPct(val) {
+  const n = Number(val || 0);
+  const safe = Number.isFinite(n) ? n : 0;
+  const sign = safe >= 0 ? "+" : "-";
+  return `${sign}${Math.abs(safe).toFixed(2)}%`;
+}
+
 function buildWavePath(history = [], changePct = 0, width = 86, height = 24) {
-  const pts = Array.isArray(history) && history.length >= 2 ? history.slice(-14) : [];
+  const pts = Array.isArray(history) && history.length >= 2 ? history.slice(-16) : [];
+  const pct = Number(changePct || 0);
   const baseSeries =
     pts.length >= 2
       ? pts
       : [
-          0.985,
-          0.992,
-          0.988,
-          1.004,
-          0.997,
-          1.011,
-          1.002,
-          1 + Number(changePct || 0) / 100,
+          100,
+          100 + pct * 0.2,
+          100 + pct * 0.45,
+          100 + pct * 0.35,
+          100 + pct * 0.72,
+          100 + pct * 0.62,
+          100 + pct,
         ];
   const minV = Math.min(...baseSeries);
   const maxV = Math.max(...baseSeries);
@@ -240,17 +247,20 @@ function buildWavePath(history = [], changePct = 0, width = 86, height = 24) {
     .map((v, i) => {
       const x = (i / Math.max(1, baseSeries.length - 1)) * width;
       const norm = span > 1e-12 ? (v - minV) / span : 0.5;
-      const y = height - 4 - norm * (height - 8);
+      const y = height - 3 - norm * (height - 6);
       return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(" ");
 }
 
-function SparkWave({ history, changePct, width = 84, height = 22 }) {
+function SparkWave({ history, changePct, width = 84, height = 24 }) {
   const pct = Number(changePct || 0);
   const isPos = pct >= 0;
   const strokeColor = isPos ? "#16C784" : "#EA3943";
   const d = buildWavePath(history, pct, width, height);
+  const lastPt = d.split(" ").pop()?.split(",") || [width, height / 2];
+  const lx = Number(lastPt[0]) || width;
+  const ly = Number(lastPt[1]) || height / 2;
 
   return (
     <svg
@@ -264,49 +274,103 @@ function SparkWave({ history, changePct, width = 84, height = 22 }) {
         d={d}
         fill="none"
         stroke={strokeColor}
-        strokeWidth="2"
+        strokeWidth="2.2"
         strokeLinecap="round"
         strokeLinejoin="round"
+        style={{ transition: "stroke 220ms ease" }}
+      />
+      <circle
+        cx={lx}
+        cy={ly}
+        r="2.8"
+        fill={strokeColor}
+        style={{ transition: "cx 220ms ease, cy 220ms ease, fill 220ms ease" }}
       />
     </svg>
   );
 }
 
-function SentimentGauge({ pct = 50 }) {
-  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
-  const isBull = clamped >= 50;
+function SentimentGauge({ pct = 50, isEn = false }) {
+  const [animatedPct, setAnimatedPct] = useState(50);
+
+  useEffect(() => {
+    const target = Math.max(5, Math.min(98, Math.round(Number(pct) || 0)));
+    let rafId = null;
+    const startVal = animatedPct;
+    const delta = target - startVal;
+    const duration = 450;
+    const startTime = performance.now();
+
+    const step = (now) => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setAnimatedPct(Math.round(startVal + delta * eased));
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [pct]);
+
+  const isBull = animatedPct >= 50;
   const accent = isBull ? "#16C784" : "#EA3943";
-  const r = 34;
-  const cx = 44;
-  const cy = 44;
+  const labelText = isBull
+    ? isEn
+      ? "Bullish Sentiment"
+      : "معنويات صاعدة"
+    : isEn
+    ? "Bearish Sentiment"
+    : "معنويات هابطة";
+
+  const r = 40;
+  const cx = 52;
+  const cy = 48;
   const arcLen = Math.PI * r;
-  const dashOffset = arcLen * (1 - clamped / 100);
+  const dashOffset = arcLen * (1 - animatedPct / 100);
 
   return (
-    <div className="relative w-[88px] h-[52px] flex items-end justify-center shrink-0">
-      <svg width="88" height="52" viewBox="0 0 88 52" className="overflow-visible">
-        <path
-          d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
-          fill="none"
-          stroke="rgba(255,255,255,0.12)"
-          strokeWidth="6"
-          strokeLinecap="round"
-        />
-        <path
-          d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
-          fill="none"
-          stroke={accent}
-          strokeWidth="6"
-          strokeLinecap="round"
-          strokeDasharray={arcLen}
-          strokeDashoffset={dashOffset}
-        />
-      </svg>
+    <div className="flex flex-col items-center justify-center shrink-0 select-none">
+      <div className="relative w-[104px] h-[56px] flex items-end justify-center">
+        <svg width="104" height="56" viewBox="0 0 104 56" className="overflow-visible">
+          <path
+            d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
+            fill="none"
+            stroke="rgba(255,255,255,0.12)"
+            strokeWidth="6.5"
+            strokeLinecap="round"
+          />
+          <path
+            d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
+            fill="none"
+            stroke={accent}
+            strokeWidth="6.5"
+            strokeLinecap="round"
+            strokeDasharray={arcLen}
+            strokeDashoffset={dashOffset}
+            style={{
+              strokeDashoffset: dashOffset,
+              stroke: accent,
+              transition: "stroke-dashoffset 320ms ease, stroke 240ms ease",
+            }}
+          />
+        </svg>
+        <span
+          dir="ltr"
+          style={{ color: accent, transition: "color 240ms ease" }}
+          className="absolute inset-x-0 bottom-1 text-center text-base font-extrabold mono leading-none"
+        >
+          {animatedPct}%
+        </span>
+      </div>
       <span
-        style={{ color: accent }}
-        className="text-sm font-extrabold mono leading-none pb-0.5"
+        style={{ color: accent, transition: "color 240ms ease" }}
+        className="text-[11px] font-extrabold mt-0.5 leading-tight"
       >
-        {clamped}%
+        {labelText}
       </span>
     </div>
   );
@@ -359,7 +423,7 @@ export default function Home() {
         const vol = Number(t.q ?? old.volume ?? 0);
         const prevHist = Array.isArray(old.history) ? old.history : [];
         const nextHist =
-          price > 0 ? [...prevHist.slice(-13), price] : prevHist;
+          price > 0 ? [...prevHist.slice(-15), price] : prevHist;
 
         next[sym] = {
           symbol: sym,
@@ -522,7 +586,7 @@ export default function Home() {
       const chg = Number(live?.change24h ?? m.price_change_percentage_24h ?? 0);
       const vol = Number(live?.volume || m.total_volume || 0);
       const spark = Array.isArray(m?.sparkline_in_7d?.price)
-        ? m.sparkline_in_7d.price.slice(-14)
+        ? m.sparkline_in_7d.price.slice(-16)
         : [];
       const history =
         live?.history && live.history.length >= 2
@@ -575,11 +639,15 @@ export default function Home() {
   const semiCoin = getBinanceCoin("AVAX");
 
   const sentimentPct = useMemo(() => {
-    const sample = ["BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "SUI"].map(
+    const basket = ["BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "SUI"].map(
       (s) => getBinanceCoin(s)
     );
-    const positiveCount = sample.filter((c) => Number(c.change24h || 0) >= 0).length;
-    return Math.min(95, Math.max(15, Math.round((positiveCount / sample.length) * 100)));
+    const valid = basket.filter((c) => Number.isFinite(Number(c.change24h)));
+    if (!valid.length) return 50;
+    const avgChange =
+      valid.reduce((acc, c) => acc + Number(c.change24h || 0), 0) / valid.length;
+    const rawScore = 50 + avgChange * 6.5;
+    return Math.max(5, Math.min(96, Math.round(rawScore)));
   }, [getBinanceCoin]);
 
   const quickServices = [
@@ -968,20 +1036,10 @@ export default function Home() {
           </div>
         </div>
 
-        {/* بطاقة الكريبتو والمؤشر والموجات المتغيرة حسب السعر */}
+        {/* بطاقة الكريبتو والمؤشر القوسي والموجات الحية */}
         <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3.5 space-y-3.5">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <SentimentGauge pct={sentimentPct} />
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold text-[var(--ax-text)] truncate">
-                  {isEn ? "Bullish Sentiment" : "معنويات صاعدة"}
-                </div>
-                <div className="text-[11px] text-[var(--ax-text3)] truncate">
-                  {isEn ? "Live Market Index" : "مؤشر السوق الفوري"}
-                </div>
-              </div>
-            </div>
+            <SentimentGauge pct={sentimentPct} isEn={isEn} />
 
             <button
               type="button"
@@ -999,16 +1057,17 @@ export default function Home() {
                   />
                 </div>
                 <span
+                  dir="ltr"
+                  style={{ transition: "color 220ms ease" }}
                   className={`text-xs font-extrabold mono mt-0.5 ${
                     btcPos ? "text-[var(--ax-green)]" : "text-[var(--ax-red)]"
                   }`}
                 >
-                  {btcPos ? "+" : ""}
-                  {btcChg.toFixed(2)}%
+                  {formatSignedPct(btcChg)}
                 </span>
               </div>
 
-              <SparkWave history={btcCoin.history} changePct={btcChg} width={84} height={24} />
+              <SparkWave history={btcCoin.history} changePct={btcChg} width={86} height={24} />
             </button>
           </div>
 
@@ -1038,14 +1097,15 @@ export default function Home() {
                   </div>
                   <div className="w-full flex items-center justify-between gap-1 pt-0.5">
                     <span
+                      dir="ltr"
+                      style={{ transition: "color 220ms ease" }}
                       className={`text-[11px] font-extrabold mono ${
                         isPos ? "text-[var(--ax-green)]" : "text-[var(--ax-red)]"
                       }`}
                     >
-                      {isPos ? "+" : ""}
-                      {col.chg.toFixed(2)}%
+                      {formatSignedPct(col.chg)}
                     </span>
-                    <SparkWave history={col.history} changePct={col.chg} width={54} height={18} />
+                    <SparkWave history={col.history} changePct={col.chg} width={54} height={20} />
                   </div>
                 </button>
               );
@@ -1188,12 +1248,12 @@ export default function Home() {
                     </div>
 
                     <span
-                      className={`min-w-[64px] text-center px-2 py-1 rounded-md text-[11px] font-extrabold mono ${
+                      dir="ltr"
+                      className={`min-w-[66px] text-center px-2 py-1 rounded-md text-[11px] font-extrabold mono ${
                         isPos ? "bg-[var(--ax-green)] text-white" : "bg-[var(--ax-red)] text-white"
                       }`}
                     >
-                      {isPos ? "+" : ""}
-                      {chg.toFixed(2)}%
+                      {formatSignedPct(chg)}
                     </span>
                   </div>
                 </div>
@@ -1298,14 +1358,14 @@ export default function Home() {
                     <div className="flex items-center gap-2">
                       <span className="text-[var(--ax-text3)]">${formatPrice(livePrice)}</span>
                       <span
+                        dir="ltr"
                         className={`px-2 py-0.5 rounded font-extrabold ${
                           isPos
                             ? "bg-[var(--ax-green)]/15 text-[var(--ax-green)]"
                             : "bg-[var(--ax-red)]/15 text-[var(--ax-red)]"
                         }`}
                       >
-                        {isPos ? "+" : ""}
-                        {liveChg.toFixed(2)}%
+                        {formatSignedPct(liveChg)}
                       </span>
                     </div>
                   </div>

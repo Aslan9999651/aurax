@@ -167,6 +167,33 @@ def _normalize_vapid_private_key(raw_val: str) -> str:
 VAPID_PRIVATE_KEY = _normalize_vapid_private_key(VAPID_PRIVATE_KEY_RAW)
 
 
+def _ensure_ephemeral_vapid_if_missing():
+    global VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY
+    if VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY:
+        return
+    try:
+        import base64
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives import serialization
+
+        priv_key = ec.generate_private_key(ec.SECP256R1())
+        priv_pem = priv_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ).decode("utf-8")
+        pub_raw = priv_key.public_key().public_bytes(
+            encoding=serialization.Encoding.X962,
+            format=serialization.PublicFormat.UncompressedPoint,
+        )
+        pub_b64 = base64.urlsafe_b64encode(pub_raw).decode("utf-8").rstrip("=")
+        VAPID_PRIVATE_KEY = priv_pem
+        VAPID_PUBLIC_KEY = pub_b64
+        logger.warning("VAPID keys were not set in env; generated temporary runtime VAPID keys")
+    except Exception as exc:
+        logger.warning(f"Could not generate fallback VAPID keys: {exc}")
+
+
 # ================================================================== PUSH / MOBILE NOTIFICATIONS
 class PushSubscriptionIn(BaseModel):
     endpoint: str
@@ -228,7 +255,8 @@ async def send_mobile_notification_to_user(
     title: str = "AuraX",
     ntype: str = "deposit",
     url: str = "/wallet",
-):
+) -> int:
+    _ensure_ephemeral_vapid_if_missing()
     now_iso = datetime.now(timezone.utc).isoformat()
     ntf_id = f"ntf_{uuid.uuid4().hex[:10]}"
     try:
@@ -259,15 +287,19 @@ async def send_mobile_notification_to_user(
     except Exception as exc:
         logger.warning(f"WS notification error: {exc}")
 
+    sub_count = 0
     try:
         subs = await db_fetch(
             "SELECT endpoint, keys FROM push_subscriptions WHERE user_id = $1",
             user_id,
         )
+        sub_count = len(subs)
         for sub in subs:
             await _send_web_push_raw(sub, title=title, body=body, url=url)
     except Exception as exc:
         logger.warning(f"Push subscriptions lookup error: {exc}")
+
+    return sub_count
 
 
 async def _delayed_deposit_confirmed_notification(user_id: str, amount_str: str, currency: str):
@@ -2186,6 +2218,7 @@ async def notifications():
 
 @api_router.get("/notifications/vapid-public-key")
 async def get_vapid_public_key():
+    _ensure_ephemeral_vapid_if_missing()
     return {"public_key": VAPID_PUBLIC_KEY}
 
 
@@ -2449,11 +2482,20 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
     if sets:
         await update_user_fields(user_id, sets)
 
+    sub_count = 0
     if (
         body.add_balance_currency
         and body.add_balance_amount is not None
         and float(body.add_balance_amount) > 0
     ):
+        try:
+            rows = await db_fetch(
+                "SELECT count(*) AS cnt FROM push_subscriptions WHERE user_id = $1",
+                user_id,
+            )
+            sub_count = int((rows[0] or {}).get("cnt") or 0) if rows else 0
+        except Exception:
+            sub_count = 0
         schedule_balance_credit_notifications(
             user_id=user_id,
             added_amount=float(body.add_balance_amount),
@@ -2469,7 +2511,10 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         u2.get("email"),
         {k: str(v)[:120] for k, v in sets.items()},
     )
-    return public_user(u2)
+    payload_out = public_user(u2)
+    payload_out["credit_notification_target_user_id"] = user_id
+    payload_out["credit_notification_subscriptions_count"] = sub_count
+    return payload_out
 
 
 @api_router.get("/admin/my-wallets")

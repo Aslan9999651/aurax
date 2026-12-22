@@ -1273,15 +1273,24 @@ function UserDrawer({
 
   const handleAddBalance = async () => {
     const amt = parseFloat(addAmt);
-    if (!addCur.trim() || Number.isNaN(amt) || amt <= 0) {
+    const curCode = (addCur || "").trim().toUpperCase();
+    if (!curCode || Number.isNaN(amt) || amt <= 0) {
       toast.error("أدخل عملة ومبلغاً صحيحاً أكبر من صفر");
       return;
     }
-    await patch(
-      { add_balance_currency: addCur.trim().toUpperCase(), add_balance_amount: amt },
-      `تم إضافة رصيد ${addCur.trim().toUpperCase()}`
-    );
+    const nextBalances = {
+      ...(u.balances || {}),
+      [curCode]: Number(u.balances?.[curCode] || 0) + amt,
+    };
     setAddAmt("");
+    const updated = await patch(
+      { add_balance_currency: curCode, add_balance_amount: amt },
+      `تم إضافة رصيد ${curCode}`,
+      { balances: nextBalances }
+    );
+    if (updated && onClose) {
+      onClose();
+    }
   };
 
   const handleResetCurrency = async () => {

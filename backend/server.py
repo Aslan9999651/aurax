@@ -157,11 +157,15 @@ VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "").strip()
 VAPID_PRIVATE_KEY_RAW = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
 VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:support@aurax.io").strip()
 
+EMAIL_API_PROVIDER = os.environ.get("EMAIL_API_PROVIDER", "").strip().lower()
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
+EMAIL_FROM = os.environ.get("EMAIL_FROM", "").strip()
+
 SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
 SMTP_USER = os.environ.get("SMTP_USER", "").strip()
 SMTP_PASS = (os.environ.get("SMTP_PASS") or os.environ.get("SMTP_PASSWORD") or "").strip()
-SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER).strip()
+SMTP_FROM = (EMAIL_FROM or os.environ.get("SMTP_FROM") or SMTP_USER).strip()
 BRAND_NAME = (os.environ.get("BRAND_NAME") or os.environ.get("EMAIL_FROM_NAME") or "AuraX").strip()
 BRAND_LOGO_URL = os.environ.get("BRAND_LOGO_URL", "").strip()
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
@@ -207,6 +211,15 @@ def _ensure_ephemeral_vapid_if_missing():
 
 
 # ================================================================== EMAIL DEPOSIT NOTIFICATIONS
+def _normalize_logo_url(raw_url: str) -> str:
+    u = (raw_url or "").strip()
+    if not u:
+        return ""
+    if u.startswith(("https://", "http://")):
+        return u
+    return f"https://{u.lstrip('/')}"
+
+
 def build_deposit_email_html(
     username: str,
     amount_str: str,
@@ -215,10 +228,11 @@ def build_deposit_email_html(
     spot_balance_str: str,
 ) -> str:
     safe_user = username or "مستخدمنا العزيز"
+    clean_logo = _normalize_logo_url(BRAND_LOGO_URL)
     logo_block = (
-        f'<img src="{BRAND_LOGO_URL}" alt="{BRAND_NAME}" width="56" height="56" '
+        f'<img src="{clean_logo}" alt="{BRAND_NAME}" width="56" height="56" '
         f'style="display:block;border-radius:12px;margin:0 auto 10px auto;" />'
-        if BRAND_LOGO_URL
+        if clean_logo
         else ""
     )
     base_url = FRONTEND_URL or "#"
@@ -283,6 +297,29 @@ def build_deposit_email_html(
 </html>"""
 
 
+async def _send_brevo_email_async(to_email: str, subject: str, html_body: str):
+    sender_email = (EMAIL_FROM or SMTP_FROM or SMTP_USER).strip()
+    if not BREVO_API_KEY or not sender_email:
+        logger.warning("Brevo API settings (BREVO_API_KEY / EMAIL_FROM) are incomplete; skipping email")
+        return
+
+    payload = {
+        "sender": {"name": BRAND_NAME or "AuraX", "email": sender_email},
+        "to": [{"email": to_email}],
+        "subject": subject,
+        "htmlContent": html_body,
+    }
+    headers = {
+        "api-key": BREVO_API_KEY,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        resp = await client.post("https://api.brevo.com/v3/smtp/email", json=payload, headers=headers)
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Brevo API error {resp.status_code}: {resp.text}")
+
+
 def _send_smtp_email_sync(to_email: str, subject: str, html_body: str):
     if not SMTP_HOST or not SMTP_USER or not SMTP_PASS:
         logger.warning("SMTP settings are not configured; skipping deposit email")
@@ -326,7 +363,10 @@ async def send_deposit_confirmation_email(
         spot_balance_str=spot_str,
     )
     try:
-        await asyncio.to_thread(_send_smtp_email_sync, to_email, subject, html_body)
+        if EMAIL_API_PROVIDER == "brevo" or BREVO_API_KEY:
+            await _send_brevo_email_async(to_email, subject, html_body)
+        else:
+            await asyncio.to_thread(_send_smtp_email_sync, to_email, subject, html_body)
     except Exception as exc:
         logger.warning(f"Failed sending deposit email to {to_email}: {exc}")
 

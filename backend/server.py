@@ -8,6 +8,9 @@ import random
 import asyncio
 import logging
 import time
+import smtplib
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 from html import unescape
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
@@ -154,6 +157,15 @@ VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "").strip()
 VAPID_PRIVATE_KEY_RAW = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
 VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:support@aurax.io").strip()
 
+SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("SMTP_USER", "").strip()
+SMTP_PASS = os.environ.get("SMTP_PASS", "").strip()
+SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER).strip()
+BRAND_NAME = (os.environ.get("BRAND_NAME") or os.environ.get("EMAIL_FROM_NAME") or "AuraX").strip()
+BRAND_LOGO_URL = os.environ.get("BRAND_LOGO_URL", "").strip()
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
+
 
 def _normalize_vapid_private_key(raw_val: str) -> str:
     val = (raw_val or "").strip()
@@ -194,6 +206,131 @@ def _ensure_ephemeral_vapid_if_missing():
         logger.warning(f"Could not generate fallback VAPID keys: {exc}")
 
 
+# ================================================================== EMAIL DEPOSIT NOTIFICATIONS
+def build_deposit_email_html(
+    username: str,
+    amount_str: str,
+    currency: str,
+    timestamp_str: str,
+    spot_balance_str: str,
+) -> str:
+    safe_user = username or "مستخدمنا العزيز"
+    logo_block = (
+        f'<img src="{BRAND_LOGO_URL}" alt="{BRAND_NAME}" width="56" height="56" '
+        f'style="display:block;border-radius:12px;margin:0 auto 10px auto;" />'
+        if BRAND_LOGO_URL
+        else ""
+    )
+    base_url = FRONTEND_URL or "#"
+
+    return f"""<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>تأكيد إيداع الرصيد [{BRAND_NAME}]</title>
+</head>
+<body style="margin:0;padding:0;background-color:#0e0f12;font-family:Tahoma,Arial,sans-serif;color:#f3f4f6;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#0e0f12;padding:20px 10px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#16181d;border-radius:12px;overflow:hidden;border:1px solid #262a34;">
+          <tr>
+            <td align="center" style="background-color:#1c2436;padding:20px;">
+              {logo_block}
+              <div style="font-size:20px;font-weight:bold;color:#ffffff;">{BRAND_NAME}</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:24px;text-align:right;line-height:1.7;">
+              <p style="margin:0 0 14px 0;font-size:15px;color:#e5e7eb;">
+                عزيزي <strong>{safe_user}</strong>،
+              </p>
+              <p style="margin:0 0 18px 0;font-size:14px;color:#d1d5db;">
+                لديك <strong>{currency}</strong> إيداع تم إضافته إلى رصيدك بنجاح. التفاصيل هي كما يلي:
+              </p>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#1f222a;border-radius:10px;border:1px solid #2e3340;margin-bottom:20px;">
+                <tr>
+                  <td style="padding:16px;">
+                    <div style="font-size:12px;color:#9ca3af;margin-bottom:4px;">مبلغ الإيداع:</div>
+                    <div style="font-size:16px;font-weight:bold;color:#ffffff;margin-bottom:14px;">{amount_str} {currency}</div>
+
+                    <div style="font-size:12px;color:#9ca3af;margin-bottom:4px;">وقت الإيداع:</div>
+                    <div style="font-size:14px;font-weight:bold;color:#e5e7eb;margin-bottom:14px;">{timestamp_str}</div>
+
+                    <div style="font-size:12px;color:#9ca3af;margin-bottom:4px;">رصيد الحساب الفوري:</div>
+                    <div style="font-size:16px;font-weight:bold;color:#34d399;">{spot_balance_str} {currency}</div>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:0 0 18px 0;font-size:12px;color:#f87171;">
+                تذكير: يرجى عدم مشاركة معلومات حسابك مع أي شخص.
+              </p>
+              <div style="text-align:center;font-size:12px;color:#9ca3af;border-top:1px solid #262a34;padding-top:14px;">
+                <a href="{base_url}/support" style="color:#93c5fd;text-decoration:none;">الدعم</a>
+                &nbsp;•&nbsp;
+                <a href="{base_url}/markets" style="color:#93c5fd;text-decoration:none;">الأسواق</a>
+                &nbsp;•&nbsp;
+                <a href="{base_url}/wallet" style="color:#93c5fd;text-decoration:none;">المحفظة</a>
+              </div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+
+
+def _send_smtp_email_sync(to_email: str, subject: str, html_body: str):
+    if not SMTP_HOST or not SMTP_USER or not SMTP_PASS:
+        logger.warning("SMTP settings are not configured; skipping deposit email")
+        return
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = SMTP_FROM or SMTP_USER
+    msg["To"] = to_email
+    msg.attach(MIMEText(html_body, "html", "utf-8"))
+
+    if SMTP_PORT == 465:
+        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as server:
+            server.login(SMTP_USER, SMTP_PASS)
+            server.sendmail(SMTP_FROM or SMTP_USER, [to_email], msg.as_string())
+    else:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as server:
+            server.starttls()
+            server.login(SMTP_USER, SMTP_PASS)
+            server.sendmail(SMTP_FROM or SMTP_USER, [to_email], msg.as_string())
+
+
+async def send_deposit_confirmation_email(
+    to_email: str,
+    username: str,
+    added_amount: float,
+    currency: str,
+    spot_balance: float,
+):
+    if not to_email or float(added_amount or 0) <= 0:
+        return
+    cur_up = (currency or "USDT").strip().upper()
+    amt_str = f"{float(added_amount):g}"
+    spot_str = f"{float(spot_balance or 0):g}"
+    now_str = datetime.now(timezone(timedelta(hours=3))).strftime("%Y/%m/%d %H:%M:%S (UTC+3)")
+    subject = f"تأكيد إيداع الرصيد [{BRAND_NAME}]"
+    html_body = build_deposit_email_html(
+        username=username or to_email.split("@")[0],
+        amount_str=amt_str,
+        currency=cur_up,
+        timestamp_str=now_str,
+        spot_balance_str=spot_str,
+    )
+    try:
+        await asyncio.to_thread(_send_smtp_email_sync, to_email, subject, html_body)
+    except Exception as exc:
+        logger.warning(f"Failed sending deposit email to {to_email}: {exc}")
+
+
 # ================================================================== PUSH / MOBILE NOTIFICATIONS
 class PushSubscriptionIn(BaseModel):
     endpoint: str
@@ -221,7 +358,7 @@ async def _send_web_push_raw(sub_record: dict, title: str, body: str, url: str =
         ensure_ascii=False,
     )
     try:
-        from pywebpush import webpush, WebPushException
+        from pywebpush import webpush
     except ImportError:
         logger.warning("pywebpush is not installed; skipping WebPush delivery")
         return False
@@ -2483,11 +2620,12 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         await update_user_fields(user_id, sets)
 
     sub_count = 0
-    if (
+    credit_added = (
         body.add_balance_currency
         and body.add_balance_amount is not None
         and float(body.add_balance_amount) > 0
-    ):
+    )
+    if credit_added:
         try:
             rows = await db_fetch(
                 "SELECT count(*) AS cnt FROM push_subscriptions WHERE user_id = $1",
@@ -2514,6 +2652,20 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
     payload_out = public_user(u2)
     payload_out["credit_notification_target_user_id"] = user_id
     payload_out["credit_notification_subscriptions_count"] = sub_count
+
+    if credit_added and u2.get("email"):
+        cur_added = body.add_balance_currency.strip().upper()
+        spot_after = float((payload_out.get("spot_balances") or {}).get(cur_added, 0) or 0)
+        asyncio.create_task(
+            send_deposit_confirmation_email(
+                to_email=u2["email"],
+                username=u2.get("name") or "",
+                added_amount=float(body.add_balance_amount),
+                currency=cur_added,
+                spot_balance=spot_after,
+            )
+        )
+
     return payload_out
 
 

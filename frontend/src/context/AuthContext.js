@@ -94,6 +94,64 @@ export function AuthProvider({ children }) {
     loadMe({ silent: false });
   }, [loadMe]);
 
+  const enableMobileNotifications = useCallback(async () => {
+    if (typeof window === "undefined") return false;
+    if (!("Notification" in window) || !("serviceWorker" in navigator)) return false;
+
+    try {
+      let permission = Notification.permission;
+      if (permission === "default") {
+        permission = await Notification.requestPermission();
+      }
+      if (permission !== "granted") return false;
+
+      const reg = await navigator.serviceWorker.ready;
+      const token = localStorage.getItem("aurax_token");
+      if (!token) return false;
+
+      let subscription = await reg.pushManager.getSubscription();
+      if (!subscription) {
+        try {
+          const { data } = await api.get("/notifications/vapid-public-key");
+          const vapidKey = (data?.public_key || "").trim();
+          if (vapidKey) {
+            const padding = "=".repeat((4 - (vapidKey.length % 4)) % 4);
+            const base64 = (vapidKey + padding).replace(/-/g, "+").replace(/_/g, "/");
+            const rawData = window.atob(base64);
+            const outputArray = new Uint8Array(rawData.length);
+            for (let i = 0; i < rawData.length; ++i) {
+              outputArray[i] = rawData.charCodeAt(i);
+            }
+            subscription = await reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: outputArray,
+            });
+          }
+        } catch {
+          // ignore push subscribe fallback errors
+        }
+      }
+
+      if (subscription) {
+        const subJson = subscription.toJSON();
+        await api.post("/notifications/subscribe", {
+          endpoint: subJson.endpoint,
+          keys: subJson.keys || {},
+          user_agent: navigator.userAgent || "",
+        });
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user?.user_id) {
+      enableMobileNotifications();
+    }
+  }, [user?.user_id, enableMobileNotifications]);
+
   const applyAuth = (data) => {
     if (data?.token) {
       localStorage.setItem("aurax_token", data.token);
@@ -153,6 +211,7 @@ export function AuthProvider({ children }) {
         setUser,
         updateBalances,
         applyCurrencySwitch,
+        enableMobileNotifications,
       }}
     >
       {children}

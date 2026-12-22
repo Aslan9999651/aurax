@@ -12,3 +12,4 @@ asyncpg==0.30.0
 websockets==16.1.1
 pywebpush==2.0.1
 py-vapid==1.9.1
+cryptography>=42.0.0

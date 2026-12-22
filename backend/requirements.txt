@@ -10,3 +10,5 @@ PyJWT==2.14.0
 httpx==0.28.1
 asyncpg==0.30.0
 websockets==16.1.1
+pywebpush==2.0.1
+py-vapid==1.9.1

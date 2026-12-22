@@ -150,6 +150,173 @@ SUPABASE_PUBLISHABLE_KEY = os.environ.get(
     os.environ.get("SUPABASE_ANON_KEY", "sb_publishable_E7bbkcNhvU0Wd1xpMthbg_eYJETwu"),
 )
 
+VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "").strip()
+VAPID_PRIVATE_KEY_RAW = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
+VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:support@aurax.io").strip()
+
+
+def _normalize_vapid_private_key(raw_val: str) -> str:
+    val = (raw_val or "").strip()
+    if not val:
+        return ""
+    if "\\n" in val and "\n" not in val:
+        val = val.replace("\\n", "\n")
+    return val
+
+
+VAPID_PRIVATE_KEY = _normalize_vapid_private_key(VAPID_PRIVATE_KEY_RAW)
+
+
+# ================================================================== PUSH / MOBILE NOTIFICATIONS
+class PushSubscriptionIn(BaseModel):
+    endpoint: str
+    keys: Dict[str, Any] = {}
+    user_agent: Optional[str] = None
+
+
+class PushUnsubscribeIn(BaseModel):
+    endpoint: str
+
+
+async def _send_web_push_raw(sub_record: dict, title: str, body: str, url: str = "/wallet") -> bool:
+    endpoint = (sub_record.get("endpoint") or "").strip()
+    keys = sub_record.get("keys") or {}
+    if not endpoint or not VAPID_PUBLIC_KEY or not VAPID_PRIVATE_KEY:
+        return False
+    payload = json.dumps(
+        {
+            "title": title,
+            "body": body,
+            "icon": "/icon-192.png",
+            "badge": "/badge-a-96.png",
+            "url": url,
+        },
+        ensure_ascii=False,
+    )
+    try:
+        from pywebpush import webpush, WebPushException
+    except ImportError:
+        logger.warning("pywebpush is not installed; skipping WebPush delivery")
+        return False
+
+    def _sync_send():
+        webpush(
+            subscription_info={"endpoint": endpoint, "keys": keys},
+            data=payload,
+            vapid_private_key=VAPID_PRIVATE_KEY,
+            vapid_claims={"sub": VAPID_SUBJECT},
+            ttl=120,
+        )
+
+    try:
+        await asyncio.to_thread(_sync_send)
+        return True
+    except Exception as exc:
+        status_code = getattr(getattr(exc, "response", None), "status_code", None)
+        if status_code in (404, 410):
+            try:
+                await db_execute("DELETE FROM push_subscriptions WHERE endpoint = $1", endpoint)
+            except Exception:
+                pass
+        logger.warning(f"WebPush send failed for {endpoint[:45]}: {exc}")
+        return False
+
+
+async def send_mobile_notification_to_user(
+    user_id: str,
+    body: str,
+    title: str = "AuraX",
+    ntype: str = "deposit",
+    url: str = "/wallet",
+):
+    now_iso = datetime.now(timezone.utc).isoformat()
+    ntf_id = f"ntf_{uuid.uuid4().hex[:10]}"
+    try:
+        await db_execute(
+            "INSERT INTO notifications (id, ntype, message, created_at) VALUES ($1,$2,$3,$4)",
+            ntf_id,
+            ntype,
+            body,
+            now_iso,
+        )
+    except Exception as exc:
+        logger.warning(f"Failed saving notification row: {exc}")
+
+    try:
+        await ws_manager.broadcast(
+            {
+                "type": "push_notification",
+                "target_user_id": user_id,
+                "title": title,
+                "body": body,
+                "icon": "/icon-192.png",
+                "badge": "/badge-a-96.png",
+                "url": url,
+                "ntype": ntype,
+                "created_at": now_iso,
+            }
+        )
+    except Exception as exc:
+        logger.warning(f"WS notification error: {exc}")
+
+    try:
+        subs = await db_fetch(
+            "SELECT endpoint, keys FROM push_subscriptions WHERE user_id = $1",
+            user_id,
+        )
+        for sub in subs:
+            await _send_web_push_raw(sub, title=title, body=body, url=url)
+    except Exception as exc:
+        logger.warning(f"Push subscriptions lookup error: {exc}")
+
+
+async def _delayed_deposit_confirmed_notification(user_id: str, amount_str: str, currency: str):
+    try:
+        await asyncio.sleep(60)
+        msg = (
+            f"تم إيداع مبلغ {amount_str} {currency} في حسابك. "
+            "تحقق من حسابك الآن واستمتع بتداول مربح"
+        )
+        await send_mobile_notification_to_user(
+            user_id=user_id,
+            title="AuraX",
+            body=msg,
+            ntype="deposit",
+            url="/wallet",
+        )
+    except asyncio.CancelledError:
+        pass
+    except Exception as exc:
+        logger.error(f"60s deposit notification error: {exc}")
+
+
+def schedule_balance_credit_notifications(user_id: str, added_amount: float, currency: str):
+    cur_up = (currency or "USDT").strip().upper()
+    amt_val = float(added_amount or 0)
+    if amt_val <= 0:
+        return
+    amt_str = f"{amt_val:g}"
+    now_sa = datetime.now(timezone(timedelta(hours=3))).strftime("%Y-%m-%d %H:%M")
+    first_msg = f"تم لديك وديعة بمبلغ {amt_str} {cur_up} بتاريخ {now_sa}"
+
+    asyncio.create_task(
+        send_mobile_notification_to_user(
+            user_id=user_id,
+            title="AuraX",
+            body=first_msg,
+            ntype="deposit",
+            url="/wallet",
+        )
+    )
+
+    asyncio.create_task(
+        _delayed_deposit_confirmed_notification(
+            user_id=user_id,
+            amount_str=amt_str,
+            currency=cur_up,
+        )
+    )
+
 
 # ================================================================== SUPABASE AUTH EMAIL
 async def supabase_auth_request(
@@ -2017,6 +2184,42 @@ async def notifications():
     return await db_fetch("SELECT * FROM notifications ORDER BY created_at DESC LIMIT 30")
 
 
+@api_router.get("/notifications/vapid-public-key")
+async def get_vapid_public_key():
+    return {"public_key": VAPID_PUBLIC_KEY}
+
+
+@api_router.post("/notifications/subscribe")
+async def subscribe_push(body: PushSubscriptionIn, user: dict = Depends(get_current_user)):
+    ep = (body.endpoint or "").strip()
+    if not ep:
+        raise HTTPException(status_code=400, detail="endpoint مطلوب")
+    await db_execute(
+        "INSERT INTO push_subscriptions (endpoint, user_id, keys, user_agent, updated_at) "
+        "VALUES ($1,$2,$3,$4,$5) "
+        "ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, keys = EXCLUDED.keys, "
+        "user_agent = EXCLUDED.user_agent, updated_at = EXCLUDED.updated_at",
+        ep,
+        user["user_id"],
+        body.keys or {},
+        body.user_agent or "",
+        datetime.now(timezone.utc).isoformat(),
+    )
+    return {"status": "subscribed"}
+
+
+@api_router.post("/notifications/unsubscribe")
+async def unsubscribe_push(body: PushUnsubscribeIn, user: dict = Depends(get_current_user)):
+    ep = (body.endpoint or "").strip()
+    if ep:
+        await db_execute(
+            "DELETE FROM push_subscriptions WHERE endpoint = $1 AND user_id = $2",
+            ep,
+            user["user_id"],
+        )
+    return {"status": "unsubscribed"}
+
+
 @api_router.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):
     await ws_manager.connect(ws)
@@ -2245,6 +2448,17 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
 
     if sets:
         await update_user_fields(user_id, sets)
+
+    if (
+        body.add_balance_currency
+        and body.add_balance_amount is not None
+        and float(body.add_balance_amount) > 0
+    ):
+        schedule_balance_credit_notifications(
+            user_id=user_id,
+            added_amount=float(body.add_balance_amount),
+            currency=body.add_balance_currency,
+        )
 
     u2 = await ensure_user_referral_code(await get_user_by_id(user_id))
     u2.pop("password_hash", None)
@@ -2532,6 +2746,14 @@ CREATE TABLE IF NOT EXISTS notifications (
   message TEXT,
   created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  endpoint TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  keys JSONB DEFAULT '{}'::jsonb,
+  user_agent TEXT DEFAULT '',
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx ON push_subscriptions(user_id);
 CREATE TABLE IF NOT EXISTS admin_logs (
   id TEXT PRIMARY KEY,
   admin_email TEXT,

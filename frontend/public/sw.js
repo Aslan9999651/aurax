@@ -26,7 +26,10 @@ self.addEventListener("push", (event) => {
         url: parsed.url || "/wallet",
       };
     } catch {
-      payload.body = event.data.text() || payload.body;
+      const txt = event.data.text();
+      if (txt) {
+        payload.body = txt;
+      }
     }
   }
 
@@ -37,6 +40,8 @@ self.addEventListener("push", (event) => {
     dir: "rtl",
     lang: "ar",
     vibrate: [150, 75, 150],
+    tag: `aurax-notif-${Date.now()}`,
+    renotify: true,
     data: { url: payload.url },
   };
 
@@ -45,12 +50,20 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = event.notification?.data?.url || "/wallet";
+  const rawUrl = event.notification?.data?.url || "/wallet";
+  const targetUrl = new URL(rawUrl, self.location.origin).href;
+
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clientList) => {
       for (const client of clientList) {
         if ("focus" in client) {
-          client.navigate(targetUrl);
+          try {
+            if ("navigate" in client && client.url !== targetUrl) {
+              await client.navigate(targetUrl);
+            }
+          } catch {
+            // تجاهل خطأ الملاحة إن لم يكن مدعوماً للنافذة الحالية
+          }
           return client.focus();
         }
       }

@@ -6,6 +6,7 @@ import api, { apiErr } from "../lib/api";
 import { toast } from "sonner";
 import {
   ChevronDown,
+  ChevronLeft,
   X,
   Search,
   CandlestickChart,
@@ -19,6 +20,7 @@ import {
   Moon,
   Share2,
   RotateCcw,
+  ScrollText,
 } from "lucide-react";
 import { useThemeMode } from "../components/Layout";
 import FuturesShareCardModal from "../components/FuturesShareCardModal";
@@ -56,6 +58,22 @@ function getDepthBarStyle(pct, isBuy) {
     backgroundSize: `${widthPct}% 100%`,
     transition: "background-size 180ms ease-out",
   };
+}
+
+function EmptyOrdersState({ isEn }) {
+  return (
+    <div className="h-[65vh] flex flex-col items-center justify-center text-center px-6">
+      <div className="w-16 h-16 rounded-2xl bg-[var(--ax-s2)] flex items-center justify-center text-[var(--ax-text3)] mb-4">
+        <ScrollText size={28} />
+      </div>
+      <div className="text-sm font-bold text-[var(--ax-text2)]">
+        {isEn ? "No data found" : "لم يتم العثور على بيانات"}
+      </div>
+      <div className="text-xs text-[var(--ax-text3)] mt-1">
+        {isEn ? "No matching results found" : "لم يتم العثور على نتائج مطابقة"}
+      </div>
+    </div>
+  );
 }
 
 async function submitWalletTransfer(payload) {
@@ -245,6 +263,10 @@ export default function Futures() {
   const [showMarginModal, setShowMarginModal] = useState(false);
   const [showOrderTypeModal, setShowOrderTypeModal] = useState(false);
   const [showStepModal, setShowStepModal] = useState(false);
+  const [showOrdersHistoryModal, setShowOrdersHistoryModal] = useState(false);
+  const [historyModalTab, setHistoryModalTab] = useState("open");
+  const [historyPairFilter, setHistoryPairFilter] = useState("ALL");
+  const [historyTypeFilter, setHistoryTypeFilter] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
 
   const [showTransferModal, setShowTransferModal] = useState(false);
@@ -448,6 +470,27 @@ export default function Futures() {
     return positions.filter((p) => resolvePositionSymbol(p) === symbolUpper);
   }, [positions, hideOtherPairs, resolvePositionSymbol, symbolUpper]);
 
+  const filteredOpenOrders = useMemo(() => {
+    return openOrders.filter((o) => {
+      const pairNorm = cleanSymbol(o.pair || o.symbol) + "USDT";
+      if (historyPairFilter !== "ALL" && pairNorm !== historyPairFilter) return false;
+      if (historyTypeFilter !== "ALL") {
+        const ot = String(o.order_type || "").toLowerCase();
+        if (historyTypeFilter === "Limit" && ot !== "limit") return false;
+        if (historyTypeFilter === "Market" && ot !== "market") return false;
+      }
+      return true;
+    });
+  }, [openOrders, historyPairFilter, historyTypeFilter]);
+
+  const filteredClosedTrades = useMemo(() => {
+    return closedTrades.filter((t) => {
+      const pairNorm = cleanSymbol(t.pair || t.symbol) + "USDT";
+      if (historyPairFilter !== "ALL" && pairNorm !== historyPairFilter) return false;
+      return true;
+    });
+  }, [closedTrades, historyPairFilter]);
+
   const parsedInputPrice = parseFloat(priceInput);
   const execPriceUsdt =
     orderType === "Limit" && Number.isFinite(parsedInputPrice) && parsedInputPrice > 0
@@ -636,8 +679,10 @@ export default function Futures() {
       const slParsed = parseFloat(editSlInput);
       const tpParsed = parseFloat(editTpInput);
       await api.patch(`/positions/${managePos.id}/tpsl`, {
-        stop_loss: Number.isFinite(slParsed) && slParsed > 0 ? (isSar ? slParsed / sarRate : slParsed) : null,
-        take_profit: Number.isFinite(tpParsed) && tpParsed > 0 ? (isSar ? tpParsed / sarRate : tpParsed) : null,
+        stop_loss:
+          Number.isFinite(slParsed) && slParsed > 0 ? (isSar ? slParsed / sarRate : slParsed) : null,
+        take_profit:
+          Number.isFinite(tpParsed) && tpParsed > 0 ? (isSar ? tpParsed / sarRate : tpParsed) : null,
       });
       await loadPositions();
       toast.success(isEn ? "TP/SL updated" : "تم تحديث TP / SL بنجاح");
@@ -1235,8 +1280,21 @@ export default function Futures() {
         </div>
 
         <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-3 space-y-2.5">
-          <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2 text-xs font-bold">
-            <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
+          <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2 text-xs font-bold gap-2">
+            <div className="flex items-center gap-3 overflow-x-auto no-scrollbar">
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryModalTab("open");
+                  setShowOrdersHistoryModal(true);
+                }}
+                title={isEn ? "Futures Orders & History" : "طلبات العقود الآجلة والسجل"}
+                aria-label={isEn ? "Futures Orders & History" : "طلبات العقود الآجلة والسجل"}
+                data-testid="futures-orders-history-icon"
+                className="p-1.5 rounded-lg bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-text)] hover:border-[var(--ax-amber)] transition shrink-0"
+              >
+                <ScrollText size={14} />
+              </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("positions")}
@@ -1286,7 +1344,7 @@ export default function Futures() {
               type="button"
               onClick={loadPositions}
               disabled={loadingPos}
-              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)]"
+              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] shrink-0"
             >
               <RefreshCw size={13} className={loadingPos ? "animate-spin" : ""} />
             </button>
@@ -1322,7 +1380,9 @@ export default function Futures() {
               const displayMktPrice = convertVal(mktPrice);
               const displayEntryPrice = convertVal(entry);
               const dec = getDecimalsByPrice(displayMktPrice || displayEntryPrice);
-              const posMarginMode = (pos.margin_mode || (marginType === "Cross" ? "cross" : "isolated")).toLowerCase();
+              const posMarginMode = (
+                pos.margin_mode || (marginType === "Cross" ? "cross" : "isolated")
+              ).toLowerCase();
               const rawLiqPrice =
                 Number(pos.liq_price) ||
                 (isLong
@@ -1468,8 +1528,12 @@ export default function Futures() {
 
                   {(pos.stop_loss || pos.take_profit) && (
                     <div className="flex items-center justify-between text-[11px] mono text-[var(--ax-text2)] bg-[var(--ax-s1)] px-2.5 py-1.5 rounded-lg">
-                      <span>TP: {pos.take_profit ? convertVal(Number(pos.take_profit)).toFixed(dec) : "—"}</span>
-                      <span>SL: {pos.stop_loss ? convertVal(Number(pos.stop_loss)).toFixed(dec) : "—"}</span>
+                      <span>
+                        TP: {pos.take_profit ? convertVal(Number(pos.take_profit)).toFixed(dec) : "—"}
+                      </span>
+                      <span>
+                        SL: {pos.stop_loss ? convertVal(Number(pos.stop_loss)).toFixed(dec) : "—"}
+                      </span>
                     </div>
                   )}
 
@@ -1618,6 +1682,199 @@ export default function Futures() {
           </span>
         </button>
       </div>
+
+      {showOrdersHistoryModal && (
+        <div
+          className="fixed inset-0 z-50 bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
+          dir={isEn ? "ltr" : "rtl"}
+        >
+          <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--ax-border)]">
+            <div className="w-8" />
+            <h2 className="font-heading font-extrabold text-base">
+              {isEn ? "Futures Orders" : "طلبات العقود الآجلة"}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setShowOrdersHistoryModal(false)}
+              aria-label={isEn ? "Back" : "رجوع"}
+              className="p-1.5 rounded-lg hover:bg-[var(--ax-s2)] text-[var(--ax-text)]"
+            >
+              <ChevronLeft size={20} className={isEn ? "rotate-180" : ""} />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-5 px-4 border-b border-[var(--ax-border)] overflow-x-auto no-scrollbar text-xs font-bold">
+            {[
+              { id: "open", label: isEn ? "Open Orders" : "الطلبات المفتوحة" },
+              { id: "trades", label: isEn ? "Trade & Order History" : "سجل التداول والطلبات" },
+              { id: "positions", label: isEn ? "Positions" : "الصفقات" },
+              { id: "tpsl", label: "TP/SL" },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setHistoryModalTab(t.id)}
+                className={`py-3 whitespace-nowrap border-b-2 transition ${
+                  historyModalTab === t.id
+                    ? "text-[var(--ax-text)] border-[var(--ax-text)]"
+                    : "text-[var(--ax-text3)] border-transparent"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between px-4 py-2.5 text-xs text-[var(--ax-text2)]">
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() =>
+                  setHistoryPairFilter((p) => (p === "ALL" ? `${symbolUpper}USDT` : "ALL"))
+                }
+                className="flex items-center gap-1 font-semibold"
+              >
+                <span>
+                  {historyPairFilter === "ALL"
+                    ? isEn
+                      ? "All Pairs"
+                      : "جميع الأزواج"
+                    : historyPairFilter}
+                </span>
+                <ChevronDown size={13} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setHistoryTypeFilter((t) =>
+                    t === "ALL" ? "Limit" : t === "Limit" ? "Market" : "ALL"
+                  )
+                }
+                className="flex items-center gap-1 font-semibold"
+              >
+                <span>
+                  {historyTypeFilter === "ALL"
+                    ? isEn
+                      ? "Limit"
+                      : "الحد"
+                    : historyTypeFilter}
+                </span>
+                <ChevronDown size={13} />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
+            {historyModalTab === "open" &&
+              (filteredOpenOrders.length === 0 ? (
+                <EmptyOrdersState isEn={isEn} />
+              ) : (
+                filteredOpenOrders.map((o) => (
+                  <div
+                    key={o.id}
+                    className="p-3 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-between text-xs mono"
+                  >
+                    <div>
+                      <div className="font-bold">
+                        {o.pair || o.symbol} • {String(o.side || "").toUpperCase()}
+                      </div>
+                      <div className="text-[var(--ax-text3)] mt-0.5">
+                        {isEn ? "Price" : "السعر"}: {fmtVal(Number(o.price || 0))} |{" "}
+                        {isEn ? "Qty" : "الكمية"}: {o.amount}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCancelOpenOrder(o.id)}
+                      className="px-3 py-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-text)]"
+                    >
+                      {isEn ? "Cancel" : "إلغاء"}
+                    </button>
+                  </div>
+                ))
+              ))}
+
+            {historyModalTab === "trades" &&
+              (filteredClosedTrades.length === 0 ? (
+                <EmptyOrdersState isEn={isEn} />
+              ) : (
+                filteredClosedTrades.map((t) => {
+                  const pnlVal = convertVal(Number(t.pnl || 0));
+                  return (
+                    <div
+                      key={t.id}
+                      className="p-3 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-between text-xs mono"
+                    >
+                      <div>
+                        <div className="font-bold">
+                          {t.pair || t.symbol} • {String(t.side || "").toUpperCase()} ({t.leverage}x)
+                        </div>
+                        <div className="text-[var(--ax-text3)] mt-0.5">
+                          {isEn ? "Close" : "إغلاق"}: {Number(t.close_pct || 100)}% |{" "}
+                          {Number(t.entry_price || 0).toFixed(2)} → {Number(t.exit_price || 0).toFixed(2)}
+                        </div>
+                      </div>
+                      <div className={pnlVal >= 0 ? "text-green font-bold" : "text-red font-bold"}>
+                        {pnlVal >= 0 ? "+" : ""}
+                        {pnlVal.toFixed(2)} {quoteLabel}
+                      </div>
+                    </div>
+                  );
+                })
+              ))}
+
+            {historyModalTab === "positions" &&
+              (positions.length === 0 ? (
+                <EmptyOrdersState isEn={isEn} />
+              ) : (
+                positions.map((pos) => {
+                  const { posSym, pnl, isLong, margin, qty, lev, entry } = calcPositionPnl(pos);
+                  return (
+                    <div
+                      key={pos.id}
+                      className="p-3 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-between text-xs mono"
+                    >
+                      <div>
+                        <div className="font-bold">
+                          {posSym}USDT • {isLong ? "LONG" : "SHORT"} ({lev}x)
+                        </div>
+                        <div className="text-[var(--ax-text3)] mt-0.5">
+                          {isEn ? "Entry" : "دخول"}: {entry.toFixed(2)} |{" "}
+                          {isEn ? "Margin" : "الهامش"}: {convertVal(margin).toFixed(2)} |{" "}
+                          {isEn ? "Size" : "الحجم"}: {qty}
+                        </div>
+                      </div>
+                      <div className={pnl >= 0 ? "text-green font-bold" : "text-red font-bold"}>
+                        {pnl >= 0 ? "+" : ""}
+                        {convertVal(pnl).toFixed(2)} {quoteLabel}
+                      </div>
+                    </div>
+                  );
+                })
+              ))}
+
+            {historyModalTab === "tpsl" &&
+              (positions.filter((p) => p.stop_loss || p.take_profit).length === 0 ? (
+                <EmptyOrdersState isEn={isEn} />
+              ) : (
+                positions
+                  .filter((p) => p.stop_loss || p.take_profit)
+                  .map((pos) => (
+                    <div
+                      key={pos.id}
+                      className="p-3 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-between text-xs mono"
+                    >
+                      <div className="font-bold">{pos.pair || pos.symbol}</div>
+                      <div className="text-[var(--ax-text2)]">
+                        TP: {pos.take_profit || "—"} | SL: {pos.stop_loss || "—"}
+                      </div>
+                    </div>
+                  ))
+              ))}
+          </div>
+        </div>
+      )}
 
       {managePos && (
         <div

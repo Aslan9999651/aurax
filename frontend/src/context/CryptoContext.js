@@ -40,16 +40,16 @@ export const formatMoney = (usdtVal, currency = "USDT", sarRate = 3.75) => {
 };
 
 const INITIAL_MARKETS = [
-  { id: "bitcoin", symbol: "btc", name: "Bitcoin", current_price: 67250.0, price: 67250.0, live_price: 67250.0, price_change_percentage_24h: 1.85, high_24h: 68100, low_24h: 66200, total_volume: 28000000000, image: "https://assets.coingecko.com/coins/images/1/large/bitcoin.png" },
-  { id: "ethereum", symbol: "eth", name: "Ethereum", current_price: 3480.0, price: 3480.0, live_price: 3480.0, price_change_percentage_24h: 2.4, high_24h: 3550, low_24h: 3390, total_volume: 15000000000, image: "https://assets.coingecko.com/coins/images/279/large/ethereum.png" },
-  { id: "tether", symbol: "usdt", name: "Tether", current_price: 1.0, price: 1.0, live_price: 1.0, price_change_percentage_24h: 0.01, high_24h: 1.001, low_24h: 0.999, total_volume: 45000000000, image: "https://assets.coingecko.com/coins/images/325/large/Tether.png" },
-  { id: "binancecoin", symbol: "bnb", name: "BNB", current_price: 605.0, price: 605.0, live_price: 605.0, price_change_percentage_24h: -0.75, high_24h: 615, low_24h: 598, total_volume: 1800000000, image: "https://assets.coingecko.com/coins/images/825/large/bnb-icon2_2x.png" },
-  { id: "solana", symbol: "sol", name: "Solana", current_price: 168.5, price: 168.5, live_price: 168.5, price_change_percentage_24h: 4.2, high_24h: 172, low_24h: 160, total_volume: 3200000000, image: "https://assets.coingecko.com/coins/images/4128/large/solana.png" },
-  { id: "ripple", symbol: "xrp", name: "XRP", current_price: 0.612, price: 0.612, live_price: 0.612, price_change_percentage_24h: 1.1, high_24h: 0.62, low_24h: 0.6, total_volume: 1100000000, image: "https://assets.coingecko.com/coins/images/44/large/xrp-symbol-white-128.png" },
-  { id: "usd-coin", symbol: "usdc", name: "USD Coin", current_price: 1.0, price: 1.0, live_price: 1.0, price_change_percentage_24h: 0.0, high_24h: 1.001, low_24h: 0.999, total_volume: 5000000000, image: "https://assets.coingecko.com/coins/images/6319/large/USD_Coin_icon.png" },
-  { id: "dogecoin", symbol: "doge", name: "Dogecoin", current_price: 0.158, price: 0.158, live_price: 0.158, price_change_percentage_24h: 5.6, high_24h: 0.164, low_24h: 0.149, total_volume: 1400000000, image: "https://assets.coingecko.com/coins/images/5/large/dogecoin.png" },
-  { id: "cardano", symbol: "ada", name: "Cardano", current_price: 0.452, price: 0.452, live_price: 0.452, price_change_percentage_24h: -1.3, high_24h: 0.46, low_24h: 0.445, total_volume: 420000000, image: "https://assets.coingecko.com/coins/images/975/large/cardano.png" },
-  { id: "tron", symbol: "trx", name: "TRON", current_price: 0.128, price: 0.128, live_price: 0.128, price_change_percentage_24h: 0.9, high_24h: 0.13, low_24h: 0.126, total_volume: 320000000, image: "https://assets.coingecko.com/coins/images/1094/large/tron-logo.png" },
+  { id: "bitcoin", symbol: "btc", name: "Bitcoin", current_price: 0, price: 0, live_price: 0, price_change_percentage_24h: 0, high_24h: 0, low_24h: 0, total_volume: 0, image: "https://assets.coingecko.com/coins/images/1/large/bitcoin.png" },
+  { id: "ethereum", symbol: "eth", name: "Ethereum", current_price: 0, price: 0, live_price: 0, price_change_percentage_24h: 0, high_24h: 0, low_24h: 0, total_volume: 0, image: "https://assets.coingecko.com/coins/images/279/large/ethereum.png" },
+  { id: "tether", symbol: "usdt", name: "Tether", current_price: 0, price: 0, live_price: 0, price_change_percentage_24h: 0, high_24h: 0, low_24h: 0, total_volume: 0, image: "https://assets.coingecko.com/coins/images/325/large/Tether.png" },
+  { id: "binancecoin", symbol: "bnb", name: "BNB", current_price: 0, price: 0, live_price: 0, price_change_percentage_24h: 0, high_24h: 0, low_24h: 0, total_volume: 0, image: "https://assets.coingecko.com/coins/images/825/large/bnb-icon2_2x.png" },
+  { id: "solana", symbol: "sol", name: "Solana", current_price: 0, price: 0, live_price: 0, price_change_percentage_24h: 0, high_24h: 0, low_24h: 0, total_volume: 0, image: "https://assets.coingecko.com/coins/images/4128/large/solana.png" },
+  { id: "ripple", symbol: "xrp", name: "XRP", current_price: 0, price: 0, live_price: 0, price_change_percentage_24h: 0, high_24h: 0, low_24h: 0, total_volume: 0, image: "https://assets.coingecko.com/coins/images/44/large/xrp-symbol-white-128.png" },
+  { id: "usd-coin", symbol: "usdc", name: "USD Coin", current_price: 0, price: 0, live_price: 0, price_change_percentage_24h: 0, high_24h: 0, low_24h: 0, total_volume: 0, image: "https://assets.coingecko.com/coins/images/6319/large/USD_Coin_icon.png" },
+  { id: "dogecoin", symbol: "doge", name: "Dogecoin", current_price: 0, price: 0, live_price: 0, price_change_percentage_24h: 0, high_24h: 0, low_24h: 0, total_volume: 0, image: "https://assets.coingecko.com/coins/images/5/large/dogecoin.png" },
+  { id: "cardano", symbol: "ada", name: "Cardano", current_price: 0, price: 0, live_price: 0, price_change_percentage_24h: 0, high_24h: 0, low_24h: 0, total_volume: 0, image: "https://assets.coingecko.com/coins/images/975/large/cardano.png" },
+  { id: "tron", symbol: "trx", name: "TRON", current_price: 0, price: 0, live_price: 0, price_change_percentage_24h: 0, high_24h: 0, low_24h: 0, total_volume: 0, image: "https://assets.coingecko.com/coins/images/1094/large/tron-logo.png" },
 ];
 
 const extractPrice = (item, fallback = 0) => {
@@ -76,7 +76,6 @@ export function CryptoProvider({ children }) {
   const reconnectTimer = useRef(null);
   const tickerBuffer = useRef({});
   const rafId = useRef(null);
-  const hasRealFeedRef = useRef(false);
 
   const preferredCurrency = useMemo(
     () => (user?.preferred_currency || "USDT").toUpperCase(),
@@ -107,7 +106,6 @@ export function CryptoProvider({ children }) {
     const keys = Object.keys(updates);
     if (!keys.length) return;
 
-    hasRealFeedRef.current = true;
     setMarkets((prev) => {
       let changed = false;
       const next = prev.map((coin) => {
@@ -145,7 +143,6 @@ export function CryptoProvider({ children }) {
 
   const applyPriceMap = useCallback((priceMap, ts = Date.now()) => {
     if (!priceMap || !Object.keys(priceMap).length) return;
-    hasRealFeedRef.current = true;
     setMarkets((prev) =>
       prev.map((coin) => {
         const sym = (coin.symbol || "").toUpperCase();
@@ -297,30 +294,10 @@ export function CryptoProvider({ children }) {
     const restTimer = setInterval(fetchBinanceRest, 2500);
     const backendTimer = setInterval(fetchBackendMarkets, 5000);
 
-    const microTickTimer = setInterval(() => {
-      if (closedByCleanup || hasRealFeedRef.current) return;
-      setMarkets((prev) =>
-        prev.map((coin) => {
-          const base = extractPrice(coin, 0);
-          if (!base || (coin.symbol || "").toUpperCase() === "USDT") return coin;
-          const delta = (Math.random() - 0.495) * 0.0015;
-          const nextPrice = Number((base * (1 + delta)).toFixed(base >= 100 ? 2 : base >= 1 ? 4 : 6));
-          return {
-            ...coin,
-            current_price: nextPrice,
-            price: nextPrice,
-            live_price: nextPrice,
-            _tick: (coin._tick || 0) + 1,
-          };
-        })
-      );
-    }, 1500);
-
     return () => {
       closedByCleanup = true;
       clearInterval(restTimer);
       clearInterval(backendTimer);
-      clearInterval(microTickTimer);
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
       if (rafId.current) cancelAnimationFrame(rafId.current);
       try {

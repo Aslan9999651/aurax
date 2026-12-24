@@ -21,11 +21,13 @@ import {
   Share2,
   RotateCcw,
   ScrollText,
+  Lock,
 } from "lucide-react";
 import { useThemeMode } from "../components/Layout";
 import FuturesShareCardModal from "../components/FuturesShareCardModal";
 
 const LEVERAGES = ["10x", "20x", "50x", "75x", "100x", "125x", "200x"];
+const PROFIT_LOCK_TIERS = [25, 50, 75, 100];
 const MARKET_REST_BASES = [
   "https://data-api.binance.vision/api/v3",
   "https://api.binance.com/api/v3",
@@ -104,6 +106,7 @@ export default function Futures() {
   const wsRef = useRef(null);
   const depthWsRef = useRef(null);
   const reconnectRef = useRef(null);
+  const depthReconnectRef = useRef(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -290,6 +293,13 @@ export default function Futures() {
   const [editSlInput, setEditSlInput] = useState("");
   const [editTpInput, setEditTpInput] = useState("");
 
+  // Profit Lock integration state (linked to profit_lock.py backend routes)
+  const [profitLockPos, setProfitLockPos] = useState(null);
+  const [lockPctInput, setLockPctInput] = useState(50);
+  const [autoLockEnabled, setAutoLockEnabled] = useState(true);
+  const [autoLockTiers, setAutoLockTiers] = useState(PROFIT_LOCK_TIERS);
+  const [lockingProfit, setLockingProfit] = useState(false);
+
   const symbolUpper = cleanSymbol(selectedSymbol) || "BTC";
 
   const getCoinMarketData = useCallback(
@@ -351,24 +361,43 @@ export default function Futures() {
   const levNum = Math.max(1, parseInt(String(leverage).replace(/x/i, ""), 10) || 20);
 
   useEffect(() => {
+    let active = true;
     setLiveDepth({ bids: [], asks: [] });
     const pairLower = `${symbolUpper.toLowerCase()}usdt`;
-    const dWs = new WebSocket(`wss://stream.binance.com:9443/ws/${pairLower}@depth10@100ms`);
-    depthWsRef.current = dWs;
-    dWs.onmessage = (evt) => {
-      try {
-        const data = JSON.parse(evt.data);
-        if (data?.bids || data?.asks) {
-          setLiveDepth({
-            bids: (data.bids || []).slice(0, 5),
-            asks: (data.asks || []).slice(0, 5),
-          });
+
+    const connectDepth = () => {
+      if (!active || !mountedRef.current) return;
+      const dWs = new WebSocket(`wss://stream.binance.com:9443/ws/${pairLower}@depth10@100ms`);
+      depthWsRef.current = dWs;
+      dWs.onmessage = (evt) => {
+        if (!active || !mountedRef.current) return;
+        try {
+          const data = JSON.parse(evt.data);
+          if (data?.bids || data?.asks) {
+            setLiveDepth({
+              bids: (data.bids || []).slice(0, 5),
+              asks: (data.asks || []).slice(0, 5),
+            });
+          }
+        } catch {
+          // ignore
         }
-      } catch {
-        // ignore
+      };
+      dWs.onclose = () => {
+        if (!active || !mountedRef.current) return;
+        depthReconnectRef.current = window.setTimeout(connectDepth, 2000);
+      };
+    };
+
+    connectDepth();
+    return () => {
+      active = false;
+      if (depthReconnectRef.current) window.clearTimeout(depthReconnectRef.current);
+      if (depthWsRef.current) {
+        depthWsRef.current.onclose = null;
+        depthWsRef.current.close();
       }
     };
-    return () => dWs.close();
   }, [symbolUpper]);
 
   useEffect(() => {
@@ -416,6 +445,15 @@ export default function Futures() {
   useEffect(() => {
     loadPositions();
   }, [loadPositions]);
+
+  // Sync partial closes / profit-lock triggers executed by profit_lock.py in background
+  useEffect(() => {
+    if (!user || positions.length === 0) return;
+    const id = window.setInterval(() => {
+      loadPositions();
+    }, 8000);
+    return () => window.clearInterval(id);
+  }, [user, positions.length, loadPositions]);
 
   const resolvePositionSymbol = useCallback(
     (pos) => {
@@ -691,6 +729,75 @@ export default function Futures() {
       toast.error(apiErr(err?.response?.data?.detail || (isEn ? "Failed to save TP/SL" : "تعذر حفظ TP/SL")));
     } finally {
       setClosingId(null);
+    }
+  };
+
+  const openProfitLockModal = (pos) => {
+    setProfitLockPos(pos);
+    const existing = pos?.profit_lock || {};
+    setAutoLockEnabled(typeof existing.enabled === "boolean" ? existing.enabled : true);
+    const tiers = Array.isArray(existing.tiers) && existing.tiers.length > 0
+      ? existing.tiers
+      : PROFIT_LOCK_TIERS;
+    setAutoLockTiers(tiers);
+    setLockPctInput(50);
+  };
+
+  const toggleProfitLockTier = (tier) => {
+    setAutoLockTiers((prev) => {
+      if (prev.includes(tier)) {
+        return prev.length > 1 ? prev.filter((t) => t !== tier) : prev;
+      }
+      return [...prev, tier].sort((a, b) => a - b);
+    });
+  };
+
+  const handleSaveProfitLockConfig = async () => {
+    if (!profitLockPos?.id) return;
+    setLockingProfit(true);
+    try {
+      await api.patch(`/positions/${profitLockPos.id}/profit-lock`, {
+        enabled: autoLockEnabled,
+        tiers: autoLockTiers,
+      });
+      await loadPositions();
+      toast.success(isEn ? "Profit Lock rules saved" : "تم حفظ إعدادات حجز الأرباح");
+      setProfitLockPos(null);
+    } catch (err) {
+      toast.error(
+        apiErr(err?.response?.data?.detail || (isEn ? "Failed to save Profit Lock" : "تعذر حفظ إعدادات Profit Lock"))
+      );
+    } finally {
+      setLockingProfit(false);
+    }
+  };
+
+  const handleManualLockProfit = async (pct = lockPctInput) => {
+    if (!profitLockPos?.id) return;
+    setLockingProfit(true);
+    try {
+      const posSym = resolvePositionSymbol(profitLockPos);
+      const markPrice = getMarketPriceForSymbol(posSym, profitLockPos.entry_price);
+      const { data } = await api.post(`/positions/${profitLockPos.id}/lock-profit`, {
+        lock_pct: Number(pct) || 50,
+        mark_price: markPrice > 0 ? markPrice : undefined,
+      });
+      if (typeof refresh === "function") {
+        await refresh();
+      }
+      await loadPositions();
+      toast.success(
+        isEn
+          ? `Locked ${data?.locked_pct ?? pct}% profit`
+          : `تم حجز ${data?.locked_pct ?? pct}% من أرباح الصفقة`
+      );
+      setProfitLockPos(null);
+    } catch (err) {
+      toast.error(
+        apiErr(err?.response?.data?.detail || (isEn ? "Failed to lock profit" : "تعذر حجز الأرباح"))
+      );
+    } finally {
+      setLockingProfit(false);
     }
   };
 
@@ -1392,6 +1499,8 @@ export default function Futures() {
               const riskRatio = Math.min(99.9, Math.max(1.2, (lev / 125) * 18.5)).toFixed(2);
               const pctSign = roePct >= 0 ? "+" : "";
               const pnlSign = displayPnl >= 0 ? "+" : "";
+              const lockedPct = Number(pos?.profit_lock?.locked_pct || 0);
+              const lockActive = Boolean(pos?.profit_lock?.enabled);
 
               return (
                 <div
@@ -1432,6 +1541,11 @@ export default function Futures() {
                     </button>
 
                     <div className="flex items-center gap-2 flex-wrap justify-end">
+                      {lockActive && (
+                        <span className="px-2 py-0.5 rounded bg-[var(--ax-amber)]/15 text-[var(--ax-amber)] text-[10px] font-extrabold mono">
+                          LOCK {lockedPct > 0 ? `${lockedPct}%` : "ON"}
+                        </span>
+                      )}
                       <span className="px-2 py-0.5 rounded bg-[var(--ax-s1)] text-[11px] font-bold text-[var(--ax-text2)] mono">
                         {posMarginMode === "cross"
                           ? isEn
@@ -1537,25 +1651,25 @@ export default function Futures() {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-4 gap-1.5 pt-1">
+                  <div className="grid grid-cols-5 gap-1 pt-1">
                     <button
                       type="button"
                       disabled={closingId === pos.id}
                       onClick={() => handleClosePosition(pos, 100)}
-                      className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[11px] font-bold text-[var(--ax-text)] transition"
+                      className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[10px] font-bold text-[var(--ax-text)] transition"
                     >
-                      {isEn ? "Quick Close" : "إغلاق سريع"}
+                      {isEn ? "Quick" : "سريع"}
                     </button>
                     <button
                       type="button"
                       disabled={closingId === pos.id}
                       onClick={() => handleClosePosition(pos, 100)}
-                      className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[11px] font-bold text-[var(--ax-text)] transition"
+                      className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[10px] font-bold text-[var(--ax-text)] transition"
                     >
                       {closingId === pos.id
                         ? isEn
-                          ? "Closing..."
-                          : "جارٍ الإغلاق..."
+                          ? "..."
+                          : "..."
                         : isEn
                         ? "Close"
                         : "إغلاق"}
@@ -1564,17 +1678,25 @@ export default function Futures() {
                       type="button"
                       disabled={closingId === pos.id}
                       onClick={() => handleReversePosition(pos)}
-                      className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[11px] font-bold text-[var(--ax-text)] inline-flex items-center justify-center gap-1 transition"
+                      className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[10px] font-bold text-[var(--ax-text)] inline-flex items-center justify-center gap-0.5 transition"
                     >
-                      <RotateCcw size={11} />
-                      <span>{isEn ? "Reverse" : "عكس"}</span>
+                      <RotateCcw size={10} />
+                      <span>{isEn ? "Rev" : "عكس"}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => openManagePositionModal(pos)}
-                      className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[11px] font-bold text-[var(--ax-text)] transition"
+                      className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[10px] font-bold text-[var(--ax-text)] transition"
                     >
                       TP/SL
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openProfitLockModal(pos)}
+                      className="py-2 rounded-lg bg-[var(--ax-amber)]/15 hover:bg-[var(--ax-amber)]/25 text-[var(--ax-amber)] text-[10px] font-extrabold inline-flex items-center justify-center gap-0.5 transition"
+                    >
+                      <Lock size={10} />
+                      <span>{isEn ? "Lock" : "حجز"}</span>
                     </button>
                   </div>
                 </div>
@@ -1635,6 +1757,9 @@ export default function Futures() {
           {activeTab === "history" &&
             closedTrades.map((t) => {
               const pnlVal = convertVal(Number(t.pnl || 0));
+              const entryNum = convertVal(Number(t.entry_price || 0));
+              const exitNum = convertVal(Number(t.exit_price || 0));
+              const priceDec = getDecimalsByPrice(exitNum || entryNum);
               const isPos = pnlVal >= 0;
               return (
                 <div
@@ -1647,8 +1772,8 @@ export default function Futures() {
                     </div>
                     <div className="text-[var(--ax-text3)] mt-0.5">
                       {isEn ? "Close" : "إغلاق"}: {Number(t.close_pct || 100)}% |{" "}
-                      {isEn ? "Entry" : "دخول"}: {Number(t.entry_price || 0).toFixed(2)} →{" "}
-                      {Number(t.exit_price || 0).toFixed(2)}
+                      {isEn ? "Entry" : "دخول"}: {entryNum.toFixed(priceDec)} →{" "}
+                      {exitNum.toFixed(priceDec)}
                     </div>
                   </div>
                   <div className={`font-extrabold ${isPos ? "text-green" : "text-red"}`}>
@@ -1801,6 +1926,9 @@ export default function Futures() {
               ) : (
                 filteredClosedTrades.map((t) => {
                   const pnlVal = convertVal(Number(t.pnl || 0));
+                  const entryNum = convertVal(Number(t.entry_price || 0));
+                  const exitNum = convertVal(Number(t.exit_price || 0));
+                  const priceDec = getDecimalsByPrice(exitNum || entryNum);
                   return (
                     <div
                       key={t.id}
@@ -1812,7 +1940,7 @@ export default function Futures() {
                         </div>
                         <div className="text-[var(--ax-text3)] mt-0.5">
                           {isEn ? "Close" : "إغلاق"}: {Number(t.close_pct || 100)}% |{" "}
-                          {Number(t.entry_price || 0).toFixed(2)} → {Number(t.exit_price || 0).toFixed(2)}
+                          {entryNum.toFixed(priceDec)} → {exitNum.toFixed(priceDec)}
                         </div>
                       </div>
                       <div className={pnlVal >= 0 ? "text-green font-bold" : "text-red font-bold"}>
@@ -1830,6 +1958,8 @@ export default function Futures() {
               ) : (
                 positions.map((pos) => {
                   const { posSym, pnl, isLong, margin, qty, lev, entry } = calcPositionPnl(pos);
+                  const entryDisp = convertVal(entry);
+                  const dec = getDecimalsByPrice(entryDisp);
                   return (
                     <div
                       key={pos.id}
@@ -1840,7 +1970,7 @@ export default function Futures() {
                           {posSym}USDT • {isLong ? "LONG" : "SHORT"} ({lev}x)
                         </div>
                         <div className="text-[var(--ax-text3)] mt-0.5">
-                          {isEn ? "Entry" : "دخول"}: {entry.toFixed(2)} |{" "}
+                          {isEn ? "Entry" : "دخول"}: {entryDisp.toFixed(dec)} |{" "}
                           {isEn ? "Margin" : "الهامش"}: {convertVal(margin).toFixed(2)} |{" "}
                           {isEn ? "Size" : "الحجم"}: {qty}
                         </div>
@@ -1872,6 +2002,123 @@ export default function Futures() {
                     </div>
                   ))
               ))}
+          </div>
+        </div>
+      )}
+
+      {profitLockPos && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setProfitLockPos(null)}
+        >
+          <div
+            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-sm p-4 space-y-3.5 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2">
+              <h3 className="font-bold text-sm mono flex items-center gap-1.5">
+                <Lock size={15} className="text-[var(--ax-amber)]" />
+                <span>
+                  {isEn ? "Profit Lock" : "حجز الأرباح"} — {resolvePositionSymbol(profitLockPos)}
+                  {quoteLabel}
+                </span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setProfitLockPos(null)}
+                className="text-[var(--ax-text3)]"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <label className="flex items-center justify-between bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2.5 cursor-pointer">
+              <span className="font-bold">
+                {isEn ? "Auto Profit Lock" : "تفعيل حجز الأرباح التلقائي"}
+              </span>
+              <input
+                type="checkbox"
+                checked={autoLockEnabled}
+                onChange={(e) => setAutoLockEnabled(e.target.checked)}
+                className="w-4 h-4 accent-[var(--ax-amber)]"
+              />
+            </label>
+
+            <div className="space-y-1.5">
+              <div className="text-[var(--ax-text3)]">
+                {isEn ? "Auto-lock ROE Tiers (%)" : "شرائح الحجز التلقائي (%)"}
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {PROFIT_LOCK_TIERS.map((tier) => {
+                  const active = autoLockTiers.includes(tier);
+                  return (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => toggleProfitLockTier(tier)}
+                      className={`py-1.5 rounded-lg border font-bold mono ${
+                        active
+                          ? "border-[var(--ax-amber)] text-[var(--ax-amber)] bg-[var(--ax-s2)]"
+                          : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text3)]"
+                      }`}
+                    >
+                      {tier}%
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={lockingProfit}
+              onClick={handleSaveProfitLockConfig}
+              className="w-full py-2.5 rounded-xl bg-[var(--ax-amber)] text-[#1E2329] font-extrabold"
+            >
+              {lockingProfit
+                ? isEn
+                  ? "Saving..."
+                  : "جارٍ الحفظ..."
+                : isEn
+                ? "Save Profit Lock Rules"
+                : "حفظ قواعد الحجز التلقائي"}
+            </button>
+
+            <div className="border-t border-[var(--ax-border)] pt-3 space-y-2">
+              <div className="text-[var(--ax-text3)]">
+                {isEn ? "Instant Profit Lock (%)" : "حجز نسبة فورية من الصفقة (%)"}
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {PROFIT_LOCK_TIERS.map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => setLockPctInput(pct)}
+                    className={`py-1.5 rounded-lg border font-bold mono ${
+                      Number(lockPctInput) === pct
+                        ? "border-[#16C784] text-[#16C784] bg-[var(--ax-s2)]"
+                        : "border-[var(--ax-border)] bg-[var(--ax-bg)]"
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={lockingProfit}
+                onClick={() => handleManualLockProfit(lockPctInput)}
+                className="w-full py-2.5 rounded-xl bg-[#16C784] text-white font-extrabold"
+              >
+                {lockingProfit
+                  ? isEn
+                    ? "Locking..."
+                    : "جارٍ الحجز..."
+                  : isEn
+                  ? `Lock ${lockPctInput}% Profit Now`
+                  : `حجز ${lockPctInput}% من الأرباح الآن`}
+              </button>
+            </div>
           </div>
         </div>
       )}

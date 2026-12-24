@@ -293,9 +293,8 @@ export default function Futures() {
   const [editSlInput, setEditSlInput] = useState("");
   const [editTpInput, setEditTpInput] = useState("");
 
-  // Profit Lock integration state (linked to profit_lock.py backend routes)
   const [profitLockPos, setProfitLockPos] = useState(null);
-  const [lockPctInput, setLockPctInput] = useState(50);
+  const [lockPctInput, setLockPctInput] = useState(25);
   const [autoLockEnabled, setAutoLockEnabled] = useState(true);
   const [autoLockTiers, setAutoLockTiers] = useState(PROFIT_LOCK_TIERS);
   const [lockingProfit, setLockingProfit] = useState(false);
@@ -436,7 +435,7 @@ export default function Futures() {
         setClosedTrades(Array.isArray(trdRes.value.data) ? trdRes.value.data : []);
       }
     } catch {
-      // Keep current state on transient network error
+      // ignore transient error
     } finally {
       setLoadingPos(false);
     }
@@ -445,15 +444,6 @@ export default function Futures() {
   useEffect(() => {
     loadPositions();
   }, [loadPositions]);
-
-  // Sync partial closes / profit-lock triggers executed by profit_lock.py in background
-  useEffect(() => {
-    if (!user || positions.length === 0) return;
-    const id = window.setInterval(() => {
-      loadPositions();
-    }, 8000);
-    return () => window.clearInterval(id);
-  }, [user, positions.length, loadPositions]);
 
   const resolvePositionSymbol = useCallback(
     (pos) => {
@@ -477,19 +467,22 @@ export default function Futures() {
     [getCoinMarketData]
   );
 
-  const calcPositionPnl = (pos) => {
-    const posSym = resolvePositionSymbol(pos);
-    const entry = Number(pos.entry_price ?? pos.price ?? 0);
-    const qty = Number(pos.amount ?? pos.quantity ?? pos.size ?? 0);
-    const lev = Math.max(1, Number(pos.leverage || 1));
-    const margin = Number(pos.margin || (entry * qty) / lev || 0);
-    const mktPrice = getMarketPriceForSymbol(posSym, entry) || entry;
-    const isLong = ["buy", "long"].includes((pos.side || "").toLowerCase());
-    const rawPnl = isLong ? (mktPrice - entry) * qty : (entry - mktPrice) * qty;
-    const pnl = Number.isFinite(rawPnl) ? Math.max(-margin, rawPnl) : 0;
-    const roePct = margin > 0 ? (pnl / margin) * 100 : 0;
-    return { posSym, pnl, roePct, mktPrice, isLong, margin, qty, lev, entry };
-  };
+  const calcPositionPnl = useCallback(
+    (pos) => {
+      const posSym = resolvePositionSymbol(pos);
+      const entry = Number(pos.entry_price ?? pos.price ?? 0);
+      const qty = Number(pos.amount ?? pos.quantity ?? pos.size ?? 0);
+      const lev = Math.max(1, Number(pos.leverage || 1));
+      const margin = Number(pos.margin || (entry * qty) / lev || 0);
+      const mktPrice = getMarketPriceForSymbol(posSym, entry) || entry;
+      const isLong = ["buy", "long"].includes((pos.side || "").toLowerCase());
+      const rawPnl = isLong ? (mktPrice - entry) * qty : (entry - mktPrice) * qty;
+      const pnl = Number.isFinite(rawPnl) ? Math.max(-margin, rawPnl) : 0;
+      const roePct = margin > 0 ? (pnl / margin) * 100 : 0;
+      return { posSym, pnl, roePct, mktPrice, isLong, margin, qty, lev, entry };
+    },
+    [resolvePositionSymbol, getMarketPriceForSymbol]
+  );
 
   const filteredMarkets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -664,7 +657,7 @@ export default function Futures() {
         typeof detail === "string"
           ? detail
           : err?.response?.status === 404
-          ? "مسار التحويل غير موجود في الخادم؛ تأكد من إضافة /wallet/transfer في server.py وإعادة تشغيل الخادم"
+          ? "مسار التحويل غير موجود في الخادم"
           : "تعذر إتمام التحويل";
       toast.error(apiErr(msg));
     } finally {
@@ -690,8 +683,8 @@ export default function Futures() {
       const sign = pnlVal >= 0 ? "+" : "";
       toast.success(
         isEn
-          ? `Closed ${data?.close_pct ?? closePct}% (${sign}${pnlVal.toFixed(2)} ${quoteLabel})`
-          : `تم إغلاق ${data?.close_pct ?? closePct}% من الصفقة (${sign}${pnlVal.toFixed(2)} ${quoteLabel})`
+          ? `Closed ${data?.close_pct ?? closePct}% (PNL: ${sign}${pnlVal.toFixed(2)} ${quoteLabel})`
+          : `تم إغلاق ${data?.close_pct ?? closePct}% (الربح/الخسارة: ${sign}${pnlVal.toFixed(2)} ${quoteLabel})`
       );
       setManagePos(null);
     } catch (err) {
@@ -734,13 +727,14 @@ export default function Futures() {
 
   const openProfitLockModal = (pos) => {
     setProfitLockPos(pos);
-    const existing = pos?.profit_lock || {};
-    setAutoLockEnabled(typeof existing.enabled === "boolean" ? existing.enabled : true);
-    const tiers = Array.isArray(existing.tiers) && existing.tiers.length > 0
-      ? existing.tiers
-      : PROFIT_LOCK_TIERS;
-    setAutoLockTiers(tiers);
-    setLockPctInput(50);
+    const enabled = Boolean(pos?.profit_lock_enabled);
+    setAutoLockEnabled(enabled);
+    const existingTargets = Array.isArray(pos?.tp_targets) ? pos.tp_targets : [];
+    const tiers = existingTargets
+      .map((t) => Number(t?.pct))
+      .filter((p) => PROFIT_LOCK_TIERS.includes(p));
+    setAutoLockTiers(tiers.length > 0 ? tiers : PROFIT_LOCK_TIERS);
+    setLockPctInput(25);
   };
 
   const toggleProfitLockTier = (tier) => {
@@ -758,7 +752,8 @@ export default function Futures() {
     try {
       await api.patch(`/positions/${profitLockPos.id}/profit-lock`, {
         enabled: autoLockEnabled,
-        tiers: autoLockTiers,
+        steps_pct: autoLockTiers,
+        step_gap_pct: 2.0,
       });
       await loadPositions();
       toast.success(isEn ? "Profit Lock rules saved" : "تم حفظ إعدادات حجز الأرباح");
@@ -779,8 +774,8 @@ export default function Futures() {
       const posSym = resolvePositionSymbol(profitLockPos);
       const markPrice = getMarketPriceForSymbol(posSym, profitLockPos.entry_price);
       const { data } = await api.post(`/positions/${profitLockPos.id}/lock-profit`, {
-        lock_pct: Number(pct) || 50,
-        mark_price: markPrice > 0 ? markPrice : undefined,
+        pct: Number(pct) || 25,
+        close_price: markPrice > 0 ? markPrice : undefined,
       });
       if (typeof refresh === "function") {
         await refresh();
@@ -789,7 +784,7 @@ export default function Futures() {
       toast.success(
         isEn
           ? `Locked ${data?.locked_pct ?? pct}% profit`
-          : `تم حجز ${data?.locked_pct ?? pct}% من أرباح الصفقة`
+          : `تم حجز ${data?.locked_pct ?? pct}% من الصفقة`
       );
       setProfitLockPos(null);
     } catch (err) {
@@ -1499,8 +1494,10 @@ export default function Futures() {
               const riskRatio = Math.min(99.9, Math.max(1.2, (lev / 125) * 18.5)).toFixed(2);
               const pctSign = roePct >= 0 ? "+" : "";
               const pnlSign = displayPnl >= 0 ? "+" : "";
-              const lockedPct = Number(pos?.profit_lock?.locked_pct || 0);
-              const lockActive = Boolean(pos?.profit_lock?.enabled);
+              const lockActive = Boolean(pos?.profit_lock_enabled);
+              const triggeredCount = Array.isArray(pos?.tp_targets)
+                ? pos.tp_targets.filter((t) => t?.triggered).length
+                : 0;
 
               return (
                 <div
@@ -1543,7 +1540,7 @@ export default function Futures() {
                     <div className="flex items-center gap-2 flex-wrap justify-end">
                       {lockActive && (
                         <span className="px-2 py-0.5 rounded bg-[var(--ax-amber)]/15 text-[var(--ax-amber)] text-[10px] font-extrabold mono">
-                          LOCK {lockedPct > 0 ? `${lockedPct}%` : "ON"}
+                          LOCK {triggeredCount > 0 ? `(${triggeredCount})` : "ON"}
                         </span>
                       )}
                       <span className="px-2 py-0.5 rounded bg-[var(--ax-s1)] text-[11px] font-bold text-[var(--ax-text2)] mono">
@@ -1666,13 +1663,7 @@ export default function Futures() {
                       onClick={() => handleClosePosition(pos, 100)}
                       className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[10px] font-bold text-[var(--ax-text)] transition"
                     >
-                      {closingId === pos.id
-                        ? isEn
-                          ? "..."
-                          : "..."
-                        : isEn
-                        ? "Close"
-                        : "إغلاق"}
+                      {closingId === pos.id ? "..." : isEn ? "Close" : "إغلاق"}
                     </button>
                     <button
                       type="button"
@@ -2046,7 +2037,7 @@ export default function Futures() {
 
             <div className="space-y-1.5">
               <div className="text-[var(--ax-text3)]">
-                {isEn ? "Auto-lock ROE Tiers (%)" : "شرائح الحجز التلقائي (%)"}
+                {isEn ? "Auto-lock Tiers (%)" : "شرائح الحجز التلقائي (%)"}
               </div>
               <div className="grid grid-cols-4 gap-1.5">
                 {PROFIT_LOCK_TIERS.map((tier) => {

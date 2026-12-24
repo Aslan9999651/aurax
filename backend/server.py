@@ -169,6 +169,7 @@ VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:support@aurax.io").strip
 
 EMAIL_API_PROVIDER = os.environ.get("EMAIL_API_PROVIDER", "").strip().lower()
 BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
 EMAIL_FROM = os.environ.get("EMAIL_FROM", "").strip()
 
 SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
@@ -307,6 +308,27 @@ def build_deposit_email_html(
 </html>"""
 
 
+async def _send_resend_email_async(to_email: str, subject: str, html_body: str):
+    sender_email = (EMAIL_FROM or SMTP_FROM or SMTP_USER).strip()
+    if not RESEND_API_KEY or not sender_email:
+        logger.warning("Resend API settings (RESEND_API_KEY / EMAIL_FROM) are incomplete; skipping email")
+        return
+    payload = {
+        "from": f"{BRAND_NAME or 'AuraX'} <{sender_email}>",
+        "to": [to_email],
+        "subject": subject,
+        "html": html_body,
+    }
+    headers = {
+        "Authorization": f"Bearer {RESEND_API_KEY}",
+        "Content-Type": "application/json",
+    }
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        resp = await client.post("https://api.resend.com/emails", json=payload, headers=headers)
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Resend API error {resp.status_code}: {resp.text}")
+
+
 async def _send_brevo_email_async(to_email: str, subject: str, html_body: str):
     sender_email = (EMAIL_FROM or SMTP_FROM or SMTP_USER).strip()
     if not BREVO_API_KEY or not sender_email:
@@ -373,7 +395,9 @@ async def send_deposit_confirmation_email(
         spot_balance_str=spot_str,
     )
     try:
-        if EMAIL_API_PROVIDER == "brevo" or BREVO_API_KEY:
+        if RESEND_API_KEY:
+            await _send_resend_email_async(to_email, subject, html_body)
+        elif EMAIL_API_PROVIDER == "brevo" or BREVO_API_KEY:
             await _send_brevo_email_async(to_email, subject, html_body)
         else:
             await asyncio.to_thread(_send_smtp_email_sync, to_email, subject, html_body)
@@ -930,6 +954,29 @@ class ResendIn(BaseModel):
 class LoginIn(BaseModel):
     email: EmailStr
     password: str
+
+
+class LoginStepEmailIn(BaseModel):
+    email: EmailStr
+
+
+class LoginVerifyOtpIn(BaseModel):
+    email: EmailStr
+    password: str
+    otp_code: str
+
+
+class ForgotPasswordRequestIn(BaseModel):
+    email: EmailStr
+    captcha_token: Optional[str] = None
+    captcha_answer: Optional[str] = None
+    captcha_expected: Optional[str] = None
+
+
+class ResetPasswordConfirmIn(BaseModel):
+    email: EmailStr
+    code: str
+    new_password: str
 
 
 class GoogleSessionIn(BaseModel):
@@ -1547,21 +1594,34 @@ async def mexc_home_feed():
     return payload
 
 
-# ================================================================== AUTH ROUTES
+# ================================================================== AUTH ROUTES (SUPABASE AUTH UNIFIED)
+@api_router.post("/auth/login/step-email")
+async def login_step_email(body: LoginStepEmailIn):
+    email = body.email.lower().strip()
+    u = await get_user_by_email(email)
+    if u and u.get("frozen"):
+        raise HTTPException(status_code=403, detail="تم تجميد الحساب، تواصل مع الدعم")
+    return {"status": "ok", "email": email, "exists": bool(u)}
+
+
 @api_router.post("/auth/register")
 async def register(body: RegisterIn):
-    email = body.email.lower()
+    email = body.email.lower().strip()
     existing = await get_user_by_email(email)
     if existing and existing.get("is_verified"):
         raise HTTPException(status_code=400, detail="البريد الإلكتروني مسجّل بالفعل")
     ref_clean = (body.ref_code or "").strip().upper() or None
     own_ref = generate_referral_code(body.name or email)
+    pw_hash = hash_password(body.password)
+
     data = await supabase_auth_request(
         "POST",
         "/signup",
         {"email": email, "password": body.password, "data": {"name": body.name}},
     )
     su = data.get("user") or {}
+    supabase_confirmed = bool(data.get("session") or su.get("email_confirmed_at"))
+
     if not existing:
         user_id = f"user_{uuid.uuid4().hex[:12]}"
         await db_execute(
@@ -1571,79 +1631,74 @@ async def register(body: RegisterIn):
             user_id,
             email,
             body.name,
-            None,
+            pw_hash,
             "user",
             own_ref,
             ref_clean,
-            bool(su.get("email_confirmed_at")),
+            supabase_confirmed,
             False,
             _pack_wallet_state({"USDT": 0, "SAR": 0}, {"USDT": 0, "SAR": 0}),
-            "supabase",
+            "password",
             datetime.now(timezone.utc).isoformat(),
         )
     else:
         patch_fields = {
             "name": body.name,
-            "password_hash": None,
-            "auth_provider": "supabase",
-            "is_verified": bool(su.get("email_confirmed_at")),
+            "password_hash": pw_hash,
+            "is_verified": supabase_confirmed,
         }
         if not (existing.get("referral_code") or "").strip():
             patch_fields["referral_code"] = own_ref
         if ref_clean and not (existing.get("referred_by") or "").strip():
             patch_fields["referred_by"] = ref_clean
         await update_user_fields(existing["user_id"], patch_fields)
-    if data.get("session"):
-        u = await get_user_by_email(email)
-        if u:
-            await update_user_fields(u["user_id"], {"is_verified": True})
-        u = await ensure_user_referral_code(await get_user_by_email(email))
-        return {
-            "status": "authenticated",
-            "token": data["session"].get("access_token"),
-            "user": public_user(u),
-        }
-    return {"status": "code_sent", "email": email, "supabase_user_id": su.get("id")}
+
+    return {"status": "code_sent", "email": email}
 
 
 @api_router.post("/auth/verify")
 async def verify(body: VerifyIn):
-    email = body.email.lower()
+    email = body.email.lower().strip()
+    u = await get_user_by_email(email)
+    if not u:
+        raise HTTPException(status_code=404, detail="الحساب المحلي غير موجود")
+
     data = await supabase_auth_request(
         "POST",
         "/verify",
         {"type": "signup", "token": body.code.strip(), "email": email},
     )
-    u = await get_user_by_email(email)
-    if not u:
-        raise HTTPException(status_code=404, detail="الحساب المحلي غير موجود")
-    await update_user_fields(u["user_id"], {"is_verified": True, "auth_provider": "supabase", "password_hash": None})
+    token = (data.get("session") or {}).get("access_token") or data.get("access_token")
+    if not token:
+        raise HTTPException(status_code=400, detail="رمز التحقق غير صحيح أو منتهي الصلاحية")
+
+    await update_user_fields(u["user_id"], {"is_verified": True})
     u = await ensure_user_referral_code(await get_user_by_email(email))
-    token = (data.get("session") or {}).get("access_token") or create_access_token(u["user_id"], u["email"])
     return {"token": token, "user": public_user(u)}
 
 
 @api_router.post("/auth/resend-code")
 async def resend_code(body: ResendIn):
-    email = body.email.lower()
-    u = await get_user_by_email(email)
-    if not u:
-        raise HTTPException(status_code=404, detail="الحساب غير موجود")
+    email = body.email.lower().strip()
     await supabase_auth_request("POST", "/resend", {"type": "signup", "email": email})
     return {"status": "code_sent"}
 
 
 @api_router.post("/auth/login")
 async def login(body: LoginIn):
-    email = body.email.lower()
+    email = body.email.lower().strip()
     u = await get_user_by_email(email)
+
+    if u and u.get("frozen"):
+        raise HTTPException(status_code=403, detail="تم تجميد الحساب، تواصل مع الدعم")
+
     if u and u.get("role") == "admin":
         if not u.get("password_hash") or not verify_password(body.password, u["password_hash"]):
             raise HTTPException(status_code=401, detail="بيانات الدخول غير صحيحة")
-        if u.get("frozen"):
-            raise HTTPException(status_code=403, detail="تم تجميد الحساب، تواصل مع الدعم")
+        token = create_access_token(u["user_id"], u["email"])
         u = await ensure_user_referral_code(u)
-        return {"token": create_access_token(u["user_id"], u["email"]), "user": public_user(u)}
+        return {"token": token, "user": public_user(u)}
+
     data = await supabase_auth_request(
         "POST",
         "/token?grant_type=password",
@@ -1653,9 +1708,12 @@ async def login(body: LoginIn):
     token = session.get("access_token")
     if not token:
         raise HTTPException(status_code=401, detail="تعذر إنشاء جلسة الدخول")
+
     su = await supabase_current_user(token)
     if not bool((su or {}).get("email_confirmed_at")):
+        await supabase_auth_request("POST", "/resend", {"type": "signup", "email": email})
         raise HTTPException(status_code=403, detail="الحساب غير مفعّل، فعّل بريدك أولاً")
+
     if not u:
         user_id = f"user_{uuid.uuid4().hex[:12]}"
         name_val = ((su or {}).get("user_metadata") or {}).get("name", "")
@@ -1666,7 +1724,7 @@ async def login(body: LoginIn):
             user_id,
             email,
             name_val,
-            None,
+            hash_password(body.password),
             "user",
             generate_referral_code(name_val or email),
             True,
@@ -1677,12 +1735,76 @@ async def login(body: LoginIn):
         )
         u = await get_user_by_email(email)
     else:
-        if u.get("frozen"):
-            raise HTTPException(status_code=403, detail="تم تجميد الحساب، تواصل مع الدعم")
-        await update_user_fields(u["user_id"], {"is_verified": True, "auth_provider": "supabase", "password_hash": None})
+        await update_user_fields(u["user_id"], {"is_verified": True, "password_hash": hash_password(body.password)})
         u = await get_user_by_email(email)
+
+    try:
+        await supabase_auth_request("POST", "/otp", {"email": email, "create_user": False})
+    except Exception as exc:
+        logger.warning(f"Supabase OTP fallback for {email}: {exc}")
+
+    return {"status": "otp_required", "email": email, "channel": "supabase_email"}
+
+
+@api_router.post("/auth/login/verify-otp")
+async def login_verify_otp(body: LoginVerifyOtpIn):
+    email = body.email.lower().strip()
+    u = await get_user_by_email(email)
+    if not u:
+        raise HTTPException(status_code=404, detail="الحساب غير موجود")
+    if u.get("frozen"):
+        raise HTTPException(status_code=403, detail="تم تجميد الحساب، تواصل مع الدعم")
+
+    data = await supabase_auth_request(
+        "POST",
+        "/verify",
+        {"type": "email", "token": body.otp_code.strip(), "email": email},
+    )
+    session = data.get("session") or data
+    token = session.get("access_token") or data.get("access_token")
+    if not token:
+        raise HTTPException(status_code=400, detail="رمز تأكيد الدخول غير صحيح أو منتهي الصلاحية")
+
     u = await ensure_user_referral_code(u)
     return {"token": token, "user": public_user(u)}
+
+
+@api_router.post("/auth/forgot-password/request")
+async def forgot_password_request(body: ForgotPasswordRequestIn):
+    email = body.email.lower().strip()
+    if (body.captcha_answer or "").strip() != (body.captcha_expected or "").strip() or not (body.captcha_answer or "").strip():
+        raise HTTPException(status_code=400, detail="رمز التحقق البصري (Captcha) غير صحيح")
+
+    payload: Dict[str, Any] = {"email": email}
+    if FRONTEND_URL:
+        payload["redirect_to"] = f"{FRONTEND_URL}/login"
+    await supabase_auth_request("POST", "/recover", payload)
+    return {"status": "code_sent", "email": email}
+
+
+@api_router.post("/auth/forgot-password/confirm")
+async def forgot_password_confirm(body: ResetPasswordConfirmIn):
+    email = body.email.lower().strip()
+    if len(body.new_password or "") < 6:
+        raise HTTPException(status_code=400, detail="كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل")
+
+    u = await get_user_by_email(email)
+    if not u:
+        raise HTTPException(status_code=404, detail="الحساب غير موجود")
+
+    data = await supabase_auth_request(
+        "POST",
+        "/verify",
+        {"type": "recovery", "token": body.code.strip(), "email": email},
+    )
+    session = data.get("session") or data
+    access_token = session.get("access_token") or data.get("access_token")
+    if not access_token:
+        raise HTTPException(status_code=400, detail="رمز التحقق غير صحيح أو منتهي الصلاحية")
+
+    await supabase_auth_request("PUT", "/user", {"password": body.new_password}, access_token=access_token)
+    await update_user_fields(u["user_id"], {"password_hash": hash_password(body.new_password)})
+    return {"status": "password_reset", "email": email}
 
 
 @api_router.post("/auth/google/session")
@@ -2605,7 +2727,6 @@ async def futures_engine_watcher():
 
             rate = await get_sar_rate()
 
-            # 1. Fill triggered limit orders
             open_ords = await db_fetch(
                 "SELECT * FROM orders WHERE status = 'open' AND market = 'futures' LIMIT 200"
             )
@@ -2655,7 +2776,6 @@ async def futures_engine_watcher():
                     now_iso,
                 )
 
-            # 2. Check Liquidation / Partial Profit Lock (25/50/75/100) / SL / TP
             open_pos = await db_fetch("SELECT * FROM positions WHERE status = 'open' LIMIT 300")
             for pos in open_pos:
                 pair_str = str(pos.get("pair") or "BTC/USDT")

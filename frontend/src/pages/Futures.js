@@ -1510,7 +1510,7 @@ export default function Futures() {
                       onClick={() =>
                         setSharePositionCard({
                           symbol: posSym,
-                          pair: `${posSym}USDT`,
+                          pair: `${posSym}${quoteLabel}`,
                           side: isLong ? "long" : "short",
                           leverage: lev,
                           marginMode:
@@ -1522,7 +1522,8 @@ export default function Futures() {
                               ? "Isolated"
                               : "معزول",
                           pnlPct: roePct,
-                          pnlUsdt: pnl,
+                          pnlUsdt: displayPnl,
+                          quoteLabel,
                           entryPrice: displayEntryPrice,
                           markPrice: displayMktPrice,
                           margin: convertVal(margin),
@@ -2521,12 +2522,15 @@ export default function Futures() {
         </div>
       )}
 
-      <FuturesShareCardModal
-        card={sharePositionCard}
-        quoteLabel={quoteLabel}
-        isEn={isEn}
-        onClose={() => setSharePositionCard(null)}
-      />
+      {sharePositionCard && (
+        <FuturesShareCardModal
+          position={sharePositionCard}
+          card={sharePositionCard}
+          quoteLabel={quoteLabel}
+          isEn={isEn}
+          onClose={() => setSharePositionCard(null)}
+        />
+      )}
     </div>
   );
 }

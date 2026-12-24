@@ -467,6 +467,13 @@ export default function Futures() {
     [getCoinMarketData]
   );
 
+  const crossPositionsCount = useMemo(() => {
+    const count = (positions || []).filter(
+      (p) => String(p?.margin_mode || "cross").toLowerCase() === "cross"
+    ).length;
+    return Math.max(1, count);
+  }, [positions]);
+
   const calcPositionPnl = useCallback(
     (pos) => {
       const posSym = resolvePositionSymbol(pos);
@@ -476,12 +483,62 @@ export default function Futures() {
       const margin = Number(pos.margin || (entry * qty) / lev || 0);
       const mktPrice = getMarketPriceForSymbol(posSym, entry) || entry;
       const isLong = ["buy", "long"].includes((pos.side || "").toLowerCase());
+      const posMarginMode = String(
+        pos.margin_mode || (marginType === "Cross" ? "cross" : "isolated")
+      ).toLowerCase();
+
       const rawPnl = isLong ? (mktPrice - entry) * qty : (entry - mktPrice) * qty;
-      const pnl = Number.isFinite(rawPnl) ? Math.max(-margin, rawPnl) : 0;
+      const sharedAvail = Number(availableUsdt || 0) / crossPositionsCount;
+      const maxLoss =
+        posMarginMode === "isolated" ? margin : Math.max(margin, margin + sharedAvail);
+      const pnl = Number.isFinite(rawPnl) ? Math.max(-maxLoss, rawPnl) : 0;
       const roePct = margin > 0 ? (pnl / margin) * 100 : 0;
-      return { posSym, pnl, roePct, mktPrice, isLong, margin, qty, lev, entry };
+
+      const backendLiq = Number(pos.liq_price);
+      const mmr = lev >= 100 ? 0.004 : 0.005;
+      const notional = entry * qty;
+      let liqPrice = 0;
+
+      if (qty > 0 && entry > 0) {
+        if (posMarginMode === "isolated") {
+          const equity = Math.max(0, margin - notional * mmr);
+          liqPrice = isLong ? Math.max(0, entry - equity / qty) : entry + equity / qty;
+        } else {
+          const totalCrossEquity = Math.max(0, margin + sharedAvail - notional * mmr);
+          liqPrice = isLong
+            ? Math.max(0, entry - totalCrossEquity / qty)
+            : entry + totalCrossEquity / qty;
+        }
+        // احترام سعر الخادم فقط إذا كان متوافقاً مع اتجاه الصفقة وليس قديماً متضارباً
+        if (Number.isFinite(backendLiq) && backendLiq > 0) {
+          const validDirection = isLong ? backendLiq < entry : backendLiq > entry;
+          if (validDirection && posMarginMode === "isolated") {
+            liqPrice = backendLiq;
+          }
+        }
+      }
+
+      return {
+        posSym,
+        pnl,
+        roePct,
+        mktPrice,
+        isLong,
+        margin,
+        qty,
+        lev,
+        entry,
+        liqPrice,
+        posMarginMode,
+      };
     },
-    [resolvePositionSymbol, getMarketPriceForSymbol]
+    [
+      resolvePositionSymbol,
+      getMarketPriceForSymbol,
+      marginType,
+      availableUsdt,
+      crossPositionsCount,
+    ]
   );
 
   const filteredMarkets = useMemo(() => {
@@ -1475,21 +1532,24 @@ export default function Futures() {
 
           {activeTab === "positions" &&
             visiblePositions.map((pos) => {
-              const { posSym, pnl, roePct, mktPrice, isLong, margin, qty, lev, entry } =
-                calcPositionPnl(pos);
+              const {
+                posSym,
+                pnl,
+                roePct,
+                mktPrice,
+                isLong,
+                margin,
+                qty,
+                lev,
+                entry,
+                liqPrice: rawLiqPrice,
+                posMarginMode,
+              } = calcPositionPnl(pos);
               const isProfit = pnl >= 0 && roePct >= 0;
               const displayPnl = convertVal(pnl);
               const displayMktPrice = convertVal(mktPrice);
               const displayEntryPrice = convertVal(entry);
               const dec = getDecimalsByPrice(displayMktPrice || displayEntryPrice);
-              const posMarginMode = (
-                pos.margin_mode || (marginType === "Cross" ? "cross" : "isolated")
-              ).toLowerCase();
-              const rawLiqPrice =
-                Number(pos.liq_price) ||
-                (isLong
-                  ? Math.max(0, entry * (1 - 0.85 / Math.max(1, lev)))
-                  : entry * (1 + 0.85 / Math.max(1, lev)));
               const displayLiqPrice = convertVal(rawLiqPrice);
               const riskRatio = Math.min(99.9, Math.max(1.2, (lev / 125) * 18.5)).toFixed(2);
               const pctSign = roePct >= 0 ? "+" : "";

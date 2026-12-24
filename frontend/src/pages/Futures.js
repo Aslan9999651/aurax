@@ -256,11 +256,17 @@ export default function Futures() {
   const [activeTab, setActiveTab] = useState("positions");
   const [positions, setPositions] = useState([]);
   const [openOrders, setOpenOrders] = useState([]);
+  const [closedTrades, setClosedTrades] = useState([]);
   const [hideOtherPairs, setHideOtherPairs] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [closingId, setClosingId] = useState(null);
   const [loadingPos, setLoadingPos] = useState(false);
   const [sharePositionCard, setSharePositionCard] = useState(null);
+
+  const [managePos, setManagePos] = useState(null);
+  const [closePctInput, setClosePctInput] = useState("50");
+  const [editSlInput, setEditSlInput] = useState("");
+  const [editTpInput, setEditTpInput] = useState("");
 
   const symbolUpper = cleanSymbol(selectedSymbol) || "BTC";
 
@@ -355,12 +361,29 @@ export default function Futures() {
   const loadPositions = useCallback(async () => {
     if (!user) {
       setPositions([]);
+      setOpenOrders([]);
+      setClosedTrades([]);
       return;
     }
     setLoadingPos(true);
     try {
-      const { data } = await api.get("/positions");
-      setPositions(Array.isArray(data) ? data : []);
+      const [posRes, ordRes, trdRes] = await Promise.allSettled([
+        api.get("/positions"),
+        api.get("/orders/open"),
+        api.get("/futures/trades"),
+      ]);
+      if (posRes.status === "fulfilled") {
+        setPositions(Array.isArray(posRes.value.data) ? posRes.value.data : []);
+      }
+      if (ordRes.status === "fulfilled") {
+        const futOpen = (Array.isArray(ordRes.value.data) ? ordRes.value.data : []).filter(
+          (o) => (o.market || "futures") === "futures"
+        );
+        setOpenOrders(futOpen);
+      }
+      if (trdRes.status === "fulfilled") {
+        setClosedTrades(Array.isArray(trdRes.value.data) ? trdRes.value.data : []);
+      }
     } catch {
       // Keep current state on transient network error
     } finally {
@@ -568,7 +591,7 @@ export default function Futures() {
     }
   };
 
-  const handleClosePosition = async (pos) => {
+  const handleClosePosition = async (pos, closePct = 100) => {
     if (!pos?.id) return;
     setClosingId(pos.id);
     try {
@@ -576,6 +599,7 @@ export default function Futures() {
       const posMktPrice = getMarketPriceForSymbol(posSym, pos.entry_price);
       const { data } = await api.post(`/positions/${pos.id}/close`, {
         close_price: posMktPrice > 0 ? posMktPrice : undefined,
+        close_pct: Number(closePct) || 100,
       });
       const pnlVal = convertVal(Number(data?.pnl || 0));
       if (typeof refresh === "function") {
@@ -585,15 +609,56 @@ export default function Futures() {
       const sign = pnlVal >= 0 ? "+" : "";
       toast.success(
         isEn
-          ? `Position closed (${sign}${pnlVal.toFixed(2)} ${quoteLabel})`
-          : `تم إغلاق الصفقة وتسوية الرصيد (${sign}${pnlVal.toFixed(2)} ${quoteLabel})`
+          ? `Closed ${data?.close_pct ?? closePct}% (${sign}${pnlVal.toFixed(2)} ${quoteLabel})`
+          : `تم إغلاق ${data?.close_pct ?? closePct}% من الصفقة (${sign}${pnlVal.toFixed(2)} ${quoteLabel})`
       );
+      setManagePos(null);
     } catch (err) {
       toast.error(
         apiErr(err?.response?.data?.detail || (isEn ? "Failed to close position" : "تعذر إغلاق الصفقة"))
       );
     } finally {
       setClosingId(null);
+    }
+  };
+
+  const openManagePositionModal = (pos) => {
+    setManagePos(pos);
+    setClosePctInput("50");
+    setEditSlInput(pos?.stop_loss ? String(convertVal(Number(pos.stop_loss))) : "");
+    setEditTpInput(pos?.take_profit ? String(convertVal(Number(pos.take_profit))) : "");
+  };
+
+  const handleSaveManageTpSl = async () => {
+    if (!managePos?.id) return;
+    setClosingId(managePos.id);
+    try {
+      const slParsed = parseFloat(editSlInput);
+      const tpParsed = parseFloat(editTpInput);
+      await api.patch(`/positions/${managePos.id}/tpsl`, {
+        stop_loss: Number.isFinite(slParsed) && slParsed > 0 ? (isSar ? slParsed / sarRate : slParsed) : null,
+        take_profit: Number.isFinite(tpParsed) && tpParsed > 0 ? (isSar ? tpParsed / sarRate : tpParsed) : null,
+      });
+      await loadPositions();
+      toast.success(isEn ? "TP/SL updated" : "تم تحديث TP / SL بنجاح");
+      setManagePos(null);
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || (isEn ? "Failed to save TP/SL" : "تعذر حفظ TP/SL")));
+    } finally {
+      setClosingId(null);
+    }
+  };
+
+  const handleCancelOpenOrder = async (orderId) => {
+    try {
+      await api.delete(`/orders/${orderId}`);
+      if (typeof refresh === "function") {
+        await refresh();
+      }
+      await loadPositions();
+      toast.success(isEn ? "Order cancelled and margin refunded" : "تم إلغاء الأمر واسترجاع الهامش");
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || (isEn ? "Failed to cancel order" : "تعذر إلغاء الأمر")));
     }
   };
 
@@ -611,6 +676,7 @@ export default function Futures() {
     try {
       await api.post(`/positions/${pos.id}/close`, {
         close_price: posMktPrice > 0 ? posMktPrice : undefined,
+        close_pct: 100,
       });
       await api.post("/orders", {
         pair: `${posSym}/USDT`,
@@ -622,6 +688,7 @@ export default function Futures() {
         entry_price: posMktPrice,
         amount: nextQty,
         leverage: posLev,
+        margin_mode: marginType === "Cross" ? "cross" : "isolated",
       });
       if (typeof refresh === "function") {
         await refresh();
@@ -672,52 +739,42 @@ export default function Futures() {
     }
 
     const apiSide = side === "buy" ? "long" : "short";
-
-    if (orderType === "Limit") {
-      setOpenOrders((prev) => [
-        {
-          id: Date.now(),
-          symbol: `${activeCoinSym}${quoteLabel}`,
-          side: side === "buy" ? (isEn ? "Buy / Long" : "شراء / طويل") : isEn ? "Sell / Short" : "بيع / قصير",
-          leverage,
-          priceUsdt: targetPriceUsdt,
-          amount: qty,
-        },
-        ...prev,
-      ]);
-      toast.success(
-        isEn
-          ? `Limit order placed for ${activeCoinSym}${quoteLabel}`
-          : `تم تسجيل الطلب المعلق لعملة ${activeCoinSym}${quoteLabel} بنجاح`
-      );
-      setAmount("");
-      setSliderPct(0);
-      return;
-    }
+    const apiOrderType = orderType === "Limit" ? "limit" : "market";
+    const apiMarginMode = marginType === "Cross" ? "cross" : "isolated";
 
     setSubmitting(true);
     try {
-      await api.post("/orders", {
+      const { data } = await api.post("/orders", {
         pair: `${activeCoinSym}/USDT`,
         symbol: activeCoinSym,
         market: "futures",
         side: apiSide,
-        order_type: "market",
+        order_type: apiOrderType,
         price: targetPriceUsdt,
         entry_price: targetPriceUsdt,
         amount: qty,
         leverage: levNum,
+        margin_mode: apiMarginMode,
       });
       if (typeof refresh === "function") {
         await refresh();
       }
       await loadPositions();
-      setActiveTab("positions");
-      toast.success(
-        isEn
-          ? `${side === "buy" ? "Long" : "Short"} ${activeCoinSym}USDT opened`
-          : `تم فتح صفقة ${side === "buy" ? "شراء" : "بيع"} لعملة ${activeCoinSym}USDT بنجاح`
-      );
+      if (data?.status === "open") {
+        setActiveTab("open");
+        toast.success(
+          isEn
+            ? `Limit order placed for ${activeCoinSym}${quoteLabel}`
+            : `تم تسجيل الطلب المعلق لعملة ${activeCoinSym}${quoteLabel} بنجاح`
+        );
+      } else {
+        setActiveTab("positions");
+        toast.success(
+          isEn
+            ? `${side === "buy" ? "Long" : "Short"} ${activeCoinSym}USDT opened`
+            : `تم فتح صفقة ${side === "buy" ? "شراء" : "بيع"} لعملة ${activeCoinSym}USDT بنجاح`
+        );
+      }
       setAmount("");
       setSliderPct(0);
     } catch (err) {
@@ -1204,6 +1261,17 @@ export default function Futures() {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveTab("history")}
+                className={
+                  activeTab === "history"
+                    ? "text-[var(--ax-text)] border-b-2 border-[var(--ax-amber)] pb-1 whitespace-nowrap"
+                    : "text-[var(--ax-text3)] pb-1 whitespace-nowrap"
+                }
+              >
+                {isEn ? `History (${closedTrades.length})` : `السجل (${closedTrades.length})`}
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveTab("bots")}
                 className={
                   activeTab === "bots"
@@ -1254,6 +1322,7 @@ export default function Futures() {
               const displayMktPrice = convertVal(mktPrice);
               const displayEntryPrice = convertVal(entry);
               const dec = getDecimalsByPrice(displayMktPrice || displayEntryPrice);
+              const posMarginMode = (pos.margin_mode || (marginType === "Cross" ? "cross" : "isolated")).toLowerCase();
               const rawLiqPrice =
                 Number(pos.liq_price) ||
                 (isLong
@@ -1279,7 +1348,7 @@ export default function Futures() {
                           side: isLong ? "long" : "short",
                           leverage: lev,
                           marginMode:
-                            marginType === "Cross"
+                            posMarginMode === "cross"
                               ? isEn
                                 ? "Cross"
                                 : "متبادل"
@@ -1304,7 +1373,7 @@ export default function Futures() {
 
                     <div className="flex items-center gap-2 flex-wrap justify-end">
                       <span className="px-2 py-0.5 rounded bg-[var(--ax-s1)] text-[11px] font-bold text-[var(--ax-text2)] mono">
-                        {marginType === "Cross"
+                        {posMarginMode === "cross"
                           ? isEn
                             ? "Cross"
                             : "متبادل"
@@ -1397,11 +1466,18 @@ export default function Futures() {
                     </div>
                   </div>
 
+                  {(pos.stop_loss || pos.take_profit) && (
+                    <div className="flex items-center justify-between text-[11px] mono text-[var(--ax-text2)] bg-[var(--ax-s1)] px-2.5 py-1.5 rounded-lg">
+                      <span>TP: {pos.take_profit ? convertVal(Number(pos.take_profit)).toFixed(dec) : "—"}</span>
+                      <span>SL: {pos.stop_loss ? convertVal(Number(pos.stop_loss)).toFixed(dec) : "—"}</span>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-4 gap-1.5 pt-1">
                     <button
                       type="button"
                       disabled={closingId === pos.id}
-                      onClick={() => handleClosePosition(pos)}
+                      onClick={() => handleClosePosition(pos, 100)}
                       className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[11px] font-bold text-[var(--ax-text)] transition"
                     >
                       {isEn ? "Quick Close" : "إغلاق سريع"}
@@ -1409,7 +1485,7 @@ export default function Futures() {
                     <button
                       type="button"
                       disabled={closingId === pos.id}
-                      onClick={() => handleClosePosition(pos)}
+                      onClick={() => handleClosePosition(pos, 100)}
                       className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[11px] font-bold text-[var(--ax-text)] transition"
                     >
                       {closingId === pos.id
@@ -1431,13 +1507,7 @@ export default function Futures() {
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        toast.info(
-                          isEn
-                            ? `TP/SL settings for ${posSym}${quoteLabel}`
-                            : `إعداد جني الأرباح ووقف الخسارة لعملة ${posSym}${quoteLabel}`
-                        )
-                      }
+                      onClick={() => openManagePositionModal(pos)}
                       className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[11px] font-bold text-[var(--ax-text)] transition"
                     >
                       TP/SL
@@ -1453,27 +1523,77 @@ export default function Futures() {
             </div>
           )}
           {activeTab === "open" &&
-            openOrders.map((o) => (
-              <div
-                key={o.id}
-                className="p-2.5 rounded-lg bg-[var(--ax-s2)] border border-[var(--ax-border)] flex justify-between items-center text-xs mono"
-              >
-                <div>
-                  <span className="font-bold">{o.symbol}</span> — <span>{o.side}</span>
-                  <div className="text-[var(--ax-text2)] mt-0.5">
-                    {isEn ? "Price" : "السعر"}: {fmtVal(o.priceUsdt)} |{" "}
-                    {isEn ? "Qty" : "الكمية"}: {o.amount} | {isEn ? "Lev" : "الرافعة"}: {o.leverage}
+            openOrders.map((o) => {
+              const oPrice = Number(o.priceUsdt ?? o.price ?? 0);
+              const oSymbol = o.symbol || String(o.pair || "").replace("/", "");
+              const oSide =
+                o.side === "long" || o.side === "buy"
+                  ? isEn
+                    ? "Buy / Long"
+                    : "شراء / طويل"
+                  : o.side === "short" || o.side === "sell"
+                  ? isEn
+                    ? "Sell / Short"
+                    : "بيع / قصير"
+                  : o.side;
+              return (
+                <div
+                  key={o.id}
+                  className="p-2.5 rounded-lg bg-[var(--ax-s2)] border border-[var(--ax-border)] flex justify-between items-center text-xs mono"
+                >
+                  <div>
+                    <span className="font-bold">{oSymbol}</span> — <span>{oSide}</span>
+                    <div className="text-[var(--ax-text2)] mt-0.5">
+                      {isEn ? "Price" : "السعر"}: {fmtVal(oPrice)} |{" "}
+                      {isEn ? "Qty" : "الكمية"}: {o.amount} | {isEn ? "Lev" : "الرافعة"}: {o.leverage}x
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      typeof o.id === "string"
+                        ? handleCancelOpenOrder(o.id)
+                        : setOpenOrders((prev) => prev.filter((item) => item.id !== o.id))
+                    }
+                    className="px-2.5 py-1 rounded bg-[var(--ax-s3)] text-[var(--ax-text)]"
+                  >
+                    {isEn ? "Cancel" : "إلغاء"}
+                  </button>
+                </div>
+              );
+            })}
+
+          {activeTab === "history" && closedTrades.length === 0 && (
+            <div className="py-5 text-center text-xs text-[var(--ax-text3)]">
+              {isEn ? "No closed trades history yet" : "لا يوجد سجل صفقات مغلقة بعد"}
+            </div>
+          )}
+          {activeTab === "history" &&
+            closedTrades.map((t) => {
+              const pnlVal = convertVal(Number(t.pnl || 0));
+              const isPos = pnlVal >= 0;
+              return (
+                <div
+                  key={t.id}
+                  className="p-2.5 rounded-lg bg-[var(--ax-s2)] border border-[var(--ax-border)] flex justify-between items-center text-xs mono"
+                >
+                  <div>
+                    <div className="font-bold">
+                      {t.pair || t.symbol} • {String(t.side || "").toUpperCase()} ({t.leverage}x)
+                    </div>
+                    <div className="text-[var(--ax-text3)] mt-0.5">
+                      {isEn ? "Close" : "إغلاق"}: {Number(t.close_pct || 100)}% |{" "}
+                      {isEn ? "Entry" : "دخول"}: {Number(t.entry_price || 0).toFixed(2)} →{" "}
+                      {Number(t.exit_price || 0).toFixed(2)}
+                    </div>
+                  </div>
+                  <div className={`font-extrabold ${isPos ? "text-green" : "text-red"}`}>
+                    {isPos ? "+" : ""}
+                    {pnlVal.toFixed(2)} {quoteLabel}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setOpenOrders((prev) => prev.filter((item) => item.id !== o.id))}
-                  className="px-2.5 py-1 rounded bg-[var(--ax-s3)] text-[var(--ax-text)]"
-                >
-                  {isEn ? "Cancel" : "إلغاء"}
-                </button>
-              </div>
-            ))}
+              );
+            })}
 
           {activeTab === "bots" && (
             <div className="py-5 text-center text-xs text-[var(--ax-text3)]">
@@ -1498,6 +1618,95 @@ export default function Futures() {
           </span>
         </button>
       </div>
+
+      {managePos && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setManagePos(null)}
+        >
+          <div
+            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-sm p-4 space-y-3 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2">
+              <h3 className="font-bold text-sm mono">
+                {isEn ? "Manage Position" : "إدارة الصفقة"} — {resolvePositionSymbol(managePos)}
+                {quoteLabel}
+              </h3>
+              <button type="button" onClick={() => setManagePos(null)} className="text-[var(--ax-text3)]">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[var(--ax-text3)]">
+                {isEn ? "Take Profit (TP)" : "جني الأرباح (TP)"}
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={editTpInput}
+                onChange={(e) => setEditTpInput(e.target.value)}
+                placeholder="0.00"
+                className="w-full bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl px-3 py-2 mono outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[var(--ax-text3)]">
+                {isEn ? "Stop Loss (SL)" : "وقف الخسارة (SL)"}
+              </label>
+              <input
+                type="number"
+                step="any"
+                value={editSlInput}
+                onChange={(e) => setEditSlInput(e.target.value)}
+                placeholder="0.00"
+                className="w-full bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl px-3 py-2 mono outline-none"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={closingId === managePos.id}
+              onClick={handleSaveManageTpSl}
+              className="w-full py-2.5 rounded-xl bg-[var(--ax-amber)] text-[#1E2329] font-extrabold"
+            >
+              {isEn ? "Save TP / SL" : "حفظ TP / SL"}
+            </button>
+
+            <div className="border-t border-[var(--ax-border)] pt-2.5 space-y-2">
+              <label className="text-[var(--ax-text3)]">
+                {isEn ? "Partial Close (%)" : "إغلاق جزئي (%)"}
+              </label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {[25, 50, 75, 100].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => setClosePctInput(String(pct))}
+                    className={`py-1.5 rounded-lg border font-bold mono ${
+                      Number(closePctInput) === pct
+                        ? "border-[var(--ax-amber)] text-[var(--ax-amber)] bg-[var(--ax-s2)]"
+                        : "border-[var(--ax-border)] bg-[var(--ax-bg)]"
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={closingId === managePos.id}
+                onClick={() => handleClosePosition(managePos, Number(closePctInput) || 100)}
+                className="w-full py-2.5 rounded-xl bg-[var(--ax-red)] text-white font-extrabold"
+              >
+                {isEn ? `Close ${closePctInput}%` : `تنفيذ إغلاق ${closePctInput}%`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showTransferModal && (
         <div
@@ -1796,35 +2005,33 @@ export default function Futures() {
             <h3 className="font-bold text-sm mb-2">
               {isEn ? "Order Book Precision" : "دقة دفتر الأوامر"}
             </h3>
-            {["0,01", "0,1", "1", "10"].map((st) => (
+            {["0,1", "0,5", "1", "5", "10"].map((step) => (
               <button
                 type="button"
-                key={st}
+                key={step}
                 onClick={() => {
-                  setOrderBookStep(st);
+                  setOrderBookStep(step);
                   setShowStepModal(false);
                 }}
                 className={`w-full py-2 rounded-xl text-xs font-bold mono border ${
-                  orderBookStep === st
+                  orderBookStep === step
                     ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)]"
                     : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text)]"
                 }`}
               >
-                {st}
+                {step}
               </button>
             ))}
           </div>
         </div>
       )}
 
-      {sharePositionCard && (
-        <FuturesShareCardModal
-          position={sharePositionCard}
-          quoteLabel={quoteLabel}
-          isEn={isEn}
-          onClose={() => setSharePositionCard(null)}
-        />
-      )}
+      <FuturesShareCardModal
+        card={sharePositionCard}
+        quoteLabel={quoteLabel}
+        isEn={isEn}
+        onClose={() => setSharePositionCard(null)}
+      />
     </div>
   );
 }

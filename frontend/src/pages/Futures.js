@@ -79,8 +79,14 @@ function EmptyOrdersState({ isEn }) {
 }
 
 async function submitWalletTransfer(payload) {
-  // api.js already prefixes requests with /api; do not append /api a second time.
-  return api.post("/wallet/transfer", payload);
+  try {
+    return await api.post("/wallet/transfer", payload);
+  } catch (err) {
+    if (err?.response?.status === 404) {
+      return await api.post("/api/wallet/transfer", payload);
+    }
+    throw err;
+  }
 }
 
 export default function Futures() {
@@ -94,6 +100,7 @@ export default function Futures() {
 
   const [streamMap, setStreamMap] = useState({});
   const [liveDepth, setLiveDepth] = useState({ bids: [], asks: [] });
+  const [waveTick, setWaveTick] = useState(0);
   const pendingRef = useRef({});
   const rafRef = useRef(null);
   const wsRef = useRef(null);
@@ -101,6 +108,13 @@ export default function Futures() {
   const reconnectRef = useRef(null);
   const depthReconnectRef = useRef(null);
   const mountedRef = useRef(true);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setWaveTick((t) => (t + 1) % 360);
+    }, 320);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const flushTickers = useCallback(() => {
     rafRef.current = null;
@@ -131,7 +145,6 @@ export default function Futures() {
           live_price: price > 0 ? price : old.live_price || 0,
           openPrice,
           price_change_percentage_24h: pct,
-          _liveTs: Date.now(),
         };
       }
       return next;
@@ -164,7 +177,6 @@ export default function Futures() {
               live_price: price,
               openPrice: Number(item.openPrice || price),
               price_change_percentage_24h: Number(item.priceChangePercent || 0),
-              _liveTs: Date.now(),
             };
           }
           setStreamMap(map);
@@ -246,8 +258,6 @@ export default function Futures() {
   const [sliderPct, setSliderPct] = useState(0);
   const [reduceOnly, setReduceOnly] = useState(false);
   const [tpSlEnabled, setTpSlEnabled] = useState(false);
-  const [entryStopLoss, setEntryStopLoss] = useState("");
-  const [entryTakeProfit, setEntryTakeProfit] = useState("");
   const [orderBookStep, setOrderBookStep] = useState("0,1");
   const [orderBookMode, setOrderBookMode] = useState("both");
 
@@ -272,8 +282,6 @@ export default function Futures() {
   const [positions, setPositions] = useState([]);
   const [openOrders, setOpenOrders] = useState([]);
   const [closedTrades, setClosedTrades] = useState([]);
-  const [orderHistory, setOrderHistory] = useState([]);
-  const [historyLoadError, setHistoryLoadError] = useState("");
   const [hideOtherPairs, setHideOtherPairs] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [closingId, setClosingId] = useState(null);
@@ -347,8 +355,7 @@ export default function Futures() {
     return user?.balances || {};
   }, [user]);
 
-  const availableWalletBalance = Number(futuresBalances?.[isSar ? "SAR" : "USDT"] ?? 0);
-  const availableUsdt = isSar ? availableWalletBalance / sarRate : availableWalletBalance;
+  const availableUsdt = Number(futuresBalances?.USDT ?? 0);
   const availableDisplay = convertVal(availableUsdt);
   const levNum = Math.max(1, parseInt(String(leverage).replace(/x/i, ""), 10) || 20);
 
@@ -406,17 +413,14 @@ export default function Futures() {
       setPositions([]);
       setOpenOrders([]);
       setClosedTrades([]);
-      setOrderHistory([]);
-      setHistoryLoadError("");
       return;
     }
     setLoadingPos(true);
     try {
-      const [posRes, ordRes, trdRes, allOrdRes] = await Promise.allSettled([
+      const [posRes, ordRes, trdRes] = await Promise.allSettled([
         api.get("/positions"),
         api.get("/orders/open"),
         api.get("/futures/trades"),
-        api.get("/orders"),
       ]);
       if (posRes.status === "fulfilled") {
         setPositions(Array.isArray(posRes.value.data) ? posRes.value.data : []);
@@ -427,26 +431,15 @@ export default function Futures() {
         );
         setOpenOrders(futOpen);
       }
-      const historyErrors = [];
       if (trdRes.status === "fulfilled") {
         setClosedTrades(Array.isArray(trdRes.value.data) ? trdRes.value.data : []);
-      } else {
-        historyErrors.push(apiErr(trdRes.reason?.response?.data?.detail || (isEn ? "Could not load closed trades" : "تعذر تحميل الصفقات المغلقة")));
       }
-      if (allOrdRes.status === "fulfilled") {
-        const allFuturesOrders = (Array.isArray(allOrdRes.value.data) ? allOrdRes.value.data : [])
-          .filter((o) => String(o.market || "futures").toLowerCase() === "futures");
-        setOrderHistory(allFuturesOrders);
-      } else {
-        historyErrors.push(apiErr(allOrdRes.reason?.response?.data?.detail || (isEn ? "Could not load order history" : "تعذر تحميل سجل الأوامر")));
-      }
-      setHistoryLoadError(historyErrors.join(" • "));
     } catch {
       // ignore transient error
     } finally {
       setLoadingPos(false);
     }
-  }, [user, isEn]);
+  }, [user]);
 
   useEffect(() => {
     loadPositions();
@@ -463,47 +456,23 @@ export default function Futures() {
   );
 
   const getMarketPriceForSymbol = useCallback(
-    (sym) => {
+    (sym, fallbackPrice = 0) => {
       const clean = cleanSymbol(sym);
       const found = getCoinMarketData(clean);
       const p = Number(found?.live_price || found?.current_price || 0);
-      const ts = Number(found?._liveTs || 0);
-      if (!Number.isFinite(p) || p <= 0 || !ts || Date.now() - ts > 15000) return 0;
-      return p;
+      if (Number.isFinite(p) && p > 0) return p;
+      const fb = Number(fallbackPrice || 0);
+      return Number.isFinite(fb) && fb > 0 ? fb : 0;
     },
     [getCoinMarketData]
   );
 
-  const getPositionQuoteCurrency = useCallback(
-    (pos) => {
-      const rawPair = String(pos?.pair || "").toUpperCase();
-      const quote = rawPair.includes("/") ? rawPair.split("/")[1] : "USDT";
-      return quote === "SAR" ? "SAR" : "USDT";
-    },
-    []
-  );
-
-  const convertPositionValue = useCallback((pos, value) => {
-    const n = Number(value || 0);
-    if (!Number.isFinite(n)) return 0;
-    const quote = getPositionQuoteCurrency(pos);
-    if (quote === "SAR") return isSar ? n : n / sarRate;
-    return isSar ? n * sarRate : n;
-  }, [getPositionQuoteCurrency, isSar, sarRate]);
-
-  const displayToPositionQuote = useCallback((pos, value) => {
-    const n = Number(value || 0);
-    if (!Number.isFinite(n)) return 0;
-    const quote = getPositionQuoteCurrency(pos);
-    if (quote === "SAR") return isSar ? n : n * sarRate;
-    return isSar ? n / sarRate : n;
-  }, [getPositionQuoteCurrency, isSar, sarRate]);
-
-  const getPositionMarketPrice = useCallback((pos) => {
-    const rawUsdtPrice = getMarketPriceForSymbol(resolvePositionSymbol(pos));
-    if (rawUsdtPrice <= 0) return 0;
-    return getPositionQuoteCurrency(pos) === "SAR" ? rawUsdtPrice * sarRate : rawUsdtPrice;
-  }, [getMarketPriceForSymbol, resolvePositionSymbol, getPositionQuoteCurrency, sarRate]);
+  const crossPositionsCount = useMemo(() => {
+    const count = (positions || []).filter(
+      (p) => String(p?.margin_mode || "cross").toLowerCase() === "cross"
+    ).length;
+    return Math.max(1, count);
+  }, [positions]);
 
   const calcPositionPnl = useCallback(
     (pos) => {
@@ -512,31 +481,40 @@ export default function Futures() {
       const qty = Number(pos.amount ?? pos.quantity ?? pos.size ?? 0);
       const lev = Math.max(1, Number(pos.leverage || 1));
       const margin = Number(pos.margin || (entry * qty) / lev || 0);
-      const rawMarketPrice = getMarketPriceForSymbol(posSym);
-      const mktPrice = rawMarketPrice > 0
-        ? (getPositionQuoteCurrency(pos) === "SAR" ? rawMarketPrice * sarRate : rawMarketPrice)
-        : entry;
+      const mktPrice = getMarketPriceForSymbol(posSym, entry) || entry;
       const isLong = ["buy", "long"].includes((pos.side || "").toLowerCase());
       const posMarginMode = String(
         pos.margin_mode || (marginType === "Cross" ? "cross" : "isolated")
       ).toLowerCase();
 
       const rawPnl = isLong ? (mktPrice - entry) * qty : (entry - mktPrice) * qty;
-      const pnl = Number.isFinite(rawPnl) ? rawPnl : 0;
+      const sharedAvail = Number(availableUsdt || 0) / crossPositionsCount;
+      const maxLoss =
+        posMarginMode === "isolated" ? margin : Math.max(margin, margin + sharedAvail);
+      const pnl = Number.isFinite(rawPnl) ? Math.max(-maxLoss, rawPnl) : 0;
       const roePct = margin > 0 ? (pnl / margin) * 100 : 0;
 
       const backendLiq = Number(pos.liq_price);
+      const mmr = lev >= 100 ? 0.004 : 0.005;
+      const notional = entry * qty;
       let liqPrice = 0;
+
       if (qty > 0 && entry > 0) {
-        const validBackendLiq = Number.isFinite(backendLiq) && backendLiq > 0 &&
-          (isLong ? backendLiq < entry : backendLiq > entry);
-        if (validBackendLiq) {
-          liqPrice = backendLiq;
+        if (posMarginMode === "isolated") {
+          const equity = Math.max(0, margin - notional * mmr);
+          liqPrice = isLong ? Math.max(0, entry - equity / qty) : entry + equity / qty;
         } else {
-          const maintenanceFactor = posMarginMode === "isolated" ? 0.90 : 0.95;
+          const totalCrossEquity = Math.max(0, margin + sharedAvail - notional * mmr);
           liqPrice = isLong
-            ? Math.max(0, entry * (1 - maintenanceFactor / lev))
-            : entry * (1 + maintenanceFactor / lev);
+            ? Math.max(0, entry - totalCrossEquity / qty)
+            : entry + totalCrossEquity / qty;
+        }
+        // احترام سعر الخادم فقط إذا كان متوافقاً مع اتجاه الصفقة وليس قديماً متضارباً
+        if (Number.isFinite(backendLiq) && backendLiq > 0) {
+          const validDirection = isLong ? backendLiq < entry : backendLiq > entry;
+          if (validDirection && posMarginMode === "isolated") {
+            liqPrice = backendLiq;
+          }
         }
       }
 
@@ -557,9 +535,9 @@ export default function Futures() {
     [
       resolvePositionSymbol,
       getMarketPriceForSymbol,
-      getPositionQuoteCurrency,
-      sarRate,
       marginType,
+      availableUsdt,
+      crossPositionsCount,
     ]
   );
 
@@ -582,8 +560,7 @@ export default function Futures() {
 
   const filteredOpenOrders = useMemo(() => {
     return openOrders.filter((o) => {
-      const orderQuote = String(o.pair || "").includes("/") ? String(o.pair).split("/")[1].toUpperCase() : "USDT";
-      const pairNorm = cleanSymbol(o.pair || o.symbol) + orderQuote;
+      const pairNorm = cleanSymbol(o.pair || o.symbol) + "USDT";
       if (historyPairFilter !== "ALL" && pairNorm !== historyPairFilter) return false;
       if (historyTypeFilter !== "ALL") {
         const ot = String(o.order_type || "").toLowerCase();
@@ -596,22 +573,11 @@ export default function Futures() {
 
   const filteredClosedTrades = useMemo(() => {
     return closedTrades.filter((t) => {
-      const tradeQuote = String(t.pair || "").includes("/") ? String(t.pair).split("/")[1].toUpperCase() : "USDT";
-      const pairNorm = cleanSymbol(t.pair || t.symbol) + tradeQuote;
+      const pairNorm = cleanSymbol(t.pair || t.symbol) + "USDT";
       if (historyPairFilter !== "ALL" && pairNorm !== historyPairFilter) return false;
       return true;
     });
   }, [closedTrades, historyPairFilter]);
-
-  const filteredOrderHistory = useMemo(() => {
-    return orderHistory.filter((o) => {
-      const orderQuote = String(o.pair || "").includes("/") ? String(o.pair).split("/")[1].toUpperCase() : "USDT";
-      const pairNorm = cleanSymbol(o.pair || o.symbol) + orderQuote;
-      if (historyPairFilter !== "ALL" && pairNorm !== historyPairFilter) return false;
-      if (historyTypeFilter !== "ALL" && String(o.order_type || "").toLowerCase() !== historyTypeFilter.toLowerCase()) return false;
-      return true;
-    });
-  }, [orderHistory, historyPairFilter, historyTypeFilter]);
 
   const parsedInputPrice = parseFloat(priceInput);
   const execPriceUsdt =
@@ -628,27 +594,53 @@ export default function Futures() {
     execPriceUsdt > 0 && qtyNum > 0 ? (execPriceUsdt * qtyNum) / levNum : 0;
 
   const { asks, bids, buyRatioPct, sellRatioPct } = useMemo(() => {
-    const rawAsks = liveDepth.asks.slice(0, 5).reverse().map((row) => ({
-      price: convertVal(Number(row?.[0] || 0)),
-      amount: Number(row?.[1] || 0),
-    })).filter((row) => row.price > 0 && row.amount >= 0);
-    const rawBids = liveDepth.bids.slice(0, 5).map((row) => ({
-      price: convertVal(Number(row?.[0] || 0)),
-      amount: Number(row?.[1] || 0),
-    })).filter((row) => row.price > 0 && row.amount >= 0);
+    const stepUnit = Math.max(0.0001, livePrice * 0.00003);
+    const rawAsks = Array.from({ length: 5 }, (_, idx) => {
+      const wsRow = liveDepth.asks[4 - idx];
+      const p = wsRow ? parseFloat(wsRow[0]) : livePrice + (5 - idx) * stepUnit;
+      const amt = wsRow ? parseFloat(wsRow[1]) : 0.05 + idx * 0.14;
+      return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
+    });
 
-    const sumBids = rawBids.reduce((sum, row) => sum + row.amount, 0);
-    const sumAsks = rawAsks.reduce((sum, row) => sum + row.amount, 0);
-    const total = sumBids + sumAsks;
-    const buyPct = total > 0 ? (sumBids / total) * 100 : 50;
+    const rawBids = Array.from({ length: 5 }, (_, idx) => {
+      const wsRow = liveDepth.bids[idx];
+      const p = wsRow ? parseFloat(wsRow[0]) : Math.max(0.00001, livePrice - (idx + 1) * stepUnit);
+      const amt = wsRow ? parseFloat(wsRow[1]) : 0.06 + idx * 0.16;
+      return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
+    });
+
+    const sumBids = rawBids.reduce((s, r) => s + r.amount, 0);
+    const sumAsks = rawAsks.reduce((s, r) => s + r.amount, 0);
+    const tot = sumBids + sumAsks;
+    const buyPct = tot > 0 ? Math.min(90, Math.max(10, (sumBids / tot) * 100)) : 50;
+    const sellPct = 100 - buyPct;
+
+    const maxAskAmt = Math.max(0.0001, ...rawAsks.map((r) => r.amount));
+    const maxBidAmt = Math.max(0.0001, ...rawBids.map((r) => r.amount));
+
+    const asksArr = rawAsks.map((r, idx) => {
+      const sizeRatio = (r.amount / maxAskAmt) * 58;
+      const flowShift = (sellPct - 50) * 0.35;
+      const waveMotion = Math.sin(waveTick * 0.45 + idx * 1.1) * 7;
+      const depthPct = Math.min(96, Math.max(16, Math.round(24 + sizeRatio + flowShift + waveMotion)));
+      return { ...r, depthPct };
+    });
+
+    const bidsArr = rawBids.map((r, idx) => {
+      const sizeRatio = (r.amount / maxBidAmt) * 58;
+      const flowShift = (buyPct - 50) * 0.35;
+      const waveMotion = Math.cos(waveTick * 0.45 + idx * 1.1) * 7;
+      const depthPct = Math.min(96, Math.max(16, Math.round(24 + sizeRatio + flowShift + waveMotion)));
+      return { ...r, depthPct };
+    });
+
     return {
-      asks: rawAsks.map((row) => ({ ...row, depthPct: 35 })),
-      bids: rawBids.map((row) => ({ ...row, depthPct: 35 })),
+      asks: asksArr,
+      bids: bidsArr,
       buyRatioPct: buyPct,
-      sellRatioPct: 100 - buyPct,
+      sellRatioPct: sellPct,
     };
-  }, [liveDepth, convertVal]);
-
+  }, [livePrice, liveDepth, convertVal, waveTick]);
 
   const handlePercent = (pct) => {
     setSliderPct(pct);
@@ -676,10 +668,11 @@ export default function Futures() {
     setShowTransferModal(true);
   };
 
-  const getSourceTransferBalance = () => {
-    const currency = isSar ? "SAR" : "USDT";
-    const source = transferFrom === "futures" ? futuresBalances : spotBalances;
-    return Number(source?.[currency] ?? 0);
+  const getSourceTransferUsdt = () => {
+    if (transferFrom === "futures") {
+      return Number(futuresBalances?.USDT ?? 0);
+    }
+    return Number(spotBalances?.USDT ?? 0);
   };
 
   const handleConfirmTransfer = async () => {
@@ -690,8 +683,8 @@ export default function Futures() {
       );
       return;
     }
-    const transferCurrency = isSar ? "SAR" : "USDT";
-    if (rawAmt > getSourceTransferBalance() + 1e-9) {
+    const usdtAmt = isSar ? rawAmt / sarRate : rawAmt;
+    if (usdtAmt > getSourceTransferUsdt() + 1e-9) {
       toast.error(
         isEn ? "Insufficient balance in source wallet" : "الرصيد المتاح في المحفظة المصدر غير كافٍ"
       );
@@ -702,8 +695,8 @@ export default function Futures() {
       await submitWalletTransfer({
         from_account: transferFrom,
         to_account: transferTo,
-        currency: transferCurrency,
-        amount: rawAmt,
+        currency: "USDT",
+        amount: usdtAmt,
       });
       if (typeof refresh === "function") {
         await refresh();
@@ -734,12 +727,12 @@ export default function Futures() {
     setClosingId(pos.id);
     try {
       const posSym = resolvePositionSymbol(pos);
-      const posMktPrice = getPositionMarketPrice(pos);
+      const posMktPrice = getMarketPriceForSymbol(posSym, pos.entry_price);
       const { data } = await api.post(`/positions/${pos.id}/close`, {
         close_price: posMktPrice > 0 ? posMktPrice : undefined,
         close_pct: Number(closePct) || 100,
       });
-      const pnlVal = convertPositionValue(pos, Number(data?.pnl || 0));
+      const pnlVal = convertVal(Number(data?.pnl || 0));
       if (typeof refresh === "function") {
         await refresh();
       }
@@ -763,8 +756,8 @@ export default function Futures() {
   const openManagePositionModal = (pos) => {
     setManagePos(pos);
     setClosePctInput("50");
-    setEditSlInput(pos?.stop_loss ? String(convertPositionValue(pos, Number(pos.stop_loss))) : "");
-    setEditTpInput(pos?.take_profit ? String(convertPositionValue(pos, Number(pos.take_profit))) : "");
+    setEditSlInput(pos?.stop_loss ? String(convertVal(Number(pos.stop_loss))) : "");
+    setEditTpInput(pos?.take_profit ? String(convertVal(Number(pos.take_profit))) : "");
   };
 
   const handleSaveManageTpSl = async () => {
@@ -775,9 +768,9 @@ export default function Futures() {
       const tpParsed = parseFloat(editTpInput);
       await api.patch(`/positions/${managePos.id}/tpsl`, {
         stop_loss:
-          Number.isFinite(slParsed) && slParsed > 0 ? displayToPositionQuote(managePos, slParsed) : null,
+          Number.isFinite(slParsed) && slParsed > 0 ? (isSar ? slParsed / sarRate : slParsed) : null,
         take_profit:
-          Number.isFinite(tpParsed) && tpParsed > 0 ? displayToPositionQuote(managePos, tpParsed) : null,
+          Number.isFinite(tpParsed) && tpParsed > 0 ? (isSar ? tpParsed / sarRate : tpParsed) : null,
       });
       await loadPositions();
       toast.success(isEn ? "TP/SL updated" : "تم تحديث TP / SL بنجاح");
@@ -835,7 +828,8 @@ export default function Futures() {
     if (!profitLockPos?.id) return;
     setLockingProfit(true);
     try {
-      const markPrice = getPositionMarketPrice(profitLockPos);
+      const posSym = resolvePositionSymbol(profitLockPos);
+      const markPrice = getMarketPriceForSymbol(posSym, profitLockPos.entry_price);
       const { data } = await api.post(`/positions/${profitLockPos.id}/lock-profit`, {
         pct: Number(pct) || 25,
         close_price: markPrice > 0 ? markPrice : undefined,
@@ -877,13 +871,10 @@ export default function Futures() {
     const isLong = ["buy", "long"].includes((pos.side || "").toLowerCase());
     const nextSide = isLong ? "short" : "long";
     const posSym = resolvePositionSymbol(pos);
-    const posMktPrice = getPositionMarketPrice(pos);
-    const reverseMarketPriceUsdt = getMarketPriceForSymbol(posSym);
-    const reversePrice = reverseMarketPriceUsdt > 0 ? convertVal(reverseMarketPriceUsdt) : 0;
+    const posMktPrice = getMarketPriceForSymbol(posSym, pos.entry_price);
     const posLev = Math.max(1, Number(pos.leverage || levNum || 20));
     const posMargin = Number(pos.margin || 10);
-    const reverseMargin = convertPositionValue(pos, posMargin);
-    const nextQty = reversePrice > 0 ? (reverseMargin * posLev) / reversePrice : Number(pos.amount || 0.01);
+    const nextQty = posMktPrice > 0 ? (posMargin * posLev) / posMktPrice : Number(pos.amount || 0.01);
 
     setClosingId(pos.id);
     try {
@@ -892,13 +883,13 @@ export default function Futures() {
         close_pct: 100,
       });
       await api.post("/orders", {
-        pair: `${posSym}/${isSar ? "SAR" : "USDT"}`,
+        pair: `${posSym}/USDT`,
         symbol: posSym,
         market: "futures",
         side: nextSide,
         order_type: "market",
-        price: reversePrice,
-        entry_price: reversePrice,
+        price: posMktPrice,
+        entry_price: posMktPrice,
         amount: nextQty,
         leverage: posLev,
         margin_mode: marginType === "Cross" ? "cross" : "isolated",
@@ -909,8 +900,8 @@ export default function Futures() {
       await loadPositions();
       toast.success(
         isEn
-          ? `Reversed ${posSym}${quoteLabel} to ${nextSide.toUpperCase()}`
-          : `تم عكس صفقة ${posSym}${quoteLabel} إلى ${nextSide === "long" ? "شراء (Long)" : "بيع (Short)"}`
+          ? `Reversed ${posSym}USDT to ${nextSide.toUpperCase()}`
+          : `تم عكس صفقة ${posSym}USDT إلى ${nextSide === "long" ? "شراء (Long)" : "بيع (Short)"}`
       );
     } catch (err) {
       toast.error(
@@ -928,7 +919,7 @@ export default function Futures() {
     }
 
     const activeCoinSym = symbolUpper;
-    const activeCoinPrice = getMarketPriceForSymbol(activeCoinSym);
+    const activeCoinPrice = getMarketPriceForSymbol(activeCoinSym, livePrice);
     const targetPriceUsdt =
       orderType === "Limit" && Number.isFinite(parsedInputPrice) && parsedInputPrice > 0
         ? isSar
@@ -954,58 +945,26 @@ export default function Futures() {
     const apiSide = side === "buy" ? "long" : "short";
     const apiOrderType = orderType === "Limit" ? "limit" : "market";
     const apiMarginMode = marginType === "Cross" ? "cross" : "isolated";
-    const reducePosition = reduceOnly
-      ? positions.find((p) => resolvePositionSymbol(p) === activeCoinSym &&
-          String(p.side || "").toLowerCase() === (apiSide === "long" ? "short" : "long"))
-      : null;
-    const orderQuote = reducePosition
-      ? getPositionQuoteCurrency(reducePosition)
-      : (isSar ? "SAR" : "USDT");
-    if (reduceOnly && apiOrderType !== "market") {
-      toast.error(isEn ? "Reduce Only currently supports market orders only" : "تخفيض فقط يدعم أوامر السوق حالياً");
-      return;
-    }
-    const slDisplay = parseFloat(entryStopLoss);
-    const tpDisplay = parseFloat(entryTakeProfit);
-    const targetPriceQuote = orderQuote === "SAR" ? targetPriceUsdt * sarRate : targetPriceUsdt;
-    const stopLossQuote = !reduceOnly && tpSlEnabled && Number.isFinite(slDisplay) && slDisplay > 0 ? slDisplay : null;
-    const takeProfitQuote = !reduceOnly && tpSlEnabled && Number.isFinite(tpDisplay) && tpDisplay > 0 ? tpDisplay : null;
-    if (tpSlEnabled && !reduceOnly) {
-      if (apiSide === "long" && ((stopLossQuote && stopLossQuote >= targetPriceQuote) || (takeProfitQuote && takeProfitQuote <= targetPriceQuote))) {
-        toast.error(isEn ? "For Long: Stop Loss must be below entry and Take Profit above entry" : "في صفقة Long يجب أن يكون وقف الخسارة أقل من الدخول وجني الأرباح أعلى منه");
-        return;
-      }
-      if (apiSide === "short" && ((stopLossQuote && stopLossQuote <= targetPriceQuote) || (takeProfitQuote && takeProfitQuote >= targetPriceQuote))) {
-        toast.error(isEn ? "For Short: Stop Loss must be above entry and Take Profit below entry" : "في صفقة Short يجب أن يكون وقف الخسارة أعلى من الدخول وجني الأرباح أقل منه");
-        return;
-      }
-    }
 
     setSubmitting(true);
     try {
       const { data } = await api.post("/orders", {
-        pair: `${activeCoinSym}/${orderQuote}`,
+        pair: `${activeCoinSym}/USDT`,
         symbol: activeCoinSym,
         market: "futures",
         side: apiSide,
         order_type: apiOrderType,
-        price: targetPriceQuote,
-        entry_price: targetPriceQuote,
+        price: targetPriceUsdt,
+        entry_price: targetPriceUsdt,
         amount: qty,
         leverage: levNum,
         margin_mode: apiMarginMode,
-        stop_loss: stopLossQuote,
-        take_profit: takeProfitQuote,
-        reduce_only: reduceOnly,
       });
       if (typeof refresh === "function") {
         await refresh();
       }
       await loadPositions();
-      if (data?.status === "reduced") {
-        setActiveTab("history");
-        toast.success(isEn ? "Position reduced successfully" : "تم تخفيض الصفقة بنجاح");
-      } else if (data?.status === "open") {
+      if (data?.status === "open") {
         setActiveTab("open");
         toast.success(
           isEn
@@ -1016,14 +975,12 @@ export default function Futures() {
         setActiveTab("positions");
         toast.success(
           isEn
-            ? `${side === "buy" ? "Long" : "Short"} ${activeCoinSym}${quoteLabel} opened`
-            : `تم فتح صفقة ${side === "buy" ? "شراء" : "بيع"} لعملة ${activeCoinSym}${quoteLabel} بنجاح`
+            ? `${side === "buy" ? "Long" : "Short"} ${activeCoinSym}USDT opened`
+            : `تم فتح صفقة ${side === "buy" ? "شراء" : "بيع"} لعملة ${activeCoinSym}USDT بنجاح`
         );
       }
       setAmount("");
       setSliderPct(0);
-      setEntryStopLoss("");
-      setEntryTakeProfit("");
     } catch (err) {
       toast.error(
         apiErr(err?.response?.data?.detail || (isEn ? "Failed to open position" : "تعذر فتح الصفقة"))
@@ -1307,18 +1264,6 @@ export default function Futures() {
                   className="w-3.5 h-3.5 rounded bg-[var(--ax-s1)] border-[var(--ax-border)]"
                 />
               </label>
-              {tpSlEnabled && (
-                <div className="grid grid-cols-2 gap-1.5">
-                  <label className="block bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-lg px-2 py-1.5">
-                    <span className="block text-[10px] text-[var(--ax-text3)]">{isEn ? "Stop Loss" : "وقف الخسارة"}</span>
-                    <input type="number" min="0" step="any" value={entryStopLoss} onChange={(e) => setEntryStopLoss(e.target.value)} placeholder="—" className="w-full bg-transparent outline-none mono text-xs" />
-                  </label>
-                  <label className="block bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-lg px-2 py-1.5">
-                    <span className="block text-[10px] text-[var(--ax-text3)]">{isEn ? "Take Profit" : "جني الأرباح"}</span>
-                    <input type="number" min="0" step="any" value={entryTakeProfit} onChange={(e) => setEntryTakeProfit(e.target.value)} placeholder="—" className="w-full bg-transparent outline-none mono text-xs" />
-                  </label>
-                </div>
-              )}
 
               <label className="flex items-center justify-between cursor-pointer text-[var(--ax-text2)]">
                 <span>{isEn ? "Reduce Only" : "تخفيض فقط"}</span>
@@ -1601,11 +1546,11 @@ export default function Futures() {
                 posMarginMode,
               } = calcPositionPnl(pos);
               const isProfit = pnl >= 0 && roePct >= 0;
-              const displayPnl = convertPositionValue(pos, pnl);
-              const displayMktPrice = convertPositionValue(pos, mktPrice);
-              const displayEntryPrice = convertPositionValue(pos, entry);
+              const displayPnl = convertVal(pnl);
+              const displayMktPrice = convertVal(mktPrice);
+              const displayEntryPrice = convertVal(entry);
               const dec = getDecimalsByPrice(displayMktPrice || displayEntryPrice);
-              const displayLiqPrice = convertPositionValue(pos, rawLiqPrice);
+              const displayLiqPrice = convertVal(rawLiqPrice);
               const riskRatio = Math.min(99.9, Math.max(1.2, (lev / 125) * 18.5)).toFixed(2);
               const pctSign = roePct >= 0 ? "+" : "";
               const pnlSign = displayPnl >= 0 ? "+" : "";
@@ -1641,7 +1586,7 @@ export default function Futures() {
                           quoteLabel,
                           entryPrice: displayEntryPrice,
                           markPrice: displayMktPrice,
-                          margin: convertPositionValue(pos, margin),
+                          margin: convertVal(margin),
                           size: qty,
                           decimals: dec,
                           timestamp: new Date().toISOString().replace("T", " ").slice(0, 19),
@@ -1713,7 +1658,7 @@ export default function Futures() {
                         {isEn ? `Margin (${quoteLabel})` : `الهامش (${quoteLabel})`}
                       </div>
                       <div className="font-bold text-[var(--ax-text)] mt-0.5">
-                        {convertPositionValue(pos, margin).toFixed(2)}
+                        {convertVal(margin).toFixed(2)}
                       </div>
                     </div>
                     <div className={isEn ? "text-right" : "text-left"}>
@@ -1756,10 +1701,10 @@ export default function Futures() {
                   {(pos.stop_loss || pos.take_profit) && (
                     <div className="flex items-center justify-between text-[11px] mono text-[var(--ax-text2)] bg-[var(--ax-s1)] px-2.5 py-1.5 rounded-lg">
                       <span>
-                        TP: {pos.take_profit ? convertPositionValue(pos, Number(pos.take_profit)).toFixed(dec) : "—"}
+                        TP: {pos.take_profit ? convertVal(Number(pos.take_profit)).toFixed(dec) : "—"}
                       </span>
                       <span>
-                        SL: {pos.stop_loss ? convertPositionValue(pos, Number(pos.stop_loss)).toFixed(dec) : "—"}
+                        SL: {pos.stop_loss ? convertVal(Number(pos.stop_loss)).toFixed(dec) : "—"}
                       </span>
                     </div>
                   )}
@@ -1837,7 +1782,7 @@ export default function Futures() {
                   <div>
                     <span className="font-bold">{oSymbol}</span> — <span>{oSide}</span>
                     <div className="text-[var(--ax-text2)] mt-0.5">
-                      {isEn ? "Price" : "السعر"}: {convertPositionValue(o, oPrice).toFixed(2)} {quoteLabel} |{" "}
+                      {isEn ? "Price" : "السعر"}: {fmtVal(oPrice)} |{" "}
                       {isEn ? "Qty" : "الكمية"}: {o.amount} | {isEn ? "Lev" : "الرافعة"}: {o.leverage}x
                     </div>
                   </div>
@@ -1856,19 +1801,16 @@ export default function Futures() {
               );
             })}
 
-          {activeTab === "history" && historyLoadError && (
-            <div className="py-3 text-center text-xs text-red-400">{historyLoadError}</div>
-          )}
-          {activeTab === "history" && !historyLoadError && closedTrades.length === 0 && (
+          {activeTab === "history" && closedTrades.length === 0 && (
             <div className="py-5 text-center text-xs text-[var(--ax-text3)]">
               {isEn ? "No closed trades history yet" : "لا يوجد سجل صفقات مغلقة بعد"}
             </div>
           )}
           {activeTab === "history" &&
             closedTrades.map((t) => {
-              const pnlVal = convertPositionValue(t, Number(t.pnl || 0));
-              const entryNum = convertPositionValue(t, Number(t.entry_price || 0));
-              const exitNum = convertPositionValue(t, Number(t.exit_price || 0));
+              const pnlVal = convertVal(Number(t.pnl || 0));
+              const entryNum = convertVal(Number(t.entry_price || 0));
+              const exitNum = convertVal(Number(t.exit_price || 0));
               const priceDec = getDecimalsByPrice(exitNum || entryNum);
               const isPos = pnlVal >= 0;
               return (
@@ -1965,7 +1907,7 @@ export default function Futures() {
               <button
                 type="button"
                 onClick={() =>
-                  setHistoryPairFilter((p) => (p === "ALL" ? `${symbolUpper}${quoteLabel}` : "ALL"))
+                  setHistoryPairFilter((p) => (p === "ALL" ? `${symbolUpper}USDT` : "ALL"))
                 }
                 className="flex items-center gap-1 font-semibold"
               >
@@ -2015,7 +1957,7 @@ export default function Futures() {
                         {o.pair || o.symbol} • {String(o.side || "").toUpperCase()}
                       </div>
                       <div className="text-[var(--ax-text3)] mt-0.5">
-                        {isEn ? "Price" : "السعر"}: {convertPositionValue(o, Number(o.price || 0)).toFixed(2)} {quoteLabel} |{" "}
+                        {isEn ? "Price" : "السعر"}: {fmtVal(Number(o.price || 0))} |{" "}
                         {isEn ? "Qty" : "الكمية"}: {o.amount}
                       </div>
                     </div>
@@ -2030,29 +1972,14 @@ export default function Futures() {
                 ))
               ))}
 
-            {historyModalTab === "trades" && historyLoadError && (
-              <div className="py-2 text-center text-xs text-red-400">{historyLoadError}</div>
-            )}
-            {historyModalTab === "trades" && filteredOrderHistory.length === 0 && filteredClosedTrades.length === 0 && !historyLoadError && (
-              <EmptyOrdersState isEn={isEn} />
-            )}
-            {historyModalTab === "trades" && filteredOrderHistory.map((o) => {
-              const status = String(o.status || "").toLowerCase();
-              const statusLabel = status === "filled" ? (isEn ? "Filled" : "مكتمل") : status === "cancelled" ? (isEn ? "Cancelled" : "ملغي") : (isEn ? "Open" : "مفتوح");
-              return (
-                <div key={`order-${o.id}`} className="p-3 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-between text-xs mono">
-                  <div>
-                    <div className="font-bold">{o.pair || o.symbol} • {String(o.side || "").toUpperCase()} ({o.leverage}x)</div>
-                    <div className="text-[var(--ax-text3)] mt-0.5">{String(o.order_type || "").toUpperCase()} · {statusLabel} · {isEn ? "Price" : "السعر"}: {convertPositionValue(o, Number(o.price || 0)).toFixed(2)} {quoteLabel} · {isEn ? "Qty" : "الكمية"}: {o.amount}</div>
-                  </div>
-                  <div className="text-[var(--ax-text2)] font-bold">{statusLabel}</div>
-                </div>
-              );
-            })}
-            {historyModalTab === "trades" && filteredClosedTrades.map((t) => {
-                  const pnlVal = convertPositionValue(t, Number(t.pnl || 0));
-                  const entryNum = convertPositionValue(t, Number(t.entry_price || 0));
-                  const exitNum = convertPositionValue(t, Number(t.exit_price || 0));
+            {historyModalTab === "trades" &&
+              (filteredClosedTrades.length === 0 ? (
+                <EmptyOrdersState isEn={isEn} />
+              ) : (
+                filteredClosedTrades.map((t) => {
+                  const pnlVal = convertVal(Number(t.pnl || 0));
+                  const entryNum = convertVal(Number(t.entry_price || 0));
+                  const exitNum = convertVal(Number(t.exit_price || 0));
                   const priceDec = getDecimalsByPrice(exitNum || entryNum);
                   return (
                     <div
@@ -2074,7 +2001,8 @@ export default function Futures() {
                       </div>
                     </div>
                   );
-                })}
+                })
+              ))}
 
             {historyModalTab === "positions" &&
               (positions.length === 0 ? (
@@ -2082,7 +2010,7 @@ export default function Futures() {
               ) : (
                 positions.map((pos) => {
                   const { posSym, pnl, isLong, margin, qty, lev, entry } = calcPositionPnl(pos);
-                  const entryDisp = convertPositionValue(pos, entry);
+                  const entryDisp = convertVal(entry);
                   const dec = getDecimalsByPrice(entryDisp);
                   return (
                     <div
@@ -2095,13 +2023,13 @@ export default function Futures() {
                         </div>
                         <div className="text-[var(--ax-text3)] mt-0.5">
                           {isEn ? "Entry" : "دخول"}: {entryDisp.toFixed(dec)} |{" "}
-                          {isEn ? "Margin" : "الهامش"}: {convertPositionValue(pos, margin).toFixed(2)} |{" "}
+                          {isEn ? "Margin" : "الهامش"}: {convertVal(margin).toFixed(2)} |{" "}
                           {isEn ? "Size" : "الحجم"}: {qty}
                         </div>
                       </div>
                       <div className={pnl >= 0 ? "text-green font-bold" : "text-red font-bold"}>
                         {pnl >= 0 ? "+" : ""}
-                        {convertPositionValue(pos, pnl).toFixed(2)} {quoteLabel}
+                        {convertVal(pnl).toFixed(2)} {quoteLabel}
                       </div>
                     </div>
                   );
@@ -2121,7 +2049,7 @@ export default function Futures() {
                     >
                       <div className="font-bold">{pos.pair || pos.symbol}</div>
                       <div className="text-[var(--ax-text2)]">
-                        TP: {pos.take_profit ? convertPositionValue(pos, Number(pos.take_profit)).toFixed(2) : "—"} | SL: {pos.stop_loss ? convertPositionValue(pos, Number(pos.stop_loss)).toFixed(2) : "—"}
+                        TP: {pos.take_profit || "—"} | SL: {pos.stop_loss || "—"}
                       </div>
                     </div>
                   ))
@@ -2401,7 +2329,7 @@ export default function Futures() {
             <div className="flex items-center justify-between text-xs text-[var(--ax-text2)]">
               <span>{isEn ? "Available in source wallet:" : "الرصيد المتاح في المحفظة المحددة:"}</span>
               <span className="font-bold mono text-[var(--ax-text)]">
-                {getSourceTransferBalance().toFixed(2)} {quoteLabel}
+                {convertVal(getSourceTransferUsdt()).toFixed(2)} {quoteLabel}
               </span>
             </div>
 
@@ -2417,7 +2345,7 @@ export default function Futures() {
               <button
                 type="button"
                 onClick={() =>
-                  setTransferAmount(getSourceTransferBalance().toFixed(2))
+                  setTransferAmount(convertVal(getSourceTransferUsdt()).toFixed(2))
                 }
                 className="text-[11px] font-bold text-[var(--ax-amber)] shrink-0"
               >

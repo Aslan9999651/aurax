@@ -944,10 +944,34 @@ class OrderIn(BaseModel):
     entry_price: Optional[float] = None
     amount: float
     leverage: int = 1
+    margin_mode: Optional[str] = "cross"
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
 
 
 class ClosePositionIn(BaseModel):
     close_price: Optional[float] = None
+    close_pct: Optional[float] = 100.0
+
+
+class PositionTpSlIn(BaseModel):
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
+
+
+def _normalize_margin_mode(mode: Optional[str]) -> str:
+    m = (mode or "cross").strip().lower()
+    if m in ("isolated", "iso", "معزول"):
+        return "isolated"
+    return "cross"
+
+
+def _calc_liq_price(entry: float, lev: int, side: str, margin_mode: str) -> float:
+    lev = max(1, int(lev or 1))
+    maint_factor = 0.90 if margin_mode == "isolated" else 0.95
+    if side == "long":
+        return round(max(0.0, entry * (1.0 - (maint_factor / lev))), 8)
+    return round(entry * (1.0 + (maint_factor / lev)), 8)
 
 
 class WithdrawIn(BaseModel):
@@ -2092,6 +2116,10 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     norm_side = _normalize_side(body.side)
     lev = max(1, int(body.leverage or 1))
     market_type = (body.market or "spot").strip().lower()
+    order_type_norm = (body.order_type or "market").strip().lower()
+    margin_mode = _normalize_margin_mode(body.margin_mode)
+    sl_val = float(body.stop_loss) if (body.stop_loss and float(body.stop_loss) > 0) else None
+    tp_val = float(body.take_profit) if (body.take_profit and float(body.take_profit) > 0) else None
 
     if market_type == "spot":
         quote_bal = float(spot.get(quote_sym, 0.0) or 0.0)
@@ -2106,12 +2134,16 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
                 raise HTTPException(status_code=400, detail=f"رصيد {base_sym} الفوري غير كافٍ")
             spot[base_sym] = round(max(0.0, coin_bal - qty), 8)
             spot[quote_sym] = round(quote_bal + cost, 8)
+        reserved_margin = 0.0
+        order_status = "filled"
     else:
         margin = round(cost / lev, 8)
         fut_quote_bal = float(futures.get(quote_sym, 0.0) or 0.0)
         if fut_quote_bal + 1e-9 < margin:
             raise HTTPException(status_code=400, detail=f"هامش {quote_sym} في العقود غير كافٍ")
         futures[quote_sym] = round(max(0.0, fut_quote_bal - margin), 8)
+        reserved_margin = margin
+        order_status = "open" if order_type_norm == "limit" else "filled"
 
     packed = _pack_wallet_state(spot, futures)
     await update_user_fields(fresh_user["user_id"], {"balances": packed})
@@ -2123,16 +2155,21 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
         "pair": f"{base_sym}/{quote_sym}",
         "market": market_type,
         "side": norm_side,
-        "order_type": body.order_type,
+        "order_type": order_type_norm,
         "price": round(price, 8),
         "amount": qty,
         "leverage": lev,
-        "status": "filled",
+        "margin_mode": margin_mode,
+        "reserved_margin": reserved_margin,
+        "stop_loss": sl_val,
+        "take_profit": tp_val,
+        "status": order_status,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     await db_execute(
         "INSERT INTO orders (id, user_id, pair, market, side, order_type, price, amount, "
-        "leverage, status, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        "leverage, margin_mode, reserved_margin, stop_loss, take_profit, status, created_at) "
+        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
         order["id"],
         order["user_id"],
         order["pair"],
@@ -2142,12 +2179,17 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
         order["price"],
         order["amount"],
         order["leverage"],
+        order["margin_mode"],
+        order["reserved_margin"],
+        order["stop_loss"],
+        order["take_profit"],
         order["status"],
         order["created_at"],
     )
     position = None
-    if market_type == "futures":
+    if market_type == "futures" and order_status == "filled":
         pmargin = round((price * qty) / lev, 8)
+        liq_p = _calc_liq_price(price, lev, norm_side, margin_mode)
         position = {
             "id": f"pos_{uuid.uuid4().hex[:10]}",
             "user_id": fresh_user["user_id"],
@@ -2157,14 +2199,20 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
             "entry_price": round(price, 8),
             "amount": qty,
             "leverage": lev,
+            "margin_mode": margin_mode,
+            "liq_price": liq_p,
+            "stop_loss": sl_val,
+            "take_profit": tp_val,
             "margin": pmargin,
             "status": "open",
             "pnl": 0.0,
+            "realized_pnl": 0.0,
             "opened_at": datetime.now(timezone.utc).isoformat(),
         }
         await db_execute(
             "INSERT INTO positions (id, user_id, pair, symbol, side, entry_price, amount, "
-            "leverage, margin, status, pnl, opened_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+            "leverage, margin_mode, liq_price, stop_loss, take_profit, margin, status, pnl, realized_pnl, opened_at) "
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
             position["id"],
             position["user_id"],
             position["pair"],
@@ -2173,13 +2221,18 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
             position["entry_price"],
             position["amount"],
             position["leverage"],
+            position["margin_mode"],
+            position["liq_price"],
+            position["stop_loss"],
+            position["take_profit"],
             position["margin"],
             position["status"],
             position["pnl"],
+            position["realized_pnl"],
             position["opened_at"],
         )
     return {
-        "status": "filled",
+        "status": order_status,
         "order": order,
         "position": position,
         "balances": pub["balances"],
@@ -2188,6 +2241,82 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
         "usdt_balance": pub["balances"].get("USDT", 0),
         "sar_balance": pub["balances"].get("SAR", 0),
     }
+
+
+@api_router.get("/orders/open")
+async def list_open_orders(user: dict = Depends(get_current_user)):
+    return await db_fetch(
+        "SELECT * FROM orders WHERE user_id = $1 AND status = 'open' ORDER BY created_at DESC LIMIT 100",
+        user["user_id"],
+    )
+
+
+@api_router.delete("/orders/{order_id}")
+async def cancel_order(order_id: str, user: dict = Depends(get_current_user)):
+    ord_row = await db_fetchrow(
+        "SELECT * FROM orders WHERE id = $1 AND user_id = $2 AND status = 'open'",
+        order_id,
+        user["user_id"],
+    )
+    if not ord_row:
+        raise HTTPException(status_code=404, detail="الأمر المعلق غير موجود")
+    pair_str = str(ord_row.get("pair") or "BTC/USDT")
+    quote_sym = pair_str.split("/")[1].upper() if "/" in pair_str else "USDT"
+    reserved = float(ord_row.get("reserved_margin") or 0.0)
+    if reserved <= 0 and (ord_row.get("market") or "").lower() == "futures":
+        lev = max(1, int(ord_row.get("leverage") or 1))
+        reserved = round((float(ord_row.get("price") or 0) * float(ord_row.get("amount") or 0)) / lev, 8)
+
+    u = await get_user_by_id(user["user_id"]) or user
+    wallet_state = _normalize_wallet_state(u.get("balances"))
+    spot = dict(wallet_state["spot"])
+    futures = dict(wallet_state["futures"])
+    if reserved > 0:
+        futures[quote_sym] = round(float(futures.get(quote_sym, 0.0) or 0.0) + reserved, 8)
+        await update_user_fields(user["user_id"], {"balances": _pack_wallet_state(spot, futures)})
+
+    await db_execute("UPDATE orders SET status = 'cancelled' WHERE id = $1", order_id)
+    pub = public_user(await get_user_by_id(user["user_id"]))
+    return {
+        "status": "cancelled",
+        "order_id": order_id,
+        "refunded_margin": reserved,
+        "balances": pub["balances"],
+        "spot_balances": pub["spot_balances"],
+        "futures_balances": pub["futures_balances"],
+    }
+
+
+@api_router.get("/futures/trades")
+async def list_futures_trades(user: dict = Depends(get_current_user)):
+    return await db_fetch(
+        "SELECT * FROM futures_trades WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200",
+        user["user_id"],
+    )
+
+
+@api_router.patch("/positions/{position_id}/tpsl")
+async def update_position_tpsl(
+    position_id: str,
+    body: PositionTpSlIn,
+    user: dict = Depends(get_current_user),
+):
+    pos = await db_fetchrow(
+        "SELECT id FROM positions WHERE id = $1 AND user_id = $2 AND status = 'open'",
+        position_id,
+        user["user_id"],
+    )
+    if not pos:
+        raise HTTPException(status_code=404, detail="المركز غير موجود")
+    sl_val = float(body.stop_loss) if (body.stop_loss and float(body.stop_loss) > 0) else None
+    tp_val = float(body.take_profit) if (body.take_profit and float(body.take_profit) > 0) else None
+    await db_execute(
+        "UPDATE positions SET stop_loss = $1, take_profit = $2 WHERE id = $3",
+        sl_val,
+        tp_val,
+        position_id,
+    )
+    return {"status": "ok", "position_id": position_id, "stop_loss": sl_val, "take_profit": tp_val}
 
 
 @api_router.get("/positions")
@@ -2232,15 +2361,24 @@ async def close_position(
     else:
         close_price = float(pos["entry_price"])
 
+    raw_pct = float(body.close_pct) if (body and body.close_pct is not None) else 100.0
+    close_pct = max(1.0, min(100.0, raw_pct))
+    fraction = close_pct / 100.0
+
     entry = float(pos["entry_price"] or 0)
-    qty = float(pos["amount"] or 0)
+    total_qty = float(pos["amount"] or 0)
     lev = max(1, int(pos["leverage"] or 1))
-    margin = float(pos["margin"] or ((entry * qty) / lev) or 0)
+    total_margin = float(pos["margin"] or ((entry * total_qty) / lev) or 0)
     side = _normalize_side(pos["side"])
 
-    raw_pnl = (close_price - entry) * qty if side == "long" else (entry - close_price) * qty
-    settled_pnl = max(-margin, raw_pnl)
-    returned = round(max(0.0, margin + settled_pnl), 8)
+    closed_qty = round(total_qty * fraction, 8)
+    closed_margin = round(total_margin * fraction, 8)
+    remaining_qty = round(max(0.0, total_qty - closed_qty), 8)
+    remaining_margin = round(max(0.0, total_margin - closed_margin), 8)
+
+    raw_pnl = (close_price - entry) * closed_qty if side == "long" else (entry - close_price) * closed_qty
+    settled_pnl = max(-closed_margin, raw_pnl)
+    returned = round(max(0.0, closed_margin + settled_pnl), 8)
 
     u = await get_user_by_id(user["user_id"]) or user
     wallet_state = _normalize_wallet_state(u.get("balances"))
@@ -2251,20 +2389,62 @@ async def close_position(
     futures[quote_sym] = round(max(0.0, prev_f + returned), 8)
     packed = _pack_wallet_state(spot, futures)
     await update_user_fields(user["user_id"], {"balances": packed})
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    prev_realized = float(pos.get("realized_pnl") or 0.0)
+    new_realized = round(prev_realized + settled_pnl, 8)
+    is_full_close = close_pct >= 99.99 or remaining_qty <= 1e-8
+
+    if is_full_close:
+        await db_execute(
+            "UPDATE positions SET status = 'closed', amount = 0, margin = 0, close_price = $1, "
+            "pnl = $2, realized_pnl = $3, closed_at = $4 WHERE id = $5",
+            round(close_price, 8),
+            round(settled_pnl, 8),
+            new_realized,
+            now_iso,
+            position_id,
+        )
+    else:
+        await db_execute(
+            "UPDATE positions SET amount = $1, margin = $2, realized_pnl = $3 WHERE id = $4",
+            remaining_qty,
+            remaining_margin,
+            new_realized,
+            position_id,
+        )
+
     await db_execute(
-        "UPDATE positions SET status = 'closed', close_price = $1, pnl = $2, "
-        "closed_at = $3 WHERE id = $4",
-        round(close_price, 8),
-        round(settled_pnl, 8),
-        datetime.now(timezone.utc).isoformat(),
+        "INSERT INTO futures_trades (id, user_id, position_id, pair, symbol, side, margin_mode, "
+        "leverage, entry_price, exit_price, closed_qty, margin_released, pnl, close_pct, reason, created_at) "
+        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+        f"ftrd_{uuid.uuid4().hex[:10]}",
+        user["user_id"],
         position_id,
+        pair_str,
+        pos.get("symbol"),
+        side,
+        _normalize_margin_mode(pos.get("margin_mode")),
+        lev,
+        round(entry, 8),
+        round(close_price, 8),
+        closed_qty,
+        closed_margin,
+        round(settled_pnl, 8),
+        close_pct,
+        "partial_close" if not is_full_close else "manual_close",
+        now_iso,
     )
+
     pub = public_user(await get_user_by_id(user["user_id"]))
     return {
-        "status": "closed",
+        "status": "closed" if is_full_close else "partially_closed",
+        "close_pct": close_pct,
         "pnl": round(settled_pnl, 8),
         "returned": returned,
         "close_price": round(close_price, 8),
+        "remaining_amount": 0.0 if is_full_close else remaining_qty,
+        "remaining_margin": 0.0 if is_full_close else remaining_margin,
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],
@@ -2946,6 +3126,10 @@ CREATE TABLE IF NOT EXISTS orders (
   price DOUBLE PRECISION,
   amount DOUBLE PRECISION,
   leverage INTEGER,
+  margin_mode TEXT DEFAULT 'cross',
+  reserved_margin DOUBLE PRECISION DEFAULT 0,
+  stop_loss DOUBLE PRECISION,
+  take_profit DOUBLE PRECISION,
   status TEXT,
   created_at TEXT
 );
@@ -2959,14 +3143,38 @@ CREATE TABLE IF NOT EXISTS positions (
   entry_price DOUBLE PRECISION,
   amount DOUBLE PRECISION,
   leverage INTEGER,
+  margin_mode TEXT DEFAULT 'cross',
+  liq_price DOUBLE PRECISION,
+  stop_loss DOUBLE PRECISION,
+  take_profit DOUBLE PRECISION,
   margin DOUBLE PRECISION,
   status TEXT,
   pnl DOUBLE PRECISION,
+  realized_pnl DOUBLE PRECISION DEFAULT 0,
   close_price DOUBLE PRECISION,
   opened_at TEXT,
   closed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS positions_user_idx ON positions(user_id);
+CREATE TABLE IF NOT EXISTS futures_trades (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  position_id TEXT,
+  pair TEXT,
+  symbol TEXT,
+  side TEXT,
+  margin_mode TEXT,
+  leverage INTEGER,
+  entry_price DOUBLE PRECISION,
+  exit_price DOUBLE PRECISION,
+  closed_qty DOUBLE PRECISION,
+  margin_released DOUBLE PRECISION,
+  pnl DOUBLE PRECISION,
+  close_pct DOUBLE PRECISION,
+  reason TEXT,
+  created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS futures_trades_user_idx ON futures_trades(user_id);
 CREATE TABLE IF NOT EXISTS fee_submissions (
   id TEXT PRIMARY KEY,
   user_id TEXT,
@@ -3041,6 +3249,15 @@ async def ensure_schema():
         await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS sar_message TEXT")
         await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS sar_bank_details JSONB DEFAULT '{}'::jsonb")
         await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS sub_admin_sar_configs JSONB DEFAULT '{}'::jsonb")
+        await c.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS margin_mode TEXT DEFAULT 'cross'")
+        await c.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS reserved_margin DOUBLE PRECISION DEFAULT 0")
+        await c.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS stop_loss DOUBLE PRECISION")
+        await c.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS take_profit DOUBLE PRECISION")
+        await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS margin_mode TEXT DEFAULT 'cross'")
+        await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS liq_price DOUBLE PRECISION")
+        await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS stop_loss DOUBLE PRECISION")
+        await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS take_profit DOUBLE PRECISION")
+        await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS realized_pnl DOUBLE PRECISION DEFAULT 0")
 
 
 _SIM_TASK: Optional[asyncio.Task] = None

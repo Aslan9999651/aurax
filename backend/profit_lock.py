@@ -114,9 +114,14 @@ def compute_close_settlement(
     initial_margin = float(pos.get("initial_margin") or current_margin or 0.0)
 
     if basis == "initial" and initial_qty > 0 and reason != "liquidation":
-        desired_qty = initial_qty * (target_pct / 100.0)
-        closed_qty = round(min(current_qty, desired_qty), 8)
-        closed_margin = round(min(current_margin, initial_margin * (target_pct / 100.0)), 8)
+        # Tier percentages are cumulative targets against the original position.
+        # Example: 25%, then 50% closes another 25%, not another 50%.
+        already_closed_qty = max(0.0, initial_qty - current_qty)
+        target_closed_qty = initial_qty * (target_pct / 100.0)
+        incremental_qty = max(0.0, target_closed_qty - already_closed_qty)
+        closed_qty = round(min(current_qty, incremental_qty), 8)
+        margin_fraction = (closed_qty / current_qty) if current_qty > 0 else 0.0
+        closed_margin = round(current_margin * margin_fraction, 8)
         effective_close_pct = round(min(100.0, (closed_qty / initial_qty) * 100.0), 2)
     else:
         fraction = target_pct / 100.0

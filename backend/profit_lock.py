@@ -51,7 +51,11 @@ def normalize_tp_targets(
             seen_pcts.add(pct)
             price = float(item.get("price") or 0.0)
             if price <= 0:
-                mult = 1.0 + (gap * (idx + 1)) if norm_side == "long" else max(0.0001, 1.0 - (gap * (idx + 1)))
+                mult = (
+                    1.0 + (gap * (idx + 1))
+                    if norm_side == "long"
+                    else max(0.0001, 1.0 - (gap * (idx + 1)))
+                )
                 price = round(entry * mult, 8)
             cleaned.append(
                 {
@@ -68,7 +72,11 @@ def normalize_tp_targets(
     valid_steps = sorted({float(p) for p in chosen_steps if float(p) in ALLOWED_PROFIT_LOCK_PCTS})
     targets: List[Dict[str, Any]] = []
     for i, pct in enumerate(valid_steps):
-        mult = 1.0 + (gap * (i + 1)) if norm_side == "long" else max(0.0001, 1.0 - (gap * (i + 1)))
+        mult = (
+            1.0 + (gap * (i + 1))
+            if norm_side == "long"
+            else max(0.0001, 1.0 - (gap * (i + 1)))
+        )
         targets.append(
             {
                 "pct": pct,
@@ -132,7 +140,11 @@ def compute_close_settlement(
     remaining_qty = round(max(0.0, current_qty - closed_qty), 8)
     remaining_margin = round(max(0.0, current_margin - closed_margin), 8)
 
-    raw_pnl = (close_price - entry) * closed_qty if side == "long" else (entry - close_price) * closed_qty
+    raw_pnl = (
+        (close_price - entry) * closed_qty
+        if side == "long"
+        else (entry - close_price) * closed_qty
+    )
     settled_pnl = 0.0 if reason == "liquidation" else max(-closed_margin, raw_pnl)
     returned = 0.0 if reason == "liquidation" else round(max(0.0, closed_margin + settled_pnl), 8)
     final_pnl = -closed_margin if reason == "liquidation" else settled_pnl

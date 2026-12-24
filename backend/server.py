@@ -24,6 +24,16 @@ from fastapi.responses import FileResponse
 from starlette.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr
 
+from profit_lock import (
+    ALLOWED_PROFIT_LOCK_PCTS,
+    normalize_side,
+    normalize_margin_mode,
+    calc_liq_price,
+    normalize_tp_targets,
+    is_target_triggered,
+    compute_close_settlement,
+)
+
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
@@ -45,7 +55,7 @@ async def get_pool() -> asyncpg.Pool:
     if _POOL is None:
         kwargs = dict(dsn=DATABASE_URL, min_size=1, max_size=10, statement_cache_size=0, init=_init_conn)
         low = DATABASE_URL.lower()
-        if ("localhost" not in low and "127.0.0.1" not in low and "sslmode" not in low):
+        if "localhost" not in low and "127.0.0.1" not in low and "sslmode" not in low:
             kwargs["ssl"] = "require"
         _POOL = await asyncpg.create_pool(**kwargs)
     return _POOL
@@ -934,6 +944,12 @@ class WalletTransferIn(BaseModel):
     amount: float
 
 
+class ProfitLockTargetIn(BaseModel):
+    price: float
+    pct: float
+    triggered: bool = False
+
+
 class OrderIn(BaseModel):
     pair: str
     symbol: Optional[str] = None
@@ -947,6 +963,10 @@ class OrderIn(BaseModel):
     margin_mode: Optional[str] = "cross"
     stop_loss: Optional[float] = None
     take_profit: Optional[float] = None
+    auto_lock_profits: bool = False
+    profit_lock_steps: Optional[List[float]] = None
+    profit_lock_gap_pct: float = 2.0
+    tp_targets: Optional[List[ProfitLockTargetIn]] = None
 
 
 class ClosePositionIn(BaseModel):
@@ -959,19 +979,16 @@ class PositionTpSlIn(BaseModel):
     take_profit: Optional[float] = None
 
 
-def _normalize_margin_mode(mode: Optional[str]) -> str:
-    m = (mode or "cross").strip().lower()
-    if m in ("isolated", "iso", "معزول"):
-        return "isolated"
-    return "cross"
+class PositionProfitLockIn(BaseModel):
+    enabled: bool = True
+    targets: Optional[List[ProfitLockTargetIn]] = None
+    steps_pct: Optional[List[float]] = None
+    step_gap_pct: float = 2.0
 
 
-def _calc_liq_price(entry: float, lev: int, side: str, margin_mode: str) -> float:
-    lev = max(1, int(lev or 1))
-    maint_factor = 0.90 if margin_mode == "isolated" else 0.95
-    if side == "long":
-        return round(max(0.0, entry * (1.0 - (maint_factor / lev))), 8)
-    return round(entry * (1.0 + (maint_factor / lev)), 8)
+class LockProfitNowIn(BaseModel):
+    pct: float = 25.0
+    close_price: Optional[float] = None
 
 
 class WithdrawIn(BaseModel):
@@ -2062,15 +2079,6 @@ async def demo_refill(user: dict = Depends(get_current_user)):
     }
 
 
-def _normalize_side(side: str) -> str:
-    s = (side or "").strip().lower()
-    if s in ("long", "buy"):
-        return "long"
-    if s in ("short", "sell"):
-        return "short"
-    return s
-
-
 @api_router.post("/orders")
 async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     fresh_user = await get_user_by_id(user["user_id"]) or user
@@ -2113,11 +2121,11 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     futures = dict(wallet_state["futures"])
 
     cost = round(price * qty, 8)
-    norm_side = _normalize_side(body.side)
+    norm_side = normalize_side(body.side)
     lev = max(1, int(body.leverage or 1))
     market_type = (body.market or "spot").strip().lower()
     order_type_norm = (body.order_type or "market").strip().lower()
-    margin_mode = _normalize_margin_mode(body.margin_mode)
+    margin_mode = normalize_margin_mode(body.margin_mode)
     sl_val = float(body.stop_loss) if (body.stop_loss and float(body.stop_loss) > 0) else None
     tp_val = float(body.take_profit) if (body.take_profit and float(body.take_profit) > 0) else None
 
@@ -2148,6 +2156,20 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     packed = _pack_wallet_state(spot, futures)
     await update_user_fields(fresh_user["user_id"], {"balances": packed})
     pub = public_user(await get_user_by_id(fresh_user["user_id"]))
+
+    raw_tp_targets = [t.model_dump() for t in body.tp_targets] if body.tp_targets else None
+    profit_lock_enabled = bool(body.auto_lock_profits or raw_tp_targets or body.profit_lock_steps)
+    tp_targets = (
+        normalize_tp_targets(
+            raw_targets=raw_tp_targets,
+            entry_price=price,
+            side=norm_side,
+            steps_pct=body.profit_lock_steps,
+            step_gap_pct=body.profit_lock_gap_pct,
+        )
+        if profit_lock_enabled
+        else []
+    )
 
     order = {
         "id": f"ord_{uuid.uuid4().hex[:10]}",
@@ -2189,7 +2211,7 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     position = None
     if market_type == "futures" and order_status == "filled":
         pmargin = round((price * qty) / lev, 8)
-        liq_p = _calc_liq_price(price, lev, norm_side, margin_mode)
+        liq_p = calc_liq_price(price, lev, norm_side, margin_mode)
         position = {
             "id": f"pos_{uuid.uuid4().hex[:10]}",
             "user_id": fresh_user["user_id"],
@@ -2198,21 +2220,26 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
             "side": norm_side,
             "entry_price": round(price, 8),
             "amount": qty,
+            "initial_amount": qty,
             "leverage": lev,
             "margin_mode": margin_mode,
             "liq_price": liq_p,
             "stop_loss": sl_val,
             "take_profit": tp_val,
             "margin": pmargin,
+            "initial_margin": pmargin,
+            "profit_lock_enabled": profit_lock_enabled,
+            "tp_targets": tp_targets,
             "status": "open",
             "pnl": 0.0,
             "realized_pnl": 0.0,
             "opened_at": datetime.now(timezone.utc).isoformat(),
         }
         await db_execute(
-            "INSERT INTO positions (id, user_id, pair, symbol, side, entry_price, amount, "
-            "leverage, margin_mode, liq_price, stop_loss, take_profit, margin, status, pnl, realized_pnl, opened_at) "
-            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
+            "INSERT INTO positions (id, user_id, pair, symbol, side, entry_price, amount, initial_amount, "
+            "leverage, margin_mode, liq_price, stop_loss, take_profit, margin, initial_margin, "
+            "profit_lock_enabled, tp_targets, status, pnl, realized_pnl, opened_at) "
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)",
             position["id"],
             position["user_id"],
             position["pair"],
@@ -2220,12 +2247,16 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
             position["side"],
             position["entry_price"],
             position["amount"],
+            position["initial_amount"],
             position["leverage"],
             position["margin_mode"],
             position["liq_price"],
             position["stop_loss"],
             position["take_profit"],
             position["margin"],
+            position["initial_margin"],
+            position["profit_lock_enabled"],
+            position["tp_targets"],
             position["status"],
             position["pnl"],
             position["realized_pnl"],
@@ -2319,6 +2350,94 @@ async def update_position_tpsl(
     return {"status": "ok", "position_id": position_id, "stop_loss": sl_val, "take_profit": tp_val}
 
 
+@api_router.patch("/positions/{position_id}/profit-lock")
+async def update_position_profit_lock(
+    position_id: str,
+    body: PositionProfitLockIn,
+    user: dict = Depends(get_current_user),
+):
+    pos = await db_fetchrow(
+        "SELECT * FROM positions WHERE id = $1 AND user_id = $2 AND status = 'open'",
+        position_id,
+        user["user_id"],
+    )
+    if not pos:
+        raise HTTPException(status_code=404, detail="المركز غير موجود")
+
+    if not body.enabled:
+        await db_execute(
+            "UPDATE positions SET profit_lock_enabled = FALSE, tp_targets = '[]'::jsonb WHERE id = $1",
+            position_id,
+        )
+        return {"status": "disabled", "position_id": position_id, "tp_targets": []}
+
+    raw_list = [t.model_dump() for t in body.targets] if body.targets else None
+    targets = normalize_tp_targets(
+        raw_targets=raw_list,
+        entry_price=float(pos["entry_price"] or 0.0),
+        side=pos["side"],
+        steps_pct=body.steps_pct,
+        step_gap_pct=body.step_gap_pct,
+    )
+    if not targets:
+        raise HTTPException(status_code=400, detail="النسب المسموحة لحجز الأرباح هي 25 و50 و75 و100 فقط")
+
+    await db_execute(
+        "UPDATE positions SET profit_lock_enabled = TRUE, tp_targets = $1 WHERE id = $2",
+        targets,
+        position_id,
+    )
+    return {"status": "enabled", "position_id": position_id, "tp_targets": targets}
+
+
+@api_router.post("/positions/{position_id}/lock-profit")
+async def lock_profit_now(
+    position_id: str,
+    body: LockProfitNowIn,
+    user: dict = Depends(get_current_user),
+):
+    pct = float(body.pct)
+    if pct not in ALLOWED_PROFIT_LOCK_PCTS:
+        raise HTTPException(status_code=400, detail="النسبة المسموحة هي 25 أو 50 أو 75 أو 100 فقط")
+
+    pos = await db_fetchrow(
+        "SELECT * FROM positions WHERE id = $1 AND user_id = $2 AND status = 'open'",
+        position_id,
+        user["user_id"],
+    )
+    if not pos:
+        raise HTTPException(status_code=404, detail="المركز غير موجود")
+
+    pair_str = str(pos.get("pair") or "BTC/USDT")
+    quote_sym = pair_str.split("/")[1].upper() if "/" in pair_str else "USDT"
+    rate = await get_sar_rate()
+    markets = await fetch_markets(allow_network=False)
+    coin = next((m for m in markets if m["symbol"].upper() == (pos["symbol"] or "").upper()), None)
+    if body.close_price and float(body.close_price) > 0:
+        close_price = float(body.close_price)
+    elif coin and float(coin.get("current_price") or 0) > 0:
+        raw_usd = float(coin["current_price"])
+        close_price = round(raw_usd * rate, 4) if quote_sym == "SAR" else raw_usd
+    else:
+        close_price = float(pos["entry_price"])
+
+    settled = await _settle_position_close(
+        pos,
+        close_price=close_price,
+        close_pct=pct,
+        reason="profit_lock_manual",
+        basis="initial",
+    )
+    pub = public_user(await get_user_by_id(user["user_id"]))
+    return {
+        **settled,
+        "locked_pct": pct,
+        "balances": pub["balances"],
+        "spot_balances": pub["spot_balances"],
+        "futures_balances": pub["futures_balances"],
+    }
+
+
 @api_router.get("/positions")
 async def list_positions(user: dict = Depends(get_current_user)):
     return await db_fetch(
@@ -2333,6 +2452,101 @@ async def positions_history(user: dict = Depends(get_current_user)):
         "SELECT * FROM positions WHERE user_id = $1 AND status = 'closed' ORDER BY closed_at DESC LIMIT 100",
         user["user_id"],
     )
+
+
+async def _settle_position_close(
+    pos: dict,
+    close_price: float,
+    close_pct: float = 100.0,
+    reason: str = "manual_close",
+    basis: str = "remaining",
+) -> dict:
+    position_id = pos["id"]
+    user_id = pos["user_id"]
+    pair_str = str(pos.get("pair") or "BTC/USDT")
+    quote_sym = pair_str.split("/")[1].upper() if "/" in pair_str else "USDT"
+
+    calc = compute_close_settlement(
+        pos=pos,
+        close_price=close_price,
+        close_pct=close_pct,
+        reason=reason,
+        basis=basis,
+    )
+    if calc["skipped"]:
+        return {
+            "status": "skipped",
+            "close_pct": 0.0,
+            "pnl": 0.0,
+            "returned": 0.0,
+            "close_price": round(close_price, 8),
+            "remaining_amount": float(pos.get("amount") or 0.0),
+            "remaining_margin": float(pos.get("margin") or 0.0),
+        }
+
+    u = await get_user_by_id(user_id)
+    if u:
+        wallet_state = _normalize_wallet_state(u.get("balances"))
+        spot = dict(wallet_state["spot"])
+        futures = dict(wallet_state["futures"])
+        prev_f = float(futures.get(quote_sym, 0.0) or 0.0)
+        futures[quote_sym] = round(max(0.0, prev_f + calc["returned"]), 8)
+        await update_user_fields(user_id, {"balances": _pack_wallet_state(spot, futures)})
+
+    now_iso = calc["settled_at"]
+    prev_realized = float(pos.get("realized_pnl") or 0.0)
+    new_realized = round(prev_realized + calc["final_pnl"], 8)
+
+    if calc["is_full_close"]:
+        await db_execute(
+            "UPDATE positions SET status = 'closed', amount = 0, margin = 0, close_price = $1, "
+            "pnl = $2, realized_pnl = $3, closed_at = $4 WHERE id = $5",
+            round(close_price, 8),
+            round(calc["final_pnl"], 8),
+            new_realized,
+            now_iso,
+            position_id,
+        )
+    else:
+        await db_execute(
+            "UPDATE positions SET amount = $1, margin = $2, realized_pnl = $3 WHERE id = $4",
+            calc["remaining_qty"],
+            calc["remaining_margin"],
+            new_realized,
+            position_id,
+        )
+
+    await db_execute(
+        "INSERT INTO futures_trades (id, user_id, position_id, pair, symbol, side, margin_mode, "
+        "leverage, entry_price, exit_price, closed_qty, margin_released, pnl, close_pct, reason, created_at) "
+        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+        f"ftrd_{uuid.uuid4().hex[:10]}",
+        user_id,
+        position_id,
+        pair_str,
+        pos.get("symbol"),
+        normalize_side(pos.get("side")),
+        normalize_margin_mode(pos.get("margin_mode")),
+        max(1, int(pos.get("leverage") or 1)),
+        round(float(pos.get("entry_price") or 0.0), 8),
+        round(close_price, 8),
+        calc["closed_qty"],
+        calc["closed_margin"],
+        round(calc["final_pnl"], 8),
+        calc["effective_close_pct"],
+        reason,
+        now_iso,
+    )
+
+    return {
+        "status": "closed" if calc["is_full_close"] else "partially_closed",
+        "close_pct": calc["effective_close_pct"],
+        "pnl": round(calc["final_pnl"], 8),
+        "returned": calc["returned"],
+        "close_price": round(close_price, 8),
+        "remaining_amount": calc["remaining_qty"],
+        "remaining_margin": calc["remaining_margin"],
+    }
 
 
 @api_router.post("/positions/{position_id}/close")
@@ -2361,96 +2575,208 @@ async def close_position(
     else:
         close_price = float(pos["entry_price"])
 
-    raw_pct = float(body.close_pct) if (body and body.close_pct is not None) else 100.0
-    close_pct = max(1.0, min(100.0, raw_pct))
-    fraction = close_pct / 100.0
-
-    entry = float(pos["entry_price"] or 0)
-    total_qty = float(pos["amount"] or 0)
-    lev = max(1, int(pos["leverage"] or 1))
-    total_margin = float(pos["margin"] or ((entry * total_qty) / lev) or 0)
-    side = _normalize_side(pos["side"])
-
-    closed_qty = round(total_qty * fraction, 8)
-    closed_margin = round(total_margin * fraction, 8)
-    remaining_qty = round(max(0.0, total_qty - closed_qty), 8)
-    remaining_margin = round(max(0.0, total_margin - closed_margin), 8)
-
-    raw_pnl = (close_price - entry) * closed_qty if side == "long" else (entry - close_price) * closed_qty
-    settled_pnl = max(-closed_margin, raw_pnl)
-    returned = round(max(0.0, closed_margin + settled_pnl), 8)
-
-    u = await get_user_by_id(user["user_id"]) or user
-    wallet_state = _normalize_wallet_state(u.get("balances"))
-    spot = dict(wallet_state["spot"])
-    futures = dict(wallet_state["futures"])
-
-    prev_f = float(futures.get(quote_sym, 0.0) or 0.0)
-    futures[quote_sym] = round(max(0.0, prev_f + returned), 8)
-    packed = _pack_wallet_state(spot, futures)
-    await update_user_fields(user["user_id"], {"balances": packed})
-
-    now_iso = datetime.now(timezone.utc).isoformat()
-    prev_realized = float(pos.get("realized_pnl") or 0.0)
-    new_realized = round(prev_realized + settled_pnl, 8)
-    is_full_close = close_pct >= 99.99 or remaining_qty <= 1e-8
-
-    if is_full_close:
-        await db_execute(
-            "UPDATE positions SET status = 'closed', amount = 0, margin = 0, close_price = $1, "
-            "pnl = $2, realized_pnl = $3, closed_at = $4 WHERE id = $5",
-            round(close_price, 8),
-            round(settled_pnl, 8),
-            new_realized,
-            now_iso,
-            position_id,
-        )
-    else:
-        await db_execute(
-            "UPDATE positions SET amount = $1, margin = $2, realized_pnl = $3 WHERE id = $4",
-            remaining_qty,
-            remaining_margin,
-            new_realized,
-            position_id,
-        )
-
-    await db_execute(
-        "INSERT INTO futures_trades (id, user_id, position_id, pair, symbol, side, margin_mode, "
-        "leverage, entry_price, exit_price, closed_qty, margin_released, pnl, close_pct, reason, created_at) "
-        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
-        f"ftrd_{uuid.uuid4().hex[:10]}",
-        user["user_id"],
-        position_id,
-        pair_str,
-        pos.get("symbol"),
-        side,
-        _normalize_margin_mode(pos.get("margin_mode")),
-        lev,
-        round(entry, 8),
-        round(close_price, 8),
-        closed_qty,
-        closed_margin,
-        round(settled_pnl, 8),
-        close_pct,
-        "partial_close" if not is_full_close else "manual_close",
-        now_iso,
-    )
+    close_pct = float(body.close_pct) if (body and body.close_pct is not None) else 100.0
+    reason = "partial_close" if close_pct < 99.99 else "manual_close"
+    settled = await _settle_position_close(pos, close_price, close_pct=close_pct, reason=reason, basis="remaining")
 
     pub = public_user(await get_user_by_id(user["user_id"]))
     return {
-        "status": "closed" if is_full_close else "partially_closed",
-        "close_pct": close_pct,
-        "pnl": round(settled_pnl, 8),
-        "returned": returned,
-        "close_price": round(close_price, 8),
-        "remaining_amount": 0.0 if is_full_close else remaining_qty,
-        "remaining_margin": 0.0 if is_full_close else remaining_margin,
+        **settled,
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],
         "usdt_balance": pub["balances"].get("USDT", 0),
         "sar_balance": pub["balances"].get("SAR", 0),
     }
+
+
+async def futures_engine_watcher():
+    while True:
+        await asyncio.sleep(5)
+        try:
+            markets = await fetch_markets(allow_network=True)
+            price_usd_map = {
+                str(m.get("symbol") or "").upper(): float(m.get("current_price") or 0)
+                for m in (markets or [])
+                if float(m.get("current_price") or 0) > 0
+            }
+            if not price_usd_map:
+                continue
+
+            rate = await get_sar_rate()
+
+            # 1. Fill triggered limit orders
+            open_ords = await db_fetch(
+                "SELECT * FROM orders WHERE status = 'open' AND market = 'futures' LIMIT 200"
+            )
+            for o in open_ords:
+                pair_str = str(o.get("pair") or "BTC/USDT")
+                base_sym = pair_str.split("/")[0].upper()
+                quote_sym = pair_str.split("/")[1].upper() if "/" in pair_str else "USDT"
+                mkt_usd = price_usd_map.get(base_sym)
+                if not mkt_usd:
+                    continue
+                mkt_price = round(mkt_usd * rate, 4) if quote_sym == "SAR" else mkt_usd
+                target = float(o.get("price") or 0)
+                side = normalize_side(o.get("side"))
+                triggered = (side == "long" and mkt_price <= target) or (side == "short" and mkt_price >= target)
+                if not triggered:
+                    continue
+
+                qty = float(o.get("amount") or 0)
+                lev = max(1, int(o.get("leverage") or 1))
+                margin_mode = normalize_margin_mode(o.get("margin_mode"))
+                reserved = float(o.get("reserved_margin") or ((target * qty) / lev))
+                liq_p = calc_liq_price(mkt_price, lev, side, margin_mode)
+                pos_id = f"pos_{uuid.uuid4().hex[:10]}"
+                now_iso = datetime.now(timezone.utc).isoformat()
+
+                await db_execute("UPDATE orders SET status = 'filled' WHERE id = $1 AND status = 'open'", o["id"])
+                await db_execute(
+                    "INSERT INTO positions (id, user_id, pair, symbol, side, entry_price, amount, initial_amount, "
+                    "leverage, margin_mode, liq_price, stop_loss, take_profit, margin, initial_margin, "
+                    "profit_lock_enabled, tp_targets, status, pnl, realized_pnl, opened_at) "
+                    "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,FALSE,'[]'::jsonb,'open',0,0,$16)",
+                    pos_id,
+                    o["user_id"],
+                    pair_str,
+                    base_sym,
+                    side,
+                    round(mkt_price, 8),
+                    qty,
+                    qty,
+                    lev,
+                    margin_mode,
+                    liq_p,
+                    o.get("stop_loss"),
+                    o.get("take_profit"),
+                    round(reserved, 8),
+                    round(reserved, 8),
+                    now_iso,
+                )
+
+            # 2. Check Liquidation / Partial Profit Lock (25/50/75/100) / SL / TP
+            open_pos = await db_fetch("SELECT * FROM positions WHERE status = 'open' LIMIT 300")
+            for pos in open_pos:
+                pair_str = str(pos.get("pair") or "BTC/USDT")
+                base_sym = str(pos.get("symbol") or pair_str.split("/")[0]).upper()
+                quote_sym = pair_str.split("/")[1].upper() if "/" in pair_str else "USDT"
+                mkt_usd = price_usd_map.get(base_sym)
+                if not mkt_usd:
+                    continue
+                mkt_price = round(mkt_usd * rate, 4) if quote_sym == "SAR" else mkt_usd
+
+                side = normalize_side(pos.get("side"))
+                liq_price = float(pos.get("liq_price") or 0)
+                sl = float(pos.get("stop_loss") or 0)
+                tp = float(pos.get("take_profit") or 0)
+
+                if liq_price > 0 and (
+                    (side == "long" and mkt_price <= liq_price)
+                    or (side == "short" and mkt_price >= liq_price)
+                ):
+                    res = await _settle_position_close(pos, mkt_price, close_pct=100.0, reason="liquidation")
+                    await ws_manager.broadcast(
+                        {
+                            "type": "push_notification",
+                            "target_user_id": pos["user_id"],
+                            "title": "AuraX Futures",
+                            "body": f"تصفية تلقائية لصفقة {base_sym}/{quote_sym} عند {mkt_price}",
+                            "url": "/futures",
+                            "ntype": "market",
+                            "pnl": res.get("pnl", 0),
+                        }
+                    )
+                    continue
+
+                tp_targets = pos.get("tp_targets") if isinstance(pos.get("tp_targets"), list) else []
+                has_pending_lock = bool(pos.get("profit_lock_enabled")) and any(
+                    not (t or {}).get("triggered") for t in tp_targets
+                )
+
+                if has_pending_lock:
+                    targets_changed = False
+                    updated_targets = []
+                    current_pos = dict(pos)
+                    for t in tp_targets:
+                        t_item = dict(t or {})
+                        if t_item.get("triggered"):
+                            updated_targets.append(t_item)
+                            continue
+                        t_pct = float(t_item.get("pct") or 0.0)
+                        t_price = float(t_item.get("price") or 0.0)
+                        if t_pct in ALLOWED_PROFIT_LOCK_PCTS and is_target_triggered(t_price, mkt_price, side):
+                            res = await _settle_position_close(
+                                current_pos,
+                                close_price=mkt_price,
+                                close_pct=t_pct,
+                                reason="profit_lock_auto",
+                                basis="initial",
+                            )
+                            t_item["triggered"] = True
+                            t_item["triggered_at"] = datetime.now(timezone.utc).isoformat()
+                            targets_changed = True
+                            updated_targets.append(t_item)
+                            await ws_manager.broadcast(
+                                {
+                                    "type": "push_notification",
+                                    "target_user_id": current_pos["user_id"],
+                                    "title": "AuraX Futures",
+                                    "body": f"تم حجز {t_pct:g}% من أرباح {base_sym}/{quote_sym} عند {mkt_price}",
+                                    "url": "/futures",
+                                    "ntype": "market",
+                                    "pnl": res.get("pnl", 0),
+                                }
+                            )
+                            refreshed = await db_fetchrow("SELECT * FROM positions WHERE id = $1", current_pos["id"])
+                            if not refreshed or refreshed.get("status") != "open":
+                                current_pos = None
+                                break
+                            current_pos = refreshed
+                        else:
+                            updated_targets.append(t_item)
+
+                    if targets_changed and current_pos and current_pos.get("status") == "open":
+                        await db_execute(
+                            "UPDATE positions SET tp_targets = $1 WHERE id = $2",
+                            updated_targets,
+                            current_pos["id"],
+                        )
+                    continue
+
+                reason = None
+                if sl > 0 and (
+                    (side == "long" and mkt_price <= sl)
+                    or (side == "short" and mkt_price >= sl)
+                ):
+                    reason = "stop_loss"
+                elif tp > 0 and (
+                    (side == "long" and mkt_price >= tp)
+                    or (side == "short" and mkt_price <= tp)
+                ):
+                    reason = "take_profit"
+
+                if reason:
+                    res = await _settle_position_close(pos, mkt_price, close_pct=100.0, reason=reason)
+                    label_map = {
+                        "stop_loss": "تفعيل وقف الخسارة (SL)",
+                        "take_profit": "تفعيل جني الأرباح (TP)",
+                    }
+                    await ws_manager.broadcast(
+                        {
+                            "type": "push_notification",
+                            "target_user_id": pos["user_id"],
+                            "title": "AuraX Futures",
+                            "body": f"{label_map.get(reason, reason)} لصفقة {base_sym}/{quote_sym} عند {mkt_price}",
+                            "url": "/futures",
+                            "ntype": "market",
+                            "pnl": res.get("pnl", 0),
+                        }
+                    )
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logger.warning(f"futures_engine_watcher tick error: {exc}")
 
 
 @api_router.get("/orders")
@@ -3142,12 +3468,16 @@ CREATE TABLE IF NOT EXISTS positions (
   side TEXT,
   entry_price DOUBLE PRECISION,
   amount DOUBLE PRECISION,
+  initial_amount DOUBLE PRECISION,
   leverage INTEGER,
   margin_mode TEXT DEFAULT 'cross',
   liq_price DOUBLE PRECISION,
   stop_loss DOUBLE PRECISION,
   take_profit DOUBLE PRECISION,
   margin DOUBLE PRECISION,
+  initial_margin DOUBLE PRECISION,
+  profit_lock_enabled BOOLEAN DEFAULT FALSE,
+  tp_targets JSONB DEFAULT '[]'::jsonb,
   status TEXT,
   pnl DOUBLE PRECISION,
   realized_pnl DOUBLE PRECISION DEFAULT 0,
@@ -3253,6 +3583,10 @@ async def ensure_schema():
         await c.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS reserved_margin DOUBLE PRECISION DEFAULT 0")
         await c.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS stop_loss DOUBLE PRECISION")
         await c.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS take_profit DOUBLE PRECISION")
+        await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS initial_amount DOUBLE PRECISION")
+        await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS initial_margin DOUBLE PRECISION")
+        await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS profit_lock_enabled BOOLEAN DEFAULT FALSE")
+        await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS tp_targets JSONB DEFAULT '[]'::jsonb")
         await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS margin_mode TEXT DEFAULT 'cross'")
         await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS liq_price DOUBLE PRECISION")
         await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS stop_loss DOUBLE PRECISION")
@@ -3261,11 +3595,12 @@ async def ensure_schema():
 
 
 _SIM_TASK: Optional[asyncio.Task] = None
+_FUTURES_TASK: Optional[asyncio.Task] = None
 
 
 @app.on_event("startup")
 async def startup():
-    global _SIM_TASK
+    global _SIM_TASK, _FUTURES_TASK
     try:
         await ensure_schema()
         await get_settings()
@@ -3317,19 +3652,24 @@ async def startup():
                 )
         if _SIM_TASK is None or _SIM_TASK.done():
             _SIM_TASK = asyncio.create_task(sim_events())
+        if _FUTURES_TASK is None or _FUTURES_TASK.done():
+            _FUTURES_TASK = asyncio.create_task(futures_engine_watcher())
     except Exception as e:
         print(f"Startup bypassed network error gracefully: {e}")
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    global _POOL, _SIM_TASK
-    if _SIM_TASK and not _SIM_TASK.done():
-        _SIM_TASK.cancel()
-        try:
-            await _SIM_TASK
-        except asyncio.CancelledError:
-            pass
+    global _POOL, _SIM_TASK, _FUTURES_TASK
+    for task in (_SIM_TASK, _FUTURES_TASK):
+        if task and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+    _SIM_TASK = None
+    _FUTURES_TASK = None
     if _POOL is not None:
         await _POOL.close()
         _POOL = None

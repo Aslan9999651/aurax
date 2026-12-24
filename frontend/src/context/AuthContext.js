@@ -182,7 +182,7 @@ export function AuthProvider({ children }) {
           typeof payload.currency_switch_enabled === "boolean"
             ? payload.currency_switch_enabled
             : prev.currency_switch_enabled,
-        sar_rate: Number(payload.sar_rate ?? payload.user?.sar_rate ?? prev.sar_rate) || prev.sar_rate,
+        sar_rate: Number(payload.sar_rate ?? payload.usd_to_sar_rate ?? payload.user?.sar_rate ?? prev.sar_rate) || prev.sar_rate,
       };
     });
   }, []);

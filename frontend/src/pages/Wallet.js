@@ -29,6 +29,7 @@ import {
   SlidersHorizontal,
   TrendingUp,
   TrendingDown,
+  Lock,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
@@ -43,6 +44,19 @@ const FALLBACK_NETWORKS = [
   { id: "SOL", name: "Solana" },
   { id: "BTC", name: "Bitcoin" },
   { id: "POLYGON", name: "Polygon" },
+];
+
+const EXTERNAL_PLATFORMS = [
+  "Binance",
+  "MEXC",
+  "OKX",
+  "Bybit",
+  "KuCoin",
+  "Gate.io",
+  "Trust Wallet",
+  "MetaMask",
+  "Phantom",
+  "محفظة خارجية أخرى",
 ];
 
 const FIAT_CATALOG = [
@@ -271,6 +285,7 @@ export default function Wallet() {
 
   const [data, setData] = useState(null);
   const [orders, setOrders] = useState([]);
+  const [withdrawals, setWithdrawals] = useState([]);
   const [loading, setLoading] = useState(false);
 
   const [transferOpen, setTransferOpen] = useState(false);
@@ -295,6 +310,7 @@ export default function Wallet() {
   const [withdrawRecent, setWithdrawRecent] = useState(["USDT", "BTC", "BNB", "ETH"]);
   const [withdrawCoin, setWithdrawCoin] = useState(null);
   const [withdrawNet, setWithdrawNet] = useState("TRC20");
+  const [withdrawPlatform, setWithdrawPlatform] = useState("Binance");
   const [withdrawAddr, setWithdrawAddr] = useState("");
   const [withdrawAmt, setWithdrawAmt] = useState("");
   const [withdrawBusy, setWithdrawBusy] = useState(false);
@@ -324,14 +340,18 @@ export default function Wallet() {
         if (typeof refresh === "function") {
           await refresh();
         }
-        const [w, o, feeRes, depRes] = await Promise.all([
+        const [w, o, feeRes, depRes, wdrRes] = await Promise.all([
           api.get("/wallet"),
           api.get("/orders"),
           api.get("/verification/config").catch(() => null),
           api.get("/wallet/deposit-config").catch(() => null),
+          api.get("/withdrawals").catch(() => null),
         ]);
         setData(w.data);
         setOrders(Array.isArray(o.data) ? o.data : []);
+        if (wdrRes?.data && Array.isArray(wdrRes.data)) {
+          setWithdrawals(wdrRes.data);
+        }
         if (feeRes?.data) {
           setFeeCfg(feeRes.data);
           if (Array.isArray(feeRes.data?.networks) && feeRes.data.networks.length) {
@@ -467,6 +487,43 @@ export default function Wallet() {
     return out;
   }, [data?.futures_balances, user?.futures_balances]);
 
+  const withdrawableBalancesMap = useMemo(() => {
+    const src = data?.withdrawable_balances ?? user?.withdrawable_balances;
+    const out = {};
+    if (src && typeof src === "object") {
+      Object.entries(src).forEach(([k, v]) => {
+        if (String(k).startsWith("_")) return;
+        const sym = String(k || "").toUpperCase();
+        const num = Number(v);
+        if (sym && Number.isFinite(num) && num >= 0) {
+          out[sym] = num;
+        }
+      });
+    }
+    return out;
+  }, [data?.withdrawable_balances, user?.withdrawable_balances]);
+
+  const tradingBalancesMap = useMemo(() => {
+    const src = data?.trading_balances ?? user?.trading_balances;
+    const out = {};
+    if (src && typeof src === "object") {
+      Object.entries(src).forEach(([k, v]) => {
+        if (String(k).startsWith("_")) return;
+        const sym = String(k || "").toUpperCase();
+        const num = Number(v);
+        if (sym && Number.isFinite(num) && num >= 0) {
+          out[sym] = num;
+        }
+      });
+    }
+    return out;
+  }, [data?.trading_balances, user?.trading_balances]);
+
+  const withdrawableDisplayEnabled = useMemo(
+    () => Boolean(user?.withdrawable_display_enabled ?? data?.withdrawable_display_enabled),
+    [user?.withdrawable_display_enabled, data?.withdrawable_display_enabled]
+  );
+
   const calcBucketUsdt = useCallback(
     (bucket) => {
       return Object.entries(bucket || {}).reduce((sum, [sym, amt]) => {
@@ -487,6 +544,10 @@ export default function Wallet() {
   const futuresUsdt = useMemo(() => {
     return Math.max(0, calcBucketUsdt(futuresBalancesMap));
   }, [calcBucketUsdt, futuresBalancesMap]);
+
+  const totalWithdrawableUsdt = useMemo(() => {
+    return Math.max(0, calcBucketUsdt(withdrawableBalancesMap));
+  }, [calcBucketUsdt, withdrawableBalancesMap]);
 
   const fiatUsdt = useMemo(() => {
     const val = Number(data?.fiat_usdt ?? 0);
@@ -511,6 +572,10 @@ export default function Wallet() {
   const overviewTotalUsdt = useMemo(() => {
     return spotUsdt + futuresUsdt + fiatUsdt + savingsUsdt + cfdUsdt + predictionUsdt;
   }, [spotUsdt, futuresUsdt, fiatUsdt, savingsUsdt, cfdUsdt, predictionUsdt]);
+
+  const totalTradingUsdt = useMemo(() => {
+    return Math.max(0, overviewTotalUsdt - totalWithdrawableUsdt);
+  }, [overviewTotalUsdt, totalWithdrawableUsdt]);
 
   const rawAssets = useMemo(() => {
     const map = new Map();
@@ -696,14 +761,19 @@ export default function Wallet() {
       })
       .map((c) => {
         const bal = Number(balanceBySymbol[c.symbol] || 0);
+        const wBal = Number(withdrawableBalancesMap[c.symbol] || 0);
+        const tBal = Number(tradingBalancesMap[c.symbol] || 0);
         const unitPrice = Number(priceBySymbol[c.symbol] || (c.symbol === "USDT" ? 1 : 0));
         return {
           ...c,
           balance: bal,
+          withdrawable: wBal,
+          trading: tBal,
           usdValue: bal * unitPrice,
+          withdrawableUsd: wBal * unitPrice,
         };
       });
-  }, [markets, balanceBySymbol, priceBySymbol]);
+  }, [markets, balanceBySymbol, withdrawableBalancesMap, tradingBalancesMap, priceBySymbol]);
 
   const filteredCoins = useMemo(() => {
     const q = coinSearch.trim().toLowerCase();
@@ -781,6 +851,8 @@ export default function Wallet() {
         balances: res?.balances ?? prev?.balances,
         spot_balances: res?.spot_balances ?? prev?.spot_balances,
         futures_balances: res?.futures_balances ?? prev?.futures_balances,
+        withdrawable_balances: res?.withdrawable_balances ?? prev?.withdrawable_balances,
+        trading_balances: res?.trading_balances ?? prev?.trading_balances,
       }));
 
       if (typeof refresh === "function") {
@@ -1031,6 +1103,7 @@ export default function Wallet() {
     setWithdrawSearch("");
     setWithdrawCoin(null);
     setWithdrawNet(networksList[0]?.id || "TRC20");
+    setWithdrawPlatform("Binance");
     setWithdrawAddr("");
     setWithdrawAmt("");
     setBankName("");
@@ -1063,12 +1136,29 @@ export default function Wallet() {
     setWithdrawStep("form");
   };
 
+  const selectedWithdrawProfit = Number(
+    withdrawableBalancesMap[withdrawCoin?.symbol || "USDT"] ?? withdrawCoin?.withdrawable ?? 0
+  );
+  const selectedWithdrawTrading = Number(
+    tradingBalancesMap[withdrawCoin?.symbol || "USDT"] ?? withdrawCoin?.trading ?? 0
+  );
+
   const handleWithdrawSubmit = async (e) => {
     e.preventDefault();
     const cur = withdrawCoin?.symbol || "USDT";
     const amt = parseFloat(withdrawAmt);
     if (!withdrawAddr.trim() || Number.isNaN(amt) || amt <= 0) {
-      toast.error("أدخل عنوان السحب ومبلغاً صحيحاً");
+      toast.error("أدخل عنوان المحفظة المستلمة ومبلغاً صحيحاً");
+      return;
+    }
+
+    if (withdrawableDisplayEnabled && amt > selectedWithdrawProfit + 1e-9) {
+      toast.error(
+        `لا يمكن سحب رصيد التداول. أقصى مبلغ قابل للسحب (الأرباح فقط) هو ${formatCompactNum(
+          selectedWithdrawProfit,
+          6
+        )} ${cur}`
+      );
       return;
     }
 
@@ -1079,13 +1169,20 @@ export default function Wallet() {
 
     setWithdrawBusy(true);
     try {
-      await api.post("/withdraw", {
+      const { data: res } = await api.post("/withdraw", {
         currency: cur,
         network: withdrawNet,
+        destination_platform: withdrawPlatform,
         address: withdrawAddr.trim(),
         amount: amt,
       });
-      toast.success("تم إرسال طلب السحب بنجاح");
+      toast.success(
+        res?.status === "completed"
+          ? `تم تحويل ${amt} ${cur} إلى ${withdrawPlatform} بنجاح`
+          : withdrawableDisplayEnabled
+          ? `تم إرسال طلب سحب الأرباح (${amt} ${cur}) إلى ${withdrawPlatform} بنجاح`
+          : `تم إرسال طلب السحب (${amt} ${cur}) إلى ${withdrawPlatform} بنجاح`
+      );
       setWithdrawStep(null);
       await load(false);
     } catch (err) {
@@ -1131,6 +1228,7 @@ export default function Wallet() {
         currency: preferredCurrency || "SAR",
         method: "bank_transfer",
         network: "BANK_TRANSFER",
+        destination_platform: bankName.trim(),
         bank_name: bankName.trim(),
         account_name: bankHolderName.trim(),
         account_number: bankAccountNumber.trim(),
@@ -1139,7 +1237,11 @@ export default function Wallet() {
         address: bankIban.trim() || bankAccountNumber.trim(),
         amount: amt,
       });
-      toast.success("تم إرسال طلب التحويل البنكي بنجاح");
+      toast.success(
+        withdrawableDisplayEnabled
+          ? "تم إرسال طلب سحب الأرباح عبر التحويل البنكي بنجاح"
+          : "تم إرسال طلب التحويل البنكي بنجاح"
+      );
       setWithdrawStep(null);
       await load(false);
     } catch (err) {
@@ -1208,6 +1310,16 @@ export default function Wallet() {
     displayUnit === "SAR"
       ? formatDisplayNum(activeTabUsdt * rate, 2)
       : formatCompactNum(activeTabUsdt, 2);
+
+  const displayedWithdrawableMain =
+    displayUnit === "SAR"
+      ? formatDisplayNum(totalWithdrawableUsdt * rate, 2)
+      : formatCompactNum(totalWithdrawableUsdt, 2);
+
+  const displayedTradingMain =
+    displayUnit === "SAR"
+      ? formatDisplayNum(totalTradingUsdt * rate, 2)
+      : formatCompactNum(totalTradingUsdt, 2);
 
   const secondaryActiveUsd = formatCompactNum(activeTabUsdt, 2);
   const secondaryActiveSar = formatDisplayNum(activeTabUsdt * rate, 2);
@@ -1320,9 +1432,11 @@ export default function Wallet() {
                   type="button"
                   onClick={() =>
                     toast.info(
-                      `أرباح المحفظة: ${pnlSign}${displayedPnlMain} ${displayUnit} (${formatPct(
-                        totalPnlPct
-                      )})`
+                      withdrawableDisplayEnabled
+                        ? `أرباح المحفظة القابلة للسحب: ${displayedWithdrawableMain} ${displayUnit}`
+                        : `أرباح المحفظة: ${pnlSign}${displayedPnlMain} ${displayUnit} (${formatPct(
+                            totalPnlPct
+                          )})`
                     )
                   }
                   className="inline-flex items-center gap-1 text-xs font-bold text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
@@ -1382,7 +1496,38 @@ export default function Wallet() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-4 gap-3 pt-3">
+              {/* Split Balance Cards: Only visible when enabled by Admin for this user */}
+              {withdrawableDisplayEnabled && (
+                <div className="grid grid-cols-2 gap-2.5 pt-2" data-testid="withdrawable-balance-window">
+                  <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-[var(--ax-text3)]">
+                      <span className="font-bold">رصيد التداول</span>
+                      <Lock size={13} className="text-[var(--ax-amber)]" />
+                    </div>
+                    <div className="font-heading text-lg font-extrabold mono text-[var(--ax-text)]">
+                      {hideBalance ? "••••" : `${displayedTradingMain} ${displayUnit}`}
+                    </div>
+                    <div className="text-[10px] text-[var(--ax-text3)]">
+                      مخصص للتداول فقط (غير قابل للسحب)
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl bg-[var(--ax-s1)] border border-[#0ECB81]/35 p-3 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-[#0ECB81]">
+                      <span className="font-bold">رصيد قابل للسحب</span>
+                      <TrendingUp size={13} />
+                    </div>
+                    <div className="font-heading text-lg font-extrabold mono text-[#0ECB81]">
+                      {hideBalance ? "••••" : `${displayedWithdrawableMain} ${displayUnit}`}
+                    </div>
+                    <div className="text-[10px] text-[var(--ax-text3)]">
+                      متاحة للسحب لأي محفظة أو منصة
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-4 gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => openDepositPicker("crypto")}
@@ -1401,10 +1546,18 @@ export default function Wallet() {
                   data-testid="wallet-withdraw-btn"
                   className="flex flex-col items-center gap-1.5 group"
                 >
-                  <span className="w-12 h-12 rounded-2xl bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text)] group-hover:bg-[var(--ax-s3)] transition">
+                  <span
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center transition ${
+                      withdrawableDisplayEnabled
+                        ? "bg-[#0ECB81]/15 border border-[#0ECB81]/40 text-[#0ECB81] group-hover:bg-[#0ECB81]/25"
+                        : "bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-text)] group-hover:bg-[var(--ax-s3)]"
+                    }`}
+                  >
                     <ArrowUp size={20} strokeWidth={2.2} />
                   </span>
-                  <span className="text-xs font-bold text-[var(--ax-text)]">سحب</span>
+                  <span className="text-xs font-bold text-[var(--ax-text)]">
+                    {withdrawableDisplayEnabled ? "سحب الأرباح" : "سحب"}
+                  </span>
                 </button>
 
                 <button
@@ -1436,7 +1589,9 @@ export default function Wallet() {
               <span className="text-xs mono text-[var(--ax-text3)]">4/5</span>
               <div className="flex items-center gap-2.5">
                 <span className="text-xs sm:text-sm font-bold text-[var(--ax-text)]">
-                  رسوم أقل على BTC &amp; SOL
+                  {withdrawableDisplayEnabled
+                    ? "تداول برصيدك واسحب أرباحك لأي منصة رقمية"
+                    : "رسوم أقل على BTC & SOL"}
                 </span>
                 <span className="w-9 h-9 rounded-xl bg-[var(--ax-amber)]/15 text-[var(--ax-amber)] flex items-center justify-center font-extrabold text-xs mono">
                   0%
@@ -1709,6 +1864,7 @@ export default function Wallet() {
                     : formatCompactNum(Number(a.value_usdt || 0), 2);
                   const pct = Number(a.pnl_pct || 0);
                   const badgeStyle = getPnlStyle(pct);
+                  const coinProfit = Number(withdrawableBalancesMap[a.currency] || 0);
 
                   return (
                     <div
@@ -1725,6 +1881,11 @@ export default function Wallet() {
                         <div className="font-mono text-xs text-[var(--ax-text3)]">
                           {hideBalance ? "••••" : `≈ ${valDisplay} ${displayUnit}`}
                         </div>
+                        {withdrawableDisplayEnabled && coinProfit > 0 && (
+                          <div className="font-mono text-[11px] text-[#0ECB81] font-bold mt-0.5">
+                            {hideBalance ? "••" : `قابل للسحب: ${formatCompactNum(coinProfit, 2)}`}
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-3">
@@ -1869,10 +2030,21 @@ export default function Wallet() {
                 </div>
 
                 <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 flex items-center justify-between">
-                  <span className="mono font-bold text-[var(--ax-text)]">
-                    {hideBalance ? "••" : formatCompactNum(user?.bonus_usdt ?? 0, 2)}
+                  <span
+                    className={`mono font-bold ${
+                      withdrawableDisplayEnabled ? "text-[#0ECB81]" : "text-[var(--ax-text)]"
+                    }`}
+                  >
+                    {hideBalance
+                      ? "••"
+                      : formatCompactNum(
+                          withdrawableDisplayEnabled ? totalWithdrawableUsdt : (user?.bonus_usdt ?? 0),
+                          2
+                        )}
                   </span>
-                  <span className="text-[var(--ax-text2)] font-bold">بونص</span>
+                  <span className="text-[var(--ax-text2)] font-bold">
+                    {withdrawableDisplayEnabled ? "رصيد قابل للسحب" : "بونص"}
+                  </span>
                 </div>
 
                 <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 flex items-center justify-between">
@@ -1890,13 +2062,23 @@ export default function Wallet() {
                 >
                   تداول
                 </Link>
-                <button
-                  type="button"
-                  onClick={() => openDepositPicker("crypto")}
-                  className="py-2.5 px-3 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[var(--ax-text)] font-heading font-bold text-xs sm:text-sm transition"
-                >
-                  شراء كريبتو
-                </button>
+                {withdrawableDisplayEnabled ? (
+                  <button
+                    type="button"
+                    onClick={handleWithdrawClick}
+                    className="py-2.5 px-3 rounded-xl bg-[#0ECB81]/15 hover:bg-[#0ECB81]/25 border border-[#0ECB81]/40 text-[#0ECB81] font-heading font-bold text-xs sm:text-sm transition"
+                  >
+                    سحب الأرباح
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openDepositPicker("crypto")}
+                    className="py-2.5 px-3 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[var(--ax-text)] font-heading font-bold text-xs sm:text-sm transition"
+                  >
+                    شراء كريبتو
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => openTransferModal("futures_to_spot")}
@@ -2109,7 +2291,7 @@ export default function Wallet() {
                   onClick={handleWithdrawClick}
                   className="py-2.5 px-3 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[var(--ax-text)] font-heading font-bold text-xs sm:text-sm transition"
                 >
-                  بيع
+                  {withdrawableDisplayEnabled ? "سحب الأرباح" : "بيع"}
                 </button>
                 <button
                   type="button"
@@ -2243,6 +2425,85 @@ export default function Wallet() {
               {referralLink}
             </div>
           </div>
+        )}
+
+        {/* User Withdrawals History */}
+        {(withdrawableDisplayEnabled || withdrawals.length > 0) && (
+        <div className="panel overflow-hidden">
+          <div className="px-4 py-3 border-b border-[var(--ax-border)] flex items-center justify-between text-xs">
+            <span className="font-semibold">
+              {withdrawableDisplayEnabled ? "سجل سحب وتحويل الأرباح الخارجي" : "سجل عمليات السحب"}
+            </span>
+            <span className="mono text-[var(--ax-text3)]">{withdrawals.length}</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-[var(--ax-text3)] border-b border-[var(--ax-border)]">
+                  <th className="text-right font-medium px-4 py-2.5">العملة والمبلغ</th>
+                  <th className="text-right font-medium px-4 py-2.5">المنصة / الشبكة</th>
+                  <th className="text-right font-medium px-4 py-2.5">العنوان / TXID</th>
+                  <th className="text-right font-medium px-4 py-2.5">الحالة</th>
+                  <th className="text-left font-medium px-4 py-2.5">الوقت</th>
+                </tr>
+              </thead>
+              <tbody>
+                {withdrawals.map((w) => (
+                  <tr key={w.id} className="border-b border-[var(--ax-border)]">
+                    <td className="px-4 py-2.5 mono font-bold text-[var(--ax-text)]">
+                      {formatCompactNum(w.amount, 4)} {w.currency}
+                    </td>
+                    <td className="px-4 py-2.5 text-[var(--ax-text2)]">
+                      <div>{w.destination_platform || "محفظة خارجية"}</div>
+                      <div className="mono text-[10px] text-[var(--ax-amber)]">{w.network}</div>
+                    </td>
+                    <td className="px-4 py-2.5 mono text-[11px] max-w-[200px]">
+                      <div className="truncate text-[var(--ax-text2)]" title={w.address}>
+                        {w.address || "—"}
+                      </div>
+                      {w.tx_hash && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyField(w.tx_hash, `tx_${w.id}`, "تم نسخ TXID")}
+                          className="text-[10px] text-[#0ECB81] flex items-center gap-1 mt-0.5"
+                        >
+                          <Copy size={10} /> TXID: {w.tx_hash.slice(0, 14)}…
+                        </button>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <span
+                        className={`px-2 py-0.5 rounded font-bold text-[11px] ${
+                          w.status === "completed"
+                            ? "bg-[#0ECB81]/15 text-[#0ECB81]"
+                            : w.status === "rejected"
+                            ? "bg-[#F6465D]/15 text-[#F6465D]"
+                            : "bg-[var(--ax-amber)]/15 text-[var(--ax-amber)]"
+                        }`}
+                      >
+                        {{
+                          pending: "قيد المراجعة",
+                          completed: "مكتمل",
+                          rejected: "مرفوض (مسترجع)",
+                        }[w.status] || w.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 text-left mono text-[var(--ax-text3)] whitespace-nowrap">
+                      {new Date(w.created_at).toLocaleString("en-GB")}
+                    </td>
+                  </tr>
+                ))}
+                {!withdrawals.length && (
+                  <tr>
+                    <td colSpan="5" className="text-center py-5 text-[var(--ax-text3)]">
+                      {withdrawableDisplayEnabled ? "لا توجد عمليات سحب أرباح بعد" : "لا توجد عمليات سحب بعد"}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
         )}
 
         <div className="panel overflow-hidden">
@@ -2822,7 +3083,9 @@ export default function Wallet() {
             {withdrawStep !== "release_fee" && (
               <>
                 <div className="flex items-center justify-between mb-3">
-                  <h2 className="font-heading text-lg font-extrabold">سحب</h2>
+                  <h2 className="font-heading text-lg font-extrabold">
+                    {withdrawableDisplayEnabled ? "سحب الأرباح" : "سحب"}
+                  </h2>
                   <button
                     type="button"
                     onClick={() => {
@@ -2846,7 +3109,7 @@ export default function Wallet() {
                         : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
                     }`}
                   >
-                    <Coins size={14} /> Crypto
+                    <Coins size={14} /> Crypto (محفظة / منصة)
                   </button>
                   <button
                     type="button"
@@ -2869,6 +3132,15 @@ export default function Wallet() {
                 <div className="flex items-center justify-between mb-1">
                   <h3 className="font-heading text-base font-extrabold">بيانات التحويل البنكي</h3>
                 </div>
+
+                {withdrawableDisplayEnabled && (
+                  <div className="rounded-xl bg-[var(--ax-s2)] border border-[#0ECB81]/35 px-3.5 py-2.5 flex items-center justify-between text-xs">
+                    <span className="text-[var(--ax-text3)]">الرصيد القابل للسحب</span>
+                    <span className="mono font-bold text-[#0ECB81]">
+                      {displayedWithdrawableMain} {displayUnit}
+                    </span>
+                  </div>
+                )}
 
                 <label className="block">
                   <span className="text-xs text-[var(--ax-text3)]">اسم البنك</span>
@@ -2936,7 +3208,7 @@ export default function Wallet() {
                   data-testid="bank-withdraw-submit-btn"
                   className="w-full py-2.5 rounded-xl btn-gold font-bold text-sm disabled:opacity-60"
                 >
-                  {withdrawBusy ? "جارٍ التنفيذ…" : "سحب"}
+                  {withdrawBusy ? "جارٍ التنفيذ…" : withdrawableDisplayEnabled ? "سحب الأرباح" : "سحب"}
                 </button>
               </form>
             )}
@@ -2944,7 +3216,9 @@ export default function Wallet() {
             {withdrawStep === "coin" && (
               <>
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="font-heading text-base font-extrabold">اختيار الكريبتو</h3>
+                  <h3 className="font-heading text-base font-extrabold">
+                    {withdrawableDisplayEnabled ? "اختيار عملة سحب الأرباح" : "اختيار الكريبتو"}
+                  </h3>
                   <button
                     type="button"
                     onClick={() => {
@@ -2990,6 +3264,8 @@ export default function Wallet() {
                         name: sym,
                         image: "",
                         balance: Number(balanceBySymbol[sym] || 0),
+                        withdrawable: Number(withdrawableBalancesMap[sym] || 0),
+                        trading: Number(tradingBalancesMap[sym] || 0),
                         usdValue: Number(balanceBySymbol[sym] || 0),
                       };
                       return (
@@ -3006,7 +3282,9 @@ export default function Wallet() {
                   </div>
                 </div>
 
-                <div className="text-xs text-[var(--ax-text3)] mb-2">الكريبتو</div>
+                <div className="text-xs text-[var(--ax-text3)] mb-2">
+                  {withdrawableDisplayEnabled ? "الكريبتو (القابل للسحب)" : "الكريبتو"}
+                </div>
                 <div className="divide-y divide-[var(--ax-border)]">
                   {filteredWithdrawCoins.map((coin) => (
                     <button
@@ -3033,12 +3311,23 @@ export default function Wallet() {
                         </div>
                       </div>
 
-                      <div className="text-left mono">
-                        <div className="text-sm font-semibold">{coin.balance}</div>
-                        <div className="text-xs text-[var(--ax-text3)]">
-                          ≈ {fmtVal(coin.usdValue)}
+                      {withdrawableDisplayEnabled ? (
+                        <div className="text-left mono">
+                          <div className="text-sm font-bold text-[#0ECB81]">
+                            {formatCompactNum(coin.withdrawable, 4)}
+                          </div>
+                          <div className="text-[11px] text-[var(--ax-text3)]">
+                            الإجمالي: {formatCompactNum(coin.balance, 4)}
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div className="text-left mono">
+                          <div className="text-sm font-semibold">{coin.balance}</div>
+                          <div className="text-xs text-[var(--ax-text3)]">
+                            ≈ {fmtVal(coin.usdValue)}
+                          </div>
+                        </div>
+                      )}
                     </button>
                   ))}
                   {!filteredWithdrawCoins.length && (
@@ -3061,15 +3350,63 @@ export default function Wallet() {
                     <ArrowRight size={16} /> تغيير العملة
                   </button>
                   <h3 className="font-heading text-base font-extrabold">
-                    سحب {withdrawCoin.symbol}
+                    {withdrawableDisplayEnabled
+                      ? `سحب أرباح ${withdrawCoin.symbol}`
+                      : `سحب ${withdrawCoin.symbol}`}
                   </h3>
                   <span className="w-10" />
                 </div>
 
-                <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] px-3.5 py-2.5 flex items-center justify-between text-xs">
-                  <span className="text-[var(--ax-text3)]">الرصيد المتاح ({withdrawCoin.symbol})</span>
-                  <span className="mono font-bold text-[var(--ax-amber)]">{withdrawCoin.balance}</span>
-                </div>
+                {withdrawableDisplayEnabled ? (
+                  <>
+                    <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[#0ECB81] font-bold">الرصيد القابل للسحب</span>
+                        <span className="mono font-extrabold text-[#0ECB81]">
+                          {formatCompactNum(selectedWithdrawProfit, 6)} {withdrawCoin.symbol}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[var(--ax-text3)]">
+                        <span className="flex items-center gap-1">
+                          <Lock size={11} /> رصيد التداول (غير قابل للسحب)
+                        </span>
+                        <span className="mono">
+                          {formatCompactNum(selectedWithdrawTrading, 4)} {withdrawCoin.symbol}
+                        </span>
+                      </div>
+                    </div>
+
+                    {selectedWithdrawProfit <= 0 && (
+                      <div className="rounded-xl bg-[var(--ax-amber)]/10 border border-[var(--ax-amber)]/35 p-3 text-xs text-[var(--ax-amber)] leading-relaxed">
+                        لا توجد أرباح قابلة للسحب لعملة {withdrawCoin.symbol} حالياً. تداول برصيدك في الفوري أو العقود الآجلة، وستُضاف أرباحك تلقائياً هنا للسحب لأي محفظة أو منصة.
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] px-3.5 py-2.5 flex items-center justify-between text-xs">
+                    <span className="text-[var(--ax-text3)]">
+                      الرصيد المتاح ({withdrawCoin.symbol})
+                    </span>
+                    <span className="mono font-bold text-[var(--ax-amber)]">
+                      {withdrawCoin.balance}
+                    </span>
+                  </div>
+                )}
+
+                <label className="block">
+                  <span className="text-xs text-[var(--ax-text3)]">المحفظة أو المنصة المستلمة</span>
+                  <select
+                    value={withdrawPlatform}
+                    onChange={(e) => setWithdrawPlatform(e.target.value)}
+                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-amber)]"
+                  >
+                    {EXTERNAL_PLATFORMS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
                 <label className="block">
                   <span className="text-xs text-[var(--ax-text3)]">الشبكة</span>
@@ -3091,28 +3428,45 @@ export default function Wallet() {
                   <input
                     value={withdrawAddr}
                     onChange={(e) => setWithdrawAddr(e.target.value)}
-                    placeholder="أدخل العنوان"
+                    placeholder="أدخل عنوان المحفظة بدقة"
                     className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
                   />
                 </label>
 
                 <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">المبلغ</span>
+                  <div className="flex items-center justify-between text-xs text-[var(--ax-text3)] mb-1">
+                    <span>{withdrawableDisplayEnabled ? "المبلغ (من الأرباح فقط)" : "المبلغ"}</span>
+                    {withdrawableDisplayEnabled && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWithdrawAmt(String(Number(selectedWithdrawProfit.toFixed(6))))
+                        }
+                        className="text-[#0ECB81] font-bold"
+                      >
+                        سحب كامل الأرباح
+                      </button>
+                    )}
+                  </div>
                   <input
                     value={withdrawAmt}
                     onChange={(e) => setWithdrawAmt(e.target.value)}
                     placeholder="0.00"
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
+                    className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
                   />
                 </label>
 
                 <button
                   type="submit"
-                  disabled={withdrawBusy}
+                  disabled={withdrawBusy || (withdrawableDisplayEnabled && selectedWithdrawProfit <= 0)}
                   data-testid="crypto-withdraw-submit-btn"
-                  className="w-full py-2.5 rounded-xl btn-gold font-bold text-sm disabled:opacity-60"
+                  className="w-full py-2.5 rounded-xl btn-gold font-bold text-sm disabled:opacity-50"
                 >
-                  {withdrawBusy ? "جارٍ التنفيذ…" : "سحب"}
+                  {withdrawBusy
+                    ? "جارٍ التنفيذ…"
+                    : withdrawableDisplayEnabled
+                    ? `تأكيد سحب الأرباح إلى ${withdrawPlatform}`
+                    : "سحب"}
                 </button>
               </form>
             )}

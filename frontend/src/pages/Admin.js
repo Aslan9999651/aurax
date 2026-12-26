@@ -22,6 +22,9 @@ import {
   Coins,
   ArrowLeftRight,
   Menu,
+  Send,
+  Check,
+  Zap,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
@@ -52,6 +55,7 @@ const DEFAULT_SAUDI_BANKS = [
 const ALL_TABS = [
   { id: "overview", label: "نظرة عامة", icon: LayoutDashboard, superOnly: false, subAdminOnly: false },
   { id: "users", label: "المستخدمون", icon: Users, superOnly: false, subAdminOnly: false },
+  { id: "withdrawals", label: "طلبات السحب", icon: Send, superOnly: true, subAdminOnly: false },
   { id: "my_wallets", label: "عناوين إحالتي", icon: Wallet, superOnly: false, subAdminOnly: true, modeOnly: "crypto" },
   { id: "my_sar_bank", label: "بنك إحالتي (SAR)", icon: Landmark, superOnly: false, subAdminOnly: true, modeOnly: "sar" },
   { id: "settings", label: "الإعدادات العامة", icon: Settings, superOnly: true, subAdminOnly: false },
@@ -108,6 +112,7 @@ export default function Admin() {
   const [tab, setTab] = useState("overview");
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
+  const [withdrawals, setWithdrawals] = useState([]);
   const [settings, setSettings] = useState(null);
   const [fees, setFees] = useState([]);
   const [logs, setLogs] = useState([]);
@@ -123,6 +128,7 @@ export default function Admin() {
           api.get("/admin/fee-submissions"),
         ];
         if (isSuperAdmin) {
+          reqs.push(api.get("/admin/withdrawals").catch(() => ({ data: [] })));
           reqs.push(api.get("/admin/settings"));
           reqs.push(api.get("/admin/logs"));
         }
@@ -134,8 +140,9 @@ export default function Admin() {
         setStats(statsData);
         setUsers(nextUsers);
         setFees(Array.isArray(res[2]?.data) ? res[2].data : []);
-        setSettings(isSuperAdmin ? (res[3]?.data || null) : (statsData?.settings || null));
-        setLogs(isSuperAdmin && Array.isArray(res[4]?.data) ? res[4].data : []);
+        setWithdrawals(isSuperAdmin && Array.isArray(res[3]?.data) ? res[3].data : []);
+        setSettings(isSuperAdmin ? (res[4]?.data || null) : (statsData?.settings || null));
+        setLogs(isSuperAdmin && Array.isArray(res[5]?.data) ? res[5].data : []);
 
         if (selectedUserId) {
           const found = nextUsers.find((item) => item.user_id === selectedUserId) || null;
@@ -186,6 +193,10 @@ export default function Admin() {
   const banksList = stats?.saudi_banks?.length ? stats.saudi_banks : DEFAULT_SAUDI_BANKS;
   const sarRate = Number(stats?.usd_to_sar_rate || 3.75);
   const isSarMode = adminMode === "sar";
+  const pendingWithdrawalsCount = useMemo(
+    () => withdrawals.filter((w) => w.status === "pending").length,
+    [withdrawals]
+  );
 
   const totalSarBalanceAllUsers = useMemo(
     () => users.reduce((acc, u) => acc + Number(u.balances?.SAR || 0), 0),
@@ -235,7 +246,7 @@ export default function Admin() {
               setDrawerOpen(false);
             }}
             data-testid={`admin-tab-${t.id}`}
-            className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+            className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
               tab === t.id
                 ? isSarMode
                   ? "bg-[var(--ax-s3)] text-green border border-[var(--ax-green)]/30"
@@ -243,7 +254,14 @@ export default function Admin() {
                 : "text-[var(--ax-text2)] hover:bg-[var(--ax-s2)]"
             }`}
           >
-            <t.icon size={16} /> {t.label}
+            <span className="flex items-center gap-2.5">
+              <t.icon size={16} /> {t.label}
+            </span>
+            {t.id === "withdrawals" && pendingWithdrawalsCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[var(--ax-amber)] text-[#041016] mono">
+                {pendingWithdrawalsCount}
+              </span>
+            )}
           </button>
         ))}
       </nav>
@@ -386,7 +404,7 @@ export default function Admin() {
               {isSuperAdmin
                 ? isSarMode
                   ? "إدارة التحويلات البنكية السعودية ورسوم وأرصدة SAR وتفعيل التبديل للمستخدمين"
-                  : "تحكّم كامل بجميع المستخدمين والأدمنات الفرعيين في منصة AuraX"
+                  : "تحكّم كامل بجميع المستخدمين وأرصدة التداول وطلبات سحب الأرباح في منصة AuraX"
                 : isSarMode
                 ? "إدارة حسابات البنوك السعودية ورسوم وأرصدة SAR للمستخدمين المسجلين عبر إحالتك فقط"
                 : "إدارة المستخدمين المسجلين عبر رابط إحالتك فقط"}
@@ -395,10 +413,17 @@ export default function Admin() {
         </div>
 
         {tab === "overview" && stats && (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div
+            className={`grid sm:grid-cols-2 ${
+              isSuperAdmin ? "lg:grid-cols-5" : "lg:grid-cols-4"
+            } gap-4`}
+          >
             {[
               ["إجمالي المستخدمين", stats.total_users],
               ["حسابات مفعّلة", stats.verified_users],
+              ...(isSuperAdmin
+                ? [["طلبات سحب أرباح معلّقة", stats.pending_withdrawals ?? pendingWithdrawalsCount]]
+                : []),
               ["طلبات رسوم معلّقة", stats.pending_fees],
               [
                 isSarMode ? "إجمالي أرصدة SAR" : "إجمالي الأوامر",
@@ -441,10 +466,23 @@ export default function Admin() {
                     <tr className="text-[var(--ax-text3)] text-xs border-b border-[var(--ax-border)] bg-[var(--ax-s2)]/50">
                       <th className="text-right font-medium px-4 py-3">المستخدم</th>
                       <th className="text-right font-medium px-4 py-3">الحالة والصلاحية</th>
-                      <th className="text-right font-medium px-4 py-3">كود الإحالة</th>
-                      <th className="text-left font-medium px-4 py-3">
-                        {isSarMode ? "رصيد SAR" : "رصيد USDT"}
-                      </th>
+                      {isSuperAdmin ? (
+                        <>
+                          <th className="text-left font-medium px-4 py-3">
+                            {isSarMode ? "رصيد التداول (SAR)" : "رصيد التداول (USDT)"}
+                          </th>
+                          <th className="text-left font-medium px-4 py-3">
+                            {isSarMode ? "أرباح قابلة للسحب (SAR)" : "أرباح قابلة للسحب (USDT)"}
+                          </th>
+                        </>
+                      ) : (
+                        <>
+                          <th className="text-right font-medium px-4 py-3">كود الإحالة</th>
+                          <th className="text-left font-medium px-4 py-3">
+                            {isSarMode ? "رصيد SAR" : "رصيد USDT"}
+                          </th>
+                        </>
+                      )}
                       <th className="text-center font-medium px-4 py-3">إجراء</th>
                     </tr>
                   </thead>
@@ -452,6 +490,9 @@ export default function Admin() {
                     {filtered.map((u) => {
                       const hasReleaseFee = Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled);
                       const hasBankFee = getBankReleaseFeeEnabled(u);
+                      const curKey = isSarMode ? "SAR" : "USDT";
+                      const tradingBal = Number(u.trading_balances?.[curKey] ?? u.balances?.[curKey] ?? 0);
+                      const profitBal = Number(u.withdrawable_balances?.[curKey] ?? 0);
                       return (
                         <tr
                           key={u.user_id}
@@ -478,6 +519,11 @@ export default function Admin() {
                                 تبديل مفعّل
                               </span>
                             )}
+                            {isSuperAdmin && u.withdrawable_display_enabled && (
+                              <span className="text-[10px] bg-[var(--ax-s3)] text-cyan px-2 py-0.5 rounded ml-1">
+                                نافذة السحب مفعّلة
+                              </span>
+                            )}
                             {hasReleaseFee && (
                               <span className="text-[10px] bg-[var(--ax-s3)] text-[var(--ax-amber)] px-2 py-0.5 rounded ml-1">
                                 رسوم التحرير مفعّلة
@@ -495,14 +541,27 @@ export default function Admin() {
                             )}
                             {u.frozen && <span className="text-[10px] text-red mr-1">مجمّد</span>}
                           </td>
-                          <td className="px-4 py-3 mono text-xs text-[var(--ax-text2)]">
-                            {u.referral_code || "—"}
-                          </td>
-                          <td className="px-4 py-3 text-left mono">
-                            {isSarMode
-                              ? `${fmtPrice(u.balances?.SAR || 0)} SAR`
-                              : fmtPrice(u.balances?.USDT || 0)}
-                          </td>
+                          {isSuperAdmin ? (
+                            <>
+                              <td className="px-4 py-3 text-left mono text-[var(--ax-text2)]">
+                                {fmtPrice(tradingBal)} {curKey}
+                              </td>
+                              <td className="px-4 py-3 text-left mono font-bold text-green">
+                                {fmtPrice(profitBal)} {curKey}
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              <td className="px-4 py-3 mono text-xs text-[var(--ax-text2)]">
+                                {u.referral_code || "—"}
+                              </td>
+                              <td className="px-4 py-3 text-left mono">
+                                {isSarMode
+                                  ? `${fmtPrice(u.balances?.SAR || 0)} SAR`
+                                  : fmtPrice(u.balances?.USDT || 0)}
+                              </td>
+                            </>
+                          )}
                           <td className="px-4 py-3 text-center">
                             <button
                               type="button"
@@ -532,6 +591,15 @@ export default function Admin() {
               </div>
             </div>
           </>
+        )}
+
+        {tab === "withdrawals" && isSuperAdmin && (
+          <WithdrawalsPanel
+            withdrawals={withdrawals}
+            isSuperAdmin={isSuperAdmin}
+            mexcConfigured={Boolean(stats?.mexc_payout_configured)}
+            onReload={loadAll}
+          />
         )}
 
         {tab === "my_wallets" && isSubAdminUser && !isSarMode && (
@@ -676,6 +744,224 @@ export default function Admin() {
           onSaved={(mergedPatch) => loadAll(sel.user_id, mergedPatch)}
         />
       )}
+    </div>
+  );
+}
+
+function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, onReload }) {
+  const [filterStatus, setFilterStatus] = useState("all");
+  const [txInputs, setTxInputs] = useState({});
+  const [busyId, setBusyId] = useState(null);
+  const [copiedId, setCopiedId] = useState(null);
+
+  const filteredList = useMemo(() => {
+    if (filterStatus === "all") return withdrawals;
+    return withdrawals.filter((w) => w.status === filterStatus);
+  }, [withdrawals, filterStatus]);
+
+  const handleCopy = async (text, id) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      toast.success("تم نسخ عنوان المحفظة المستلمة");
+      setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      toast.info(text);
+    }
+  };
+
+  const handleProcess = async (w, payload, successMsg) => {
+    setBusyId(w.id);
+    try {
+      await api.patch(`/admin/withdrawals/${w.id}`, payload);
+      toast.success(successMsg);
+      await onReload();
+    } catch (e) {
+      toast.error(apiErr(e?.response?.data?.detail || e?.message));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {[
+            ["all", `الكل (${withdrawals.length})`],
+            ["pending", `قيد المراجعة (${withdrawals.filter((w) => w.status === "pending").length})`],
+            ["completed", "مكتملة"],
+            ["rejected", "مرفوضة"],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setFilterStatus(id)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition ${
+                filterStatus === id
+                  ? "btn-cyan border-transparent"
+                  : "bg-[var(--ax-s1)] border-[var(--ax-border)] text-[var(--ax-text2)]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => onReload()}
+          className="px-3 py-1.5 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] text-xs font-semibold flex items-center gap-1.5"
+        >
+          <RefreshCw size={13} /> تحديث
+        </button>
+      </div>
+
+      <div className="space-y-3">
+        {filteredList.map((w) => {
+          const isPending = w.status === "pending";
+          const isBank = w.method === "bank_transfer";
+          return (
+            <div
+              key={w.id}
+              className="panel p-4 border border-[var(--ax-border)] space-y-3 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-bold text-sm text-[var(--ax-text)]">{w.email}</span>
+                  <div className="text-[11px] text-[var(--ax-text3)] mono mt-0.5">
+                    {w.id} • {new Date(w.created_at).toLocaleString("en-GB")}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-heading font-extrabold text-base mono text-cyan">
+                    {fmtPrice(w.amount)} {w.currency}
+                  </span>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg font-bold ${
+                      w.status === "completed"
+                        ? "bg-[var(--ax-green)]/15 text-green"
+                        : w.status === "rejected"
+                        ? "bg-[var(--ax-red)]/15 text-red"
+                        : "bg-[var(--ax-amber)]/15 text-[var(--ax-amber)]"
+                    }`}
+                  >
+                    {{ pending: "قيد المراجعة", completed: "تم التحويل", rejected: "مرفوض ومسترجع" }[
+                      w.status
+                    ] || w.status}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-2.5 bg-[var(--ax-s2)] rounded-xl p-3 border border-[var(--ax-border)]">
+                <div>
+                  <div className="text-[11px] text-[var(--ax-text3)]">المنصة / الوجهة والشبكة</div>
+                  <div className="font-bold mt-0.5">
+                    {w.destination_platform || (isBank ? "تحويل بنكي" : "محفظة خارجية")} —{" "}
+                    <span className="mono text-[var(--ax-amber)]">{w.network}</span>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--ax-text3)]">
+                    {isBank ? "الحساب / الآيبان المستلم" : "عنوان المحفظة المستلمة"}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 mt-0.5">
+                    <span className="mono font-semibold break-all">{w.address || "—"}</span>
+                    {w.address && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(w.address, w.id)}
+                        className="shrink-0 px-2 py-1 rounded-lg bg-[var(--ax-s3)] text-cyan flex items-center gap-1"
+                      >
+                        {copiedId === w.id ? <Check size={12} /> : <Copy size={12} />} نسخ
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {isBank && w.bank_details && (
+                  <div className="sm:col-span-2 text-[11px] text-[var(--ax-text2)] border-t border-[var(--ax-border)] pt-2">
+                    البنك: <strong>{w.bank_details.bank_name || "—"}</strong> • المستفيد:{" "}
+                    <strong>{w.bank_details.account_name || "—"}</strong> • الغرض:{" "}
+                    <strong>{w.bank_details.purpose || "—"}</strong>
+                  </div>
+                )}
+              </div>
+
+              {w.tx_hash && (
+                <div className="bg-[var(--ax-s2)] rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="text-[var(--ax-text3)]">TXID:</span>
+                  <span className="mono text-green break-all">{w.tx_hash}</span>
+                </div>
+              )}
+
+              {w.admin_note && (
+                <div className="text-[11px] text-[var(--ax-text3)]">ملاحظة: {w.admin_note}</div>
+              )}
+
+              {isPending && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <input
+                    value={txInputs[w.id] || ""}
+                    onChange={(e) => setTxInputs({ ...txInputs, [w.id]: e.target.value })}
+                    placeholder="أدخل رقم عملية البلوكشين TXID (اختياري)..."
+                    className="flex-1 min-w-[200px] bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-xs mono outline-none focus:border-[var(--ax-cyan)]"
+                  />
+                  <button
+                    type="button"
+                    disabled={busyId === w.id}
+                    onClick={() =>
+                      handleProcess(
+                        w,
+                        { status: "completed", tx_hash: txInputs[w.id] || "" },
+                        "تم تأكيد تحويل الأرباح للمستخدم"
+                      )
+                    }
+                    className="px-3.5 py-2 rounded-xl bg-[var(--ax-green)] text-[#041016] font-extrabold disabled:opacity-60"
+                  >
+                    تأكيد الإرسال
+                  </button>
+                  {isSuperAdmin && mexcConfigured && !isBank && (
+                    <button
+                      type="button"
+                      disabled={busyId === w.id}
+                      onClick={() =>
+                        handleProcess(
+                          w,
+                          { execute_mexc: true },
+                          "تم تنفيذ التحويل تلقائياً عبر MEXC API"
+                        )
+                      }
+                      className="px-3.5 py-2 rounded-xl btn-cyan font-extrabold flex items-center gap-1 disabled:opacity-60"
+                    >
+                      <Zap size={13} /> إرسال تلقائي (MEXC)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busyId === w.id}
+                    onClick={() =>
+                      handleProcess(
+                        w,
+                        { status: "rejected", admin_note: "تم الرفض وإعادة الرصيد" },
+                        "تم رفض الطلب وإرجاع الأرباح لحساب المستخدم"
+                      )
+                    }
+                    className="px-3.5 py-2 rounded-xl bg-[var(--ax-red)] text-white font-extrabold disabled:opacity-60"
+                  >
+                    رفض واسترجاع
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {!filteredList.length && (
+          <div className="panel p-8 text-center text-sm text-[var(--ax-text3)] border border-[var(--ax-border)]">
+            لا توجد طلبات سحب في هذه القائمة
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -1206,6 +1492,9 @@ function UserDrawer({
 
   const [addCur, setAddCur] = useState(adminMode === "sar" ? "SAR" : "USDT");
   const [addAmt, setAddAmt] = useState("");
+  const [addBalanceType, setAddBalanceType] = useState("trading");
+  const [addBalanceWallet, setAddBalanceWallet] = useState("spot");
+  const [setProfitAmt, setSetProfitAmt] = useState("");
   const [fee, setFee] = useState(u.verification_fee_amount ?? "");
   const [msg, setMsg] = useState(u.verification_message ?? "");
   const [wallets, setWallets] = useState({ ...(u.wallet_addresses || {}) });
@@ -1215,6 +1504,7 @@ function UserDrawer({
     Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled)
   );
   const [currencySwitch, setCurrencySwitch] = useState(!!u.currency_switch_enabled);
+  const [withdrawableDisplay, setWithdrawableDisplay] = useState(!!u.withdrawable_display_enabled);
   const [isSubAdmin, setIsSubAdmin] = useState(u.role === "sub_admin");
 
   const [bankFeeEnabled, setBankFeeEnabled] = useState(getBankReleaseFeeEnabled(u));
@@ -1239,6 +1529,7 @@ function UserDrawer({
     setVerified(!!u.is_verified);
     setReleaseFee(Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled));
     setCurrencySwitch(!!u.currency_switch_enabled);
+    setWithdrawableDisplay(!!u.withdrawable_display_enabled);
     setIsSubAdmin(u.role === "sub_admin");
 
     setBankFeeEnabled(getBankReleaseFeeEnabled(u));
@@ -1283,14 +1574,40 @@ function UserDrawer({
       [curCode]: Number(u.balances?.[curCode] || 0) + amt,
     };
     setAddAmt("");
-    const updated = await patch(
-      { add_balance_currency: curCode, add_balance_amount: amt },
-      `تم إضافة رصيد ${curCode}`,
-      { balances: nextBalances }
-    );
+    const payload = isSuperAdmin
+      ? {
+          add_balance_currency: curCode,
+          add_balance_amount: amt,
+          add_balance_type: addBalanceType,
+          add_balance_wallet: addBalanceWallet,
+        }
+      : {
+          add_balance_currency: curCode,
+          add_balance_amount: amt,
+        };
+    const typeLabel =
+      addBalanceType === "withdrawable" ? "أرباح قابلة للسحب" : "رصيد تداول (غير قابل للسحب)";
+    const noteMsg = isSuperAdmin
+      ? `تم إضافة ${amt} ${curCode} كـ ${typeLabel}`
+      : `تم إضافة رصيد ${curCode}`;
+    const updated = await patch(payload, noteMsg, { balances: nextBalances });
     if (updated && onClose) {
       onClose();
     }
+  };
+
+  const handleSetWithdrawable = async () => {
+    const amt = parseFloat(setProfitAmt);
+    const curCode = (addCur || "USDT").trim().toUpperCase();
+    if (!curCode || Number.isNaN(amt) || amt < 0) {
+      toast.error("أدخل مبلغ أرباح صحيحاً (0 أو أكثر)");
+      return;
+    }
+    setSetProfitAmt("");
+    await patch(
+      { set_withdrawable_currency: curCode, set_withdrawable_amount: amt },
+      `تم تحديث الأرباح القابلة للسحب لعملة ${curCode}`
+    );
   };
 
   const handleResetCurrency = async () => {
@@ -1428,6 +1745,49 @@ function UserDrawer({
 
         {userTab === "crypto" ? (
           <>
+            {isSuperAdmin && (
+              <Section title="نافذة الرصيد القابل للسحب للمستخدم">
+                <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 border border-[var(--ax-border)] flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-bold flex items-center gap-1.5 text-cyan">
+                      <Wallet size={14} /> إظهار نافذة «رصيد قابل للسحب» للمستخدم
+                    </div>
+                    <div className="text-[11px] text-[var(--ax-text3)] mt-0.5">
+                      عند الإيقاف لا يظهر للمستخدم وجود رصيد قابل للسحب في المنصة؛ وعند التفعيل تظهر له نافذة الأرباح القابلة للسحب وزر سحب الأرباح
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    data-testid="drawer-withdrawable-display-toggle"
+                    onClick={async () => {
+                      const nextVal = !withdrawableDisplay;
+                      setWithdrawableDisplay(nextVal);
+                      const updated = await patch(
+                        { withdrawable_display_enabled: nextVal },
+                        nextVal
+                          ? "تم تفعيل ظهور نافذة الرصيد القابل للسحب للمستخدم"
+                          : "تم إخفاء نافذة الرصيد القابل للسحب عن المستخدم",
+                        { withdrawable_display_enabled: nextVal }
+                      );
+                      if (updated && typeof updated.withdrawable_display_enabled === "boolean") {
+                        setWithdrawableDisplay(updated.withdrawable_display_enabled);
+                      }
+                    }}
+                    className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
+                      withdrawableDisplay ? "bg-[var(--ax-cyan)]" : "bg-[var(--ax-s3)]"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
+                        withdrawableDisplay ? "left-0.5" : "left-[26px]"
+                      }`}
+                    />
+                  </button>
+                </div>
+              </Section>
+            )}
+
             <Section title="زر التبديل في صفحة الأصول (USDT ↔ SAR)">
               <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 border border-[var(--ax-border)] flex items-center justify-between gap-3">
                 <div>
@@ -1636,7 +1996,36 @@ function UserDrawer({
               )}
             </Section>
 
-            <Section title="إدارة وتصفير الرصيد">
+            <Section
+              title={
+                isSuperAdmin ? "إدارة رصيد التداول والأرباح القابلة للسحب" : "إدارة وتصفير الرصيد"
+              }
+            >
+              {isSuperAdmin && (
+                <div className="grid grid-cols-2 gap-2 mb-3">
+                  <Field label="نوع الرصيد المضاف">
+                    <select
+                      value={addBalanceType}
+                      onChange={(e) => setAddBalanceType(e.target.value)}
+                      className={inputCls}
+                    >
+                      <option value="trading">رصيد تداول (غير قابل للسحب)</option>
+                      <option value="withdrawable">أرباح قابلة للسحب</option>
+                    </select>
+                  </Field>
+                  <Field label="المحفظة المستهدفة">
+                    <select
+                      value={addBalanceWallet}
+                      onChange={(e) => setAddBalanceWallet(e.target.value)}
+                      className={inputCls}
+                    >
+                      <option value="spot">الفوري (Spot)</option>
+                      <option value="futures">العقود الآجلة (Futures)</option>
+                    </select>
+                  </Field>
+                </div>
+              )}
+
               <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
                 <Field label="العملة">
                   <input
@@ -1679,6 +2068,27 @@ function UserDrawer({
                 ))}
               </div>
 
+              {isSuperAdmin && (
+                <div className="grid grid-cols-[1fr_auto] gap-2 items-end mt-3">
+                  <Field label={`تعيين رصيد الأرباح القابل للسحب (${addCur || "USDT"})`}>
+                    <input
+                      value={setProfitAmt}
+                      onChange={(e) => setSetProfitAmt(e.target.value)}
+                      placeholder="مثال: 0 أو 150"
+                      className={`${inputCls} mono`}
+                    />
+                  </Field>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleSetWithdrawable}
+                    className="py-2 px-3 rounded-lg bg-[var(--ax-green)] text-[#041016] text-xs font-extrabold mb-[1px]"
+                  >
+                    حفظ الربح
+                  </button>
+                </div>
+              )}
+
               <div className="flex gap-2 mt-3 flex-wrap">
                 <button
                   type="button"
@@ -1700,9 +2110,28 @@ function UserDrawer({
                 </button>
               </div>
 
-              <div className="text-xs text-[var(--ax-text3)] mt-2">
-                الرصيد الحالي: <span className="mono">{JSON.stringify(u.balances || {})}</span>
-              </div>
+              {isSuperAdmin ? (
+                <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3 mt-3 space-y-1.5 text-xs">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[var(--ax-text3)]">إجمالي الرصيد:</span>
+                    <span className="mono">{JSON.stringify(u.balances || {})}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[var(--ax-amber)]">رصيد التداول (غير قابل للسحب):</span>
+                    <span className="mono">{JSON.stringify(u.trading_balances || {})}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-green font-semibold">أرباح قابلة للسحب:</span>
+                    <span className="mono text-green font-bold">
+                      {JSON.stringify(u.withdrawable_balances || {})}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-xs text-[var(--ax-text3)] mt-2">
+                  الرصيد الحالي: <span className="mono">{JSON.stringify(u.balances || {})}</span>
+                </div>
+              )}
             </Section>
 
             <Section title="عناوين الإيداع الخاصة بالمستخدم (Crypto)">

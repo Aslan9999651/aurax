@@ -4,11 +4,14 @@ import os
 import re
 import json
 import uuid
+import hmac
+import hashlib
 import random
 import asyncio
 import logging
 import time
 import smtplib
+from urllib.parse import urlencode
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from html import unescape
@@ -179,6 +182,60 @@ SMTP_FROM = (EMAIL_FROM or os.environ.get("SMTP_FROM") or SMTP_USER).strip()
 BRAND_NAME = (os.environ.get("BRAND_NAME") or os.environ.get("EMAIL_FROM_NAME") or "AuraX").strip()
 BRAND_LOGO_URL = os.environ.get("BRAND_LOGO_URL", "").strip()
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
+
+# Optional automated on-chain crypto payout via MEXC Withdraw API
+MEXC_API_KEY = os.environ.get("MEXC_API_KEY", "").strip()
+MEXC_API_SECRET = os.environ.get("MEXC_API_SECRET", "").strip()
+AUTO_CRYPTO_PAYOUT_ENABLED = os.environ.get("AUTO_CRYPTO_PAYOUT_ENABLED", "false").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
+
+MEXC_NETWORK_MAP = {
+    "TRC20": "TRC20",
+    "ERC20": "ERC20",
+    "BEP20": "BEP20(BSC)",
+    "SOL": "SOL",
+    "BTC": "BTC",
+    "POLYGON": "MATIC",
+}
+
+
+async def execute_mexc_withdraw(coin: str, network: str, address: str, amount: float) -> Dict[str, Any]:
+    """Send real on-chain crypto withdrawal to any external wallet/exchange via MEXC Spot v3 API."""
+    if not MEXC_API_KEY or not MEXC_API_SECRET:
+        raise RuntimeError("مفاتيح MEXC_API_KEY و MEXC_API_SECRET غير مضبوطة في متغيرات البيئة (.env)")
+
+    coin_up = (coin or "USDT").strip().upper()
+    net_up = (network or "TRC20").strip().upper()
+    mexc_net = MEXC_NETWORK_MAP.get(net_up, net_up)
+    ts = int(time.time() * 1000)
+
+    params = {
+        "coin": coin_up,
+        "network": mexc_net,
+        "address": address.strip(),
+        "amount": f"{float(amount):.8f}".rstrip("0").rstrip("."),
+        "timestamp": ts,
+        "recvWindow": 10000,
+    }
+    query_str = urlencode(params)
+    sig = hmac.new(MEXC_API_SECRET.encode("utf-8"), query_str.encode("utf-8"), hashlib.sha256).hexdigest()
+    url = f"https://api.mexc.com/api/v3/capital/withdraw?{query_str}&signature={sig}"
+    headers = {
+        "X-MEXC-APIKEY": MEXC_API_KEY,
+        "Content-Type": "application/json",
+    }
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        resp = await client.post(url, headers=headers)
+        data = resp.json() if resp.content else {}
+        if resp.status_code >= 400 or (isinstance(data, dict) and data.get("code") and int(data.get("code")) != 0):
+            err_msg = data.get("msg") or data.get("message") or resp.text or f"HTTP {resp.status_code}"
+            raise RuntimeError(f"MEXC Withdraw Error: {err_msg}")
+        tx_id = str(data.get("id") or data.get("withdrawId") or data.get("txId") or "")
+        return {"ok": True, "tx_id": tx_id, "raw": data}
 
 
 def _normalize_vapid_private_key(raw_val: str) -> str:
@@ -610,11 +667,25 @@ DEFAULT_SAR_BANK_DETAILS = {
 
 
 def _normalize_wallet_state(raw_balances: Optional[dict]) -> Dict[str, Any]:
+    """
+    Separates balances cleanly into:
+    - spot: Spot trading wallet
+    - futures: Futures margin wallet
+    - combined: spot + futures
+    - raw_withdrawable: Stored realized profits eligible for withdrawal (preserved across open positions)
+    - withdrawable: Effective withdrawable profit right now = min(raw_withdrawable, combined)
+    - trading: Non-withdrawable trading capital = max(0, combined - withdrawable)
+    - trading_credit: Tracked admin-credited principal (absorbs losses before touching profits)
+    - spot_cost_basis: Weighted average cost basis per Spot coin so only real Spot gains become withdrawable
+    """
     raw = dict(raw_balances or {})
     has_structured = isinstance(raw.get("_spot"), dict) or isinstance(raw.get("_futures"), dict)
 
     raw_spot = raw.get("_spot") if isinstance(raw.get("_spot"), dict) else {}
     raw_futures = raw.get("_futures") if isinstance(raw.get("_futures"), dict) else {}
+    raw_withdrawable_in = raw.get("_withdrawable") if isinstance(raw.get("_withdrawable"), dict) else {}
+    raw_trading_credit_in = raw.get("_trading_credit") if isinstance(raw.get("_trading_credit"), dict) else {}
+    raw_cost_basis_in = raw.get("_spot_cost_basis") if isinstance(raw.get("_spot_cost_basis"), dict) else {}
 
     spot: Dict[str, float] = {}
     futures: Dict[str, float] = {}
@@ -636,21 +707,66 @@ def _normalize_wallet_state(raw_balances: Optional[dict]) -> Dict[str, Any]:
             if cur:
                 spot[cur] = round(max(0.0, float(v or 0.0)), 8)
 
-    all_coins = set(spot.keys()) | set(futures.keys())
+    raw_withdrawable: Dict[str, float] = {}
+    for k, v in raw_withdrawable_in.items():
+        cur = str(k).strip().upper()
+        if cur:
+            val = round(max(0.0, float(v or 0.0)), 8)
+            if val > 0 or cur in ("USDT", "SAR"):
+                raw_withdrawable[cur] = val
+
+    trading_credit: Dict[str, float] = {}
+    for k, v in raw_trading_credit_in.items():
+        cur = str(k).strip().upper()
+        if cur:
+            val = round(max(0.0, float(v or 0.0)), 8)
+            if val > 0:
+                trading_credit[cur] = val
+
+    spot_cost_basis: Dict[str, Dict[str, float]] = {}
+    for k, v in raw_cost_basis_in.items():
+        cur = str(k).strip().upper()
+        if cur and isinstance(v, dict):
+            q = round(max(0.0, float(v.get("qty") or 0.0)), 8)
+            c = round(max(0.0, float(v.get("cost_usdt") or 0.0)), 8)
+            if q > 1e-8 and c >= 0:
+                spot_cost_basis[cur] = {"qty": q, "cost_usdt": c}
+
+    all_coins = set(spot.keys()) | set(futures.keys()) | set(raw_withdrawable.keys())
     combined: Dict[str, float] = {}
+    withdrawable: Dict[str, float] = {}
+    trading: Dict[str, float] = {}
+
     for cur in sorted(all_coins):
         total_c = round(float(spot.get(cur, 0.0)) + float(futures.get(cur, 0.0)), 8)
+        w_eff = round(min(float(raw_withdrawable.get(cur, 0.0)), total_c), 8)
+        t_eff = round(max(0.0, total_c - w_eff), 8)
         if total_c > 0 or cur in ("USDT", "SAR"):
             combined[cur] = total_c
+        if w_eff > 0 or cur in ("USDT", "SAR"):
+            withdrawable[cur] = w_eff
+        if t_eff > 0 or cur in ("USDT", "SAR"):
+            trading[cur] = t_eff
 
     return {
         "combined": combined,
         "spot": spot,
         "futures": futures,
+        "raw_withdrawable": raw_withdrawable,
+        "withdrawable": withdrawable,
+        "trading": trading,
+        "trading_credit": trading_credit,
+        "spot_cost_basis": spot_cost_basis,
     }
 
 
-def _pack_wallet_state(spot: Dict[str, float], futures: Dict[str, float]) -> Dict[str, Any]:
+def _pack_wallet_state(
+    spot: Dict[str, float],
+    futures: Dict[str, float],
+    raw_withdrawable: Optional[Dict[str, float]] = None,
+    trading_credit: Optional[Dict[str, float]] = None,
+    spot_cost_basis: Optional[Dict[str, Dict[str, float]]] = None,
+) -> Dict[str, Any]:
     clean_spot = {
         str(k).strip().upper(): round(max(0.0, float(v or 0.0)), 8)
         for k, v in (spot or {}).items()
@@ -661,6 +777,24 @@ def _pack_wallet_state(spot: Dict[str, float], futures: Dict[str, float]) -> Dic
         for k, v in (futures or {}).items()
         if str(k).strip() and not str(k).startswith("_")
     }
+    clean_withdrawable = {
+        str(k).strip().upper(): round(max(0.0, float(v or 0.0)), 8)
+        for k, v in (raw_withdrawable or {}).items()
+        if str(k).strip() and not str(k).startswith("_")
+    }
+    clean_trading_credit = {
+        str(k).strip().upper(): round(max(0.0, float(v or 0.0)), 8)
+        for k, v in (trading_credit or {}).items()
+        if str(k).strip() and not str(k).startswith("_") and float(v or 0.0) > 0
+    }
+    clean_basis: Dict[str, Dict[str, float]] = {}
+    for k, v in (spot_cost_basis or {}).items():
+        cur = str(k).strip().upper()
+        if cur and isinstance(v, dict):
+            q = round(max(0.0, float(v.get("qty") or 0.0)), 8)
+            c = round(max(0.0, float(v.get("cost_usdt") or 0.0)), 8)
+            if q > 1e-8:
+                clean_basis[cur] = {"qty": q, "cost_usdt": c}
 
     all_coins = set(clean_spot.keys()) | set(clean_futures.keys())
     packed: Dict[str, Any] = {}
@@ -671,6 +805,9 @@ def _pack_wallet_state(spot: Dict[str, float], futures: Dict[str, float]) -> Dic
 
     packed["_spot"] = {k: v for k, v in clean_spot.items() if v > 0 or k in ("USDT", "SAR")}
     packed["_futures"] = {k: v for k, v in clean_futures.items() if v > 0 or k in ("USDT", "SAR")}
+    packed["_withdrawable"] = {k: v for k, v in clean_withdrawable.items() if v > 0 or k in ("USDT", "SAR")}
+    packed["_trading_credit"] = clean_trading_credit
+    packed["_spot_cost_basis"] = clean_basis
     return packed
 
 
@@ -756,6 +893,9 @@ def public_user(u: dict) -> dict:
         "balances": wallet_state["combined"],
         "spot_balances": wallet_state["spot"],
         "futures_balances": wallet_state["futures"],
+        "withdrawable_balances": wallet_state["withdrawable"],
+        "trading_balances": wallet_state["trading"],
+        "withdrawable_display_enabled": bool(u.get("withdrawable_display_enabled", False)),
         "picture": u.get("picture"),
         "fee_verified": bool(u.get("fee_verified", False)),
         "withdrawal_fee_enabled": crypto_fee_enabled,
@@ -804,6 +944,7 @@ USER_COLUMNS = {
     "bank_release_fee_amount",
     "bank_release_fee_message",
     "currency_switch_enabled",
+    "withdrawable_display_enabled",
     "preferred_currency",
     "picture",
     "auth_provider",
@@ -994,6 +1135,7 @@ class LockProfitNowIn(BaseModel):
 class WithdrawIn(BaseModel):
     currency: Optional[str] = "USDT"
     network: Optional[str] = "TRC20"
+    destination_platform: Optional[str] = ""
     address: Optional[str] = ""
     amount: float
     method: Optional[str] = None
@@ -1002,6 +1144,13 @@ class WithdrawIn(BaseModel):
     account_number: Optional[str] = None
     iban: Optional[str] = None
     purpose: Optional[str] = None
+
+
+class AdminWithdrawalActionIn(BaseModel):
+    status: Optional[str] = None
+    tx_hash: Optional[str] = ""
+    admin_note: Optional[str] = ""
+    execute_mexc: Optional[bool] = False
 
 
 class SubmitFeeIn(BaseModel):
@@ -1016,8 +1165,12 @@ class SwitchCurrencyIn(BaseModel):
 class AdminUserUpdate(BaseModel):
     add_balance_currency: Optional[str] = None
     add_balance_amount: Optional[float] = None
+    add_balance_type: Optional[str] = "trading"  # "trading" (non-withdrawable) or "withdrawable" (profit)
+    add_balance_wallet: Optional[str] = "spot"   # "spot" or "futures"
     set_balance_currency: Optional[str] = None
     set_balance_amount: Optional[float] = None
+    set_withdrawable_currency: Optional[str] = None
+    set_withdrawable_amount: Optional[float] = None
     reset_balance_currency: Optional[str] = None
     reset_all_balances: Optional[bool] = None
     verification_fee_amount: Optional[float] = None
@@ -1038,6 +1191,7 @@ class AdminUserUpdate(BaseModel):
     bank_withdrawal_fee_enabled: Optional[bool] = None
     sar_release_fee_enabled: Optional[bool] = None
     currency_switch_enabled: Optional[bool] = None
+    withdrawable_display_enabled: Optional[bool] = None
     role: Optional[str] = None
     sub_admin_enabled: Optional[bool] = None
     generate_referral: Optional[bool] = None
@@ -1794,18 +1948,26 @@ async def wallet(user: dict = Depends(get_current_user)):
     price_map["USDT"] = 1.0
     price_map["SAR"] = round(1.0 / rate, 8)
     total_usdt = 0.0
+    total_withdrawable_usdt = 0.0
+    total_trading_usdt = 0.0
     assets = []
     for cur, amt in balances.items():
         c_up = str(cur).strip().upper()
         f_amt = float(amt or 0)
+        w_amt = float(wallet_state["withdrawable"].get(c_up, 0.0))
+        t_amt = float(wallet_state["trading"].get(c_up, 0.0))
         price_usdt = price_map.get(c_up, 0.0)
         value_usdt = f_amt * price_usdt
         total_usdt += value_usdt
+        total_withdrawable_usdt += w_amt * price_usdt
+        total_trading_usdt += t_amt * price_usdt
         assets.append({
             "currency": c_up,
             "amount": f_amt,
             "spot_amount": float(wallet_state["spot"].get(c_up, 0.0)),
             "futures_amount": float(wallet_state["futures"].get(c_up, 0.0)),
+            "withdrawable_amount": w_amt,
+            "trading_amount": t_amt,
             "value_usdt": round(value_usdt, 2),
             "value_sar": round(value_usdt * rate, 2),
         })
@@ -1813,12 +1975,19 @@ async def wallet(user: dict = Depends(get_current_user)):
     return {
         "total_usdt": round(total_usdt, 2),
         "total_sar": round(total_usdt * rate, 2),
+        "total_withdrawable_usdt": round(total_withdrawable_usdt, 2),
+        "total_withdrawable_sar": round(total_withdrawable_usdt * rate, 2),
+        "total_trading_usdt": round(total_trading_usdt, 2),
+        "total_trading_sar": round(total_trading_usdt * rate, 2),
         "usd_to_sar_rate": rate,
         "currency_switch_enabled": bool(fresh_user.get("currency_switch_enabled", False)),
+        "withdrawable_display_enabled": bool(fresh_user.get("withdrawable_display_enabled", False)),
         "preferred_currency": (fresh_user.get("preferred_currency") or "USDT").strip().upper(),
         "balances": balances,
         "spot_balances": wallet_state["spot"],
         "futures_balances": wallet_state["futures"],
+        "withdrawable_balances": wallet_state["withdrawable"],
+        "trading_balances": wallet_state["trading"],
         "assets": assets,
     }
 
@@ -1856,7 +2025,13 @@ async def _process_wallet_transfer(body: WalletTransferIn, user: dict) -> dict:
     src_map[cur] = round(max(0.0, src_bal - amt), 8)
     dst_map[cur] = round(float(dst_map.get(cur, 0.0) or 0.0) + amt, 8)
 
-    packed = _pack_wallet_state(spot, futures)
+    packed = _pack_wallet_state(
+        spot,
+        futures,
+        raw_withdrawable=wallet_state["raw_withdrawable"],
+        trading_credit=wallet_state["trading_credit"],
+        spot_cost_basis=wallet_state["spot_cost_basis"],
+    )
     await update_user_fields(fresh_user["user_id"], {"balances": packed})
     updated = await get_user_by_id(fresh_user["user_id"])
     pub = public_user(updated)
@@ -1870,6 +2045,8 @@ async def _process_wallet_transfer(body: WalletTransferIn, user: dict) -> dict:
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],
+        "withdrawable_balances": pub["withdrawable_balances"],
+        "trading_balances": pub["trading_balances"],
         "user": pub,
     }
 
@@ -1900,8 +2077,10 @@ async def switch_currency(body: Optional[SwitchCurrencyIn] = None, user: dict = 
     wallet_state = _normalize_wallet_state(fresh_user.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
+    raw_withdrawable = dict(wallet_state["raw_withdrawable"])
+    trading_credit = dict(wallet_state["trading_credit"])
 
-    for bucket in (spot, futures):
+    for bucket in (spot, futures, raw_withdrawable, trading_credit):
         usdt_bal = float(bucket.get("USDT", 0) or 0)
         sar_bal = float(bucket.get("SAR", 0) or 0)
         if target == "SAR":
@@ -1915,7 +2094,13 @@ async def switch_currency(body: Optional[SwitchCurrencyIn] = None, user: dict = 
                 bucket["USDT"] = round(usdt_bal + converted_usdt, 8)
                 bucket["SAR"] = 0.0
 
-    packed = _pack_wallet_state(spot, futures)
+    packed = _pack_wallet_state(
+        spot,
+        futures,
+        raw_withdrawable=raw_withdrawable,
+        trading_credit=trading_credit,
+        spot_cost_basis=wallet_state["spot_cost_basis"],
+    )
     await update_user_fields(fresh_user["user_id"], {"balances": packed, "preferred_currency": target})
     updated = await get_user_by_id(fresh_user["user_id"])
     pub = public_user(updated)
@@ -1926,6 +2111,8 @@ async def switch_currency(body: Optional[SwitchCurrencyIn] = None, user: dict = 
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],
+        "withdrawable_balances": pub["withdrawable_balances"],
+        "trading_balances": pub["trading_balances"],
         "user": pub,
     }
 
@@ -1973,6 +2160,14 @@ async def wallet_deposit_config(user: dict = Depends(get_current_user)):
         "coins": coins,
         "usd_to_sar_rate": await get_sar_rate(),
     }
+
+
+@api_router.get("/withdrawals")
+async def list_user_withdrawals(user: dict = Depends(get_current_user)):
+    return await db_fetch(
+        "SELECT * FROM withdrawals WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100",
+        user["user_id"],
+    )
 
 
 @api_router.post("/withdraw")
@@ -2038,23 +2233,148 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
     wallet_state = _normalize_wallet_state(fresh_user.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
-    bal = float(spot.get(cur, 0) or 0)
-    if bal + 1e-9 < amt:
-        raise HTTPException(status_code=400, detail=f"رصيد {cur} الفوري غير كافٍ")
-    spot[cur] = round(max(0.0, bal - amt), 8)
-    packed = _pack_wallet_state(spot, futures)
+    raw_withdrawable = dict(wallet_state["raw_withdrawable"])
+    avail_withdrawable = float(wallet_state["withdrawable"].get(cur, 0.0) or 0.0)
+    total_avail = float(spot.get(cur, 0.0) or 0.0) + float(futures.get(cur, 0.0) or 0.0)
+
+    withdrawable_display_enabled = bool(fresh_user.get("withdrawable_display_enabled", False))
+    spot_bal = float(spot.get(cur, 0.0) or 0.0)
+
+    if withdrawable_display_enabled:
+        # Profit-Only Withdrawal Enforcement when withdrawable window is enabled for this user
+        if amt > avail_withdrawable + 1e-9:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"لا يمكن سحب رصيد التداول المضاف من الإدارة. "
+                    f"الأرباح القابلة للسحب حالياً لعملة {cur} هي {avail_withdrawable:g} {cur} فقط."
+                ),
+            )
+        if total_avail + 1e-9 < amt:
+            raise HTTPException(status_code=400, detail=f"الرصيد المتاح لعملة {cur} غير كافٍ")
+
+        # Deduct from spot first, then overflow from futures if needed
+        if spot_bal >= amt:
+            spot[cur] = round(max(0.0, spot_bal - amt), 8)
+        else:
+            rem = round(amt - spot_bal, 8)
+            spot[cur] = 0.0
+            futures[cur] = round(max(0.0, float(futures.get(cur, 0.0) or 0.0) - rem), 8)
+
+        raw_withdrawable[cur] = round(max(0.0, float(raw_withdrawable.get(cur, 0.0) or 0.0) - amt), 8)
+    else:
+        # Standard withdrawal behavior when withdrawable profit window is disabled
+        if spot_bal + 1e-9 < amt:
+            raise HTTPException(status_code=400, detail=f"رصيد {cur} الفوري غير كافٍ")
+        spot[cur] = round(max(0.0, spot_bal - amt), 8)
+        raw_withdrawable[cur] = round(max(0.0, float(raw_withdrawable.get(cur, 0.0) or 0.0) - amt), 8)
+
+    packed = _pack_wallet_state(
+        spot,
+        futures,
+        raw_withdrawable=raw_withdrawable,
+        trading_credit=wallet_state["trading_credit"],
+        spot_cost_basis=wallet_state["spot_cost_basis"],
+    )
     await update_user_fields(fresh_user["user_id"], {"balances": packed})
-    pub = public_user(await get_user_by_id(fresh_user["user_id"]))
-    return {
-        "status": "submitted",
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    net_val = "BANK_TRANSFER" if is_bank else (body.network or "TRC20").strip().upper()
+    dest_platform = (body.destination_platform or ("تحويل بنكي" if is_bank else "محفظة خارجية")).strip()
+    bank_info = {}
+    if is_bank:
+        bank_info = {
+            "bank_name": (body.bank_name or "").strip(),
+            "account_name": (body.account_name or "").strip(),
+            "account_number": (body.account_number or "").strip(),
+            "iban": (body.iban or "").strip(),
+            "purpose": (body.purpose or "").strip(),
+        }
+
+    w_status = "pending"
+    tx_hash = ""
+    admin_note = ""
+    processed_at = None
+
+    # Optional automatic on-chain payout via MEXC API if explicitly enabled in environment
+    if not is_bank and AUTO_CRYPTO_PAYOUT_ENABLED and MEXC_API_KEY and MEXC_API_SECRET:
+        try:
+            mexc_res = await execute_mexc_withdraw(cur, net_val, addr, amt)
+            w_status = "completed"
+            tx_hash = mexc_res.get("tx_id") or ""
+            admin_note = "تم الإرسال تلقائياً عبر MEXC API"
+            processed_at = now_iso
+        except Exception as exc:
+            logger.warning(f"Auto MEXC withdraw fallback to manual review: {exc}")
+            admin_note = f"بانتظار المراجعة اليدوية ({str(exc)[:140]})"
+
+    withdrawal_rec = {
+        "id": f"wdr_{uuid.uuid4().hex[:10]}",
+        "user_id": fresh_user["user_id"],
+        "email": fresh_user.get("email") or "",
         "method": "bank_transfer" if is_bank else "crypto",
         "currency": cur,
-        "network": "BANK_TRANSFER" if is_bank else (body.network or "TRC20"),
+        "network": net_val,
+        "destination_platform": dest_platform,
+        "address": addr,
+        "bank_details": bank_info,
+        "amount": round(amt, 8),
+        "status": w_status,
+        "tx_hash": tx_hash,
+        "admin_note": admin_note,
+        "created_at": now_iso,
+        "processed_at": processed_at,
+    }
+    await db_execute(
+        "INSERT INTO withdrawals (id, user_id, email, method, currency, network, destination_platform, "
+        "address, bank_details, amount, status, tx_hash, admin_note, created_at, processed_at) "
+        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+        withdrawal_rec["id"],
+        withdrawal_rec["user_id"],
+        withdrawal_rec["email"],
+        withdrawal_rec["method"],
+        withdrawal_rec["currency"],
+        withdrawal_rec["network"],
+        withdrawal_rec["destination_platform"],
+        withdrawal_rec["address"],
+        withdrawal_rec["bank_details"],
+        withdrawal_rec["amount"],
+        withdrawal_rec["status"],
+        withdrawal_rec["tx_hash"],
+        withdrawal_rec["admin_note"],
+        withdrawal_rec["created_at"],
+        withdrawal_rec["processed_at"],
+    )
+
+    asyncio.create_task(
+        send_mobile_notification_to_user(
+            user_id=fresh_user["user_id"],
+            title="AuraX",
+            body=(
+                f"تم تحويل مبلغ {amt:g} {cur} عبر {net_val} بنجاح"
+                if w_status == "completed"
+                else f"تم استلام طلب سحب بمبلغ {amt:g} {cur} إلى {dest_platform} ({net_val})"
+            ),
+            ntype="withdraw",
+            url="/wallet",
+        )
+    )
+
+    pub = public_user(await get_user_by_id(fresh_user["user_id"]))
+    return {
+        "status": w_status,
+        "withdrawal": withdrawal_rec,
+        "method": withdrawal_rec["method"],
+        "currency": cur,
+        "network": net_val,
+        "destination_platform": dest_platform,
         "address": addr,
         "amount": amt,
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],
+        "withdrawable_balances": pub["withdrawable_balances"],
+        "trading_balances": pub["trading_balances"],
     }
 
 
@@ -2066,8 +2386,16 @@ async def demo_refill(user: dict = Depends(get_current_user)):
     wallet_state = _normalize_wallet_state(fresh_user.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
+    trading_credit = dict(wallet_state["trading_credit"])
     spot["USDT"] = round(float(spot.get("USDT", 0) or 0) + 10000, 8)
-    packed = _pack_wallet_state(spot, futures)
+    trading_credit["USDT"] = round(float(trading_credit.get("USDT", 0) or 0) + 10000, 8)
+    packed = _pack_wallet_state(
+        spot,
+        futures,
+        raw_withdrawable=wallet_state["raw_withdrawable"],
+        trading_credit=trading_credit,
+        spot_cost_basis=wallet_state["spot_cost_basis"],
+    )
     await update_user_fields(fresh_user["user_id"], {"balances": packed})
     pub = public_user(await get_user_by_id(fresh_user["user_id"]))
     return {
@@ -2076,6 +2404,8 @@ async def demo_refill(user: dict = Depends(get_current_user)):
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],
+        "withdrawable_balances": pub["withdrawable_balances"],
+        "trading_balances": pub["trading_balances"],
     }
 
 
@@ -2119,6 +2449,9 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     wallet_state = _normalize_wallet_state(fresh_user.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
+    raw_withdrawable = dict(wallet_state["raw_withdrawable"])
+    trading_credit = dict(wallet_state["trading_credit"])
+    spot_cost_basis = {k: dict(v) for k, v in wallet_state["spot_cost_basis"].items()}
 
     cost = round(price * qty, 8)
     norm_side = normalize_side(body.side)
@@ -2129,6 +2462,8 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     sl_val = float(body.stop_loss) if (body.stop_loss and float(body.stop_loss) > 0) else None
     tp_val = float(body.take_profit) if (body.take_profit and float(body.take_profit) > 0) else None
 
+    realized_spot_profit = 0.0
+
     if market_type == "spot":
         quote_bal = float(spot.get(quote_sym, 0.0) or 0.0)
         coin_bal = float(spot.get(base_sym, 0.0) or 0.0)
@@ -2137,11 +2472,56 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
                 raise HTTPException(status_code=400, detail=f"رصيد {quote_sym} الفوري غير كافٍ")
             spot[quote_sym] = round(max(0.0, quote_bal - cost), 8)
             spot[base_sym] = round(coin_bal + qty, 8)
+
+            # Track weighted average cost basis so only true Spot profits become withdrawable
+            cost_usd = (cost / rate) if is_sar_quote else cost
+            prev_basis = spot_cost_basis.get(base_sym) or {"qty": 0.0, "cost_usdt": 0.0}
+            spot_cost_basis[base_sym] = {
+                "qty": round(float(prev_basis.get("qty", 0.0)) + qty, 8),
+                "cost_usdt": round(float(prev_basis.get("cost_usdt", 0.0)) + cost_usd, 8),
+            }
         else:
             if coin_bal + 1e-9 < qty:
                 raise HTTPException(status_code=400, detail=f"رصيد {base_sym} الفوري غير كافٍ")
             spot[base_sym] = round(max(0.0, coin_bal - qty), 8)
             spot[quote_sym] = round(quote_bal + cost, 8)
+
+            # Realize Spot profit/loss against cost basis
+            prev_basis = spot_cost_basis.get(base_sym) or {"qty": 0.0, "cost_usdt": 0.0}
+            prev_q = float(prev_basis.get("qty", 0.0))
+            prev_c = float(prev_basis.get("cost_usdt", 0.0))
+            if prev_q > 1e-8:
+                matched_qty = min(qty, prev_q)
+                avg_cost_usd = prev_c / prev_q
+                cost_of_sold_usd = avg_cost_usd * matched_qty
+                proceeds_usd = ((price * matched_qty) / rate) if is_sar_quote else (price * matched_qty)
+                pnl_usd = proceeds_usd - cost_of_sold_usd
+
+                rem_q = round(max(0.0, prev_q - matched_qty), 8)
+                rem_c = round(max(0.0, prev_c - cost_of_sold_usd), 8)
+                if rem_q <= 1e-8:
+                    spot_cost_basis.pop(base_sym, None)
+                else:
+                    spot_cost_basis[base_sym] = {"qty": rem_q, "cost_usdt": rem_c}
+
+                pnl_quote = round(pnl_usd * rate, 8) if is_sar_quote else round(pnl_usd, 8)
+                if pnl_quote > 0:
+                    realized_spot_profit = pnl_quote
+                    raw_withdrawable[quote_sym] = round(
+                        float(raw_withdrawable.get(quote_sym, 0.0) or 0.0) + realized_spot_profit, 8
+                    )
+                elif pnl_quote < 0:
+                    loss_abs = abs(pnl_quote)
+                    tc = float(trading_credit.get(quote_sym, 0.0) or 0.0)
+                    if tc >= loss_abs:
+                        trading_credit[quote_sym] = round(tc - loss_abs, 8)
+                    else:
+                        overflow = round(loss_abs - tc, 8)
+                        trading_credit[quote_sym] = 0.0
+                        raw_withdrawable[quote_sym] = round(
+                            max(0.0, float(raw_withdrawable.get(quote_sym, 0.0) or 0.0) - overflow), 8
+                        )
+
         reserved_margin = 0.0
         order_status = "filled"
     else:
@@ -2153,7 +2533,13 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
         reserved_margin = margin
         order_status = "open" if order_type_norm == "limit" else "filled"
 
-    packed = _pack_wallet_state(spot, futures)
+    packed = _pack_wallet_state(
+        spot,
+        futures,
+        raw_withdrawable=raw_withdrawable,
+        trading_credit=trading_credit,
+        spot_cost_basis=spot_cost_basis,
+    )
     await update_user_fields(fresh_user["user_id"], {"balances": packed})
     pub = public_user(await get_user_by_id(fresh_user["user_id"]))
 
@@ -2266,9 +2652,12 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
         "status": order_status,
         "order": order,
         "position": position,
+        "realized_profit": realized_spot_profit,
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],
+        "withdrawable_balances": pub["withdrawable_balances"],
+        "trading_balances": pub["trading_balances"],
         "usdt_balance": pub["balances"].get("USDT", 0),
         "sar_balance": pub["balances"].get("SAR", 0),
     }
@@ -2304,7 +2693,18 @@ async def cancel_order(order_id: str, user: dict = Depends(get_current_user)):
     futures = dict(wallet_state["futures"])
     if reserved > 0:
         futures[quote_sym] = round(float(futures.get(quote_sym, 0.0) or 0.0) + reserved, 8)
-        await update_user_fields(user["user_id"], {"balances": _pack_wallet_state(spot, futures)})
+        await update_user_fields(
+            user["user_id"],
+            {
+                "balances": _pack_wallet_state(
+                    spot,
+                    futures,
+                    raw_withdrawable=wallet_state["raw_withdrawable"],
+                    trading_credit=wallet_state["trading_credit"],
+                    spot_cost_basis=wallet_state["spot_cost_basis"],
+                )
+            },
+        )
 
     await db_execute("UPDATE orders SET status = 'cancelled' WHERE id = $1", order_id)
     pub = public_user(await get_user_by_id(user["user_id"]))
@@ -2315,6 +2715,8 @@ async def cancel_order(order_id: str, user: dict = Depends(get_current_user)):
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],
+        "withdrawable_balances": pub["withdrawable_balances"],
+        "trading_balances": pub["trading_balances"],
     }
 
 
@@ -2435,6 +2837,8 @@ async def lock_profit_now(
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],
+        "withdrawable_balances": pub["withdrawable_balances"],
+        "trading_balances": pub["trading_balances"],
     }
 
 
@@ -2479,19 +2883,59 @@ async def _settle_position_close(
             "close_pct": 0.0,
             "pnl": 0.0,
             "returned": 0.0,
+            "withdrawable_profit_added": 0.0,
             "close_price": round(close_price, 8),
             "remaining_amount": float(pos.get("amount") or 0.0),
             "remaining_margin": float(pos.get("margin") or 0.0),
         }
 
+    withdrawable_profit_added = 0.0
     u = await get_user_by_id(user_id)
     if u:
         wallet_state = _normalize_wallet_state(u.get("balances"))
         spot = dict(wallet_state["spot"])
         futures = dict(wallet_state["futures"])
-        prev_f = float(futures.get(quote_sym, 0.0) or 0.0)
-        futures[quote_sym] = round(max(0.0, prev_f + calc["returned"]), 8)
-        await update_user_fields(user_id, {"balances": _pack_wallet_state(spot, futures)})
+        raw_withdrawable = dict(wallet_state["raw_withdrawable"])
+        trading_credit = dict(wallet_state["trading_credit"])
+
+        pnl_val = round(float(calc["final_pnl"] or 0.0), 8)
+        closed_margin = round(float(calc["closed_margin"] or 0.0), 8)
+
+        if pnl_val > 0:
+            # Return trading margin to Futures wallet; send realized profit directly to Spot + Withdrawable Profit!
+            futures[quote_sym] = round(max(0.0, float(futures.get(quote_sym, 0.0) or 0.0) + closed_margin), 8)
+            spot[quote_sym] = round(max(0.0, float(spot.get(quote_sym, 0.0) or 0.0) + pnl_val), 8)
+            raw_withdrawable[quote_sym] = round(
+                max(0.0, float(raw_withdrawable.get(quote_sym, 0.0) or 0.0) + pnl_val), 8
+            )
+            withdrawable_profit_added = pnl_val
+        else:
+            # On loss/liquidation: return remaining margin (if any) to Futures; losses consume trading credit first
+            futures[quote_sym] = round(max(0.0, float(futures.get(quote_sym, 0.0) or 0.0) + calc["returned"]), 8)
+            loss_abs = abs(pnl_val)
+            if loss_abs > 0:
+                tc = float(trading_credit.get(quote_sym, 0.0) or 0.0)
+                if tc >= loss_abs:
+                    trading_credit[quote_sym] = round(tc - loss_abs, 8)
+                else:
+                    overflow = round(loss_abs - tc, 8)
+                    trading_credit[quote_sym] = 0.0
+                    raw_withdrawable[quote_sym] = round(
+                        max(0.0, float(raw_withdrawable.get(quote_sym, 0.0) or 0.0) - overflow), 8
+                    )
+
+        await update_user_fields(
+            user_id,
+            {
+                "balances": _pack_wallet_state(
+                    spot,
+                    futures,
+                    raw_withdrawable=raw_withdrawable,
+                    trading_credit=trading_credit,
+                    spot_cost_basis=wallet_state["spot_cost_basis"],
+                )
+            },
+        )
 
     now_iso = calc["settled_at"]
     prev_realized = float(pos.get("realized_pnl") or 0.0)
@@ -2543,6 +2987,7 @@ async def _settle_position_close(
         "close_pct": calc["effective_close_pct"],
         "pnl": round(calc["final_pnl"], 8),
         "returned": calc["returned"],
+        "withdrawable_profit_added": withdrawable_profit_added,
         "close_price": round(close_price, 8),
         "remaining_amount": calc["remaining_qty"],
         "remaining_margin": calc["remaining_margin"],
@@ -2585,6 +3030,8 @@ async def close_position(
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],
+        "withdrawable_balances": pub["withdrawable_balances"],
+        "trading_balances": pub["trading_balances"],
         "usdt_balance": pub["balances"].get("USDT", 0),
         "sar_balance": pub["balances"].get("SAR", 0),
     }
@@ -2956,14 +3403,17 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
         total_users = await db_scalar("SELECT count(*) FROM users")
         verified = await db_scalar("SELECT count(*) FROM users WHERE is_verified = TRUE")
         pending_fees = await db_scalar("SELECT count(*) FROM fee_submissions WHERE status = 'pending'")
+        pending_withdrawals = await db_scalar("SELECT count(*) FROM withdrawals WHERE status = 'pending'") or 0
         orders = await db_scalar("SELECT count(*) FROM orders")
         return {
             "total_users": total_users,
             "verified_users": verified,
             "pending_fees": pending_fees,
+            "pending_withdrawals": pending_withdrawals,
             "total_orders": orders,
             "referral_code": admin.get("referral_code"),
             "is_super_admin": True,
+            "mexc_payout_configured": bool(MEXC_API_KEY and MEXC_API_SECRET),
             "usd_to_sar_rate": USD_TO_SAR_RATE,
             "saudi_banks": SAUDI_BANKS,
             "settings": s,
@@ -3030,6 +3480,16 @@ async def admin_users(admin: dict = Depends(get_admin_user)):
         item = dict(r)
         item.pop("password_hash", None)
         item = await ensure_user_referral_code(item)
+        ws = _normalize_wallet_state(item.get("balances"))
+        item["balances"] = ws["combined"]
+        item["spot_balances"] = ws["spot"]
+        item["futures_balances"] = ws["futures"]
+        if admin.get("role") == "admin":
+            item["withdrawable_balances"] = ws["withdrawable"]
+            item["trading_balances"] = ws["trading"]
+            item["withdrawable_display_enabled"] = bool(item.get("withdrawable_display_enabled", False))
+        else:
+            item.pop("withdrawable_display_enabled", None)
         enriched.append(item)
     return enriched
 
@@ -3043,6 +3503,16 @@ async def admin_user_detail(user_id: str, admin: dict = Depends(get_admin_user))
         raise HTTPException(status_code=403, detail="هذا المستخدم ليس ضمن إحالاتك")
     u = await ensure_user_referral_code(u)
     u.pop("password_hash", None)
+    ws = _normalize_wallet_state(u.get("balances"))
+    u["balances"] = ws["combined"]
+    u["spot_balances"] = ws["spot"]
+    u["futures_balances"] = ws["futures"]
+    if admin.get("role") == "admin":
+        u["withdrawable_balances"] = ws["withdrawable"]
+        u["trading_balances"] = ws["trading"]
+        u["withdrawable_display_enabled"] = bool(u.get("withdrawable_display_enabled", False))
+    else:
+        u.pop("withdrawable_display_enabled", None)
     s = await get_settings()
     u["effective_config"] = effective_config(u, s)
     u["effective_sar_config"] = effective_sar_config(u, s)
@@ -3061,28 +3531,69 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
     wallet_state = _normalize_wallet_state(u.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
+    raw_withdrawable = dict(wallet_state["raw_withdrawable"])
+    trading_credit = dict(wallet_state["trading_credit"])
+    spot_cost_basis = {k: dict(v) for k, v in wallet_state["spot_cost_basis"].items()}
     balances_changed = False
 
     if body.reset_all_balances:
         spot = {cur: 0.0 for cur in spot.keys()}
         futures = {cur: 0.0 for cur in futures.keys()}
+        raw_withdrawable = {cur: 0.0 for cur in raw_withdrawable.keys()}
+        trading_credit = {}
+        spot_cost_basis = {}
         balances_changed = True
     if body.reset_balance_currency:
         cur = body.reset_balance_currency.strip().upper()
         if cur:
             spot[cur] = 0.0
             futures[cur] = 0.0
+            raw_withdrawable[cur] = 0.0
+            trading_credit.pop(cur, None)
+            spot_cost_basis.pop(cur, None)
             balances_changed = True
+    if body.withdrawable_display_enabled is not None:
+        await require_super_admin(admin)
+
     if body.add_balance_currency and body.add_balance_amount is not None:
         cur = body.add_balance_currency.strip().upper()
-        spot[cur] = round(max(0.0, float(spot.get(cur, 0) or 0) + float(body.add_balance_amount)), 8)
+        delta = float(body.add_balance_amount)
+        b_type = (body.add_balance_type or "trading").strip().lower()
+        target_wallet = (body.add_balance_wallet or "spot").strip().lower()
+        if b_type == "withdrawable":
+            await require_super_admin(admin)
+        if admin.get("role") != "admin":
+            b_type = "trading"
+            target_wallet = "spot"
+        if target_wallet == "futures":
+            futures[cur] = round(max(0.0, float(futures.get(cur, 0) or 0) + delta), 8)
+        else:
+            spot[cur] = round(max(0.0, float(spot.get(cur, 0) or 0) + delta), 8)
+
+        if b_type == "withdrawable":
+            raw_withdrawable[cur] = round(max(0.0, float(raw_withdrawable.get(cur, 0) or 0) + delta), 8)
+        else:
+            # Trading balance added by admin is locked for trading (profits earned from it are withdrawable)
+            if delta > 0:
+                trading_credit[cur] = round(max(0.0, float(trading_credit.get(cur, 0) or 0) + delta), 8)
         balances_changed = True
     if body.set_balance_currency and body.set_balance_amount is not None:
         cur = body.set_balance_currency.strip().upper()
         spot[cur] = round(max(0.0, float(body.set_balance_amount)), 8)
         balances_changed = True
+    if body.set_withdrawable_currency and body.set_withdrawable_amount is not None:
+        await require_super_admin(admin)
+        cur = body.set_withdrawable_currency.strip().upper()
+        raw_withdrawable[cur] = round(max(0.0, float(body.set_withdrawable_amount)), 8)
+        balances_changed = True
     if balances_changed:
-        sets["balances"] = _pack_wallet_state(spot, futures)
+        sets["balances"] = _pack_wallet_state(
+            spot,
+            futures,
+            raw_withdrawable=raw_withdrawable,
+            trading_credit=trading_credit,
+            spot_cost_basis=spot_cost_basis,
+        )
 
     for f in [
         "verification_fee_amount",
@@ -3103,6 +3614,7 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         "bank_withdrawal_fee_enabled",
         "sar_release_fee_enabled",
         "currency_switch_enabled",
+        "withdrawable_display_enabled",
     ]:
         val = getattr(body, f)
         if val is not None:
@@ -3196,6 +3708,10 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         {k: str(v)[:120] for k, v in sets.items()},
     )
     payload_out = public_user(u2)
+    if admin.get("role") != "admin":
+        payload_out.pop("withdrawable_balances", None)
+        payload_out.pop("trading_balances", None)
+        payload_out.pop("withdrawable_display_enabled", None)
     payload_out["credit_notification_target_user_id"] = user_id
     payload_out["credit_notification_subscriptions_count"] = sub_count
 
@@ -3213,6 +3729,122 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         )
 
     return payload_out
+
+
+@api_router.get("/admin/withdrawals")
+async def admin_list_withdrawals(admin: dict = Depends(get_admin_user)):
+    await require_super_admin(admin)
+    return await db_fetch("SELECT * FROM withdrawals ORDER BY created_at DESC LIMIT 500")
+
+
+@api_router.patch("/admin/withdrawals/{withdrawal_id}")
+async def admin_process_withdrawal(
+    withdrawal_id: str,
+    body: AdminWithdrawalActionIn,
+    admin: dict = Depends(get_admin_user),
+):
+    await require_super_admin(admin)
+    rec = await db_fetchrow("SELECT * FROM withdrawals WHERE id = $1", withdrawal_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="طلب السحب غير موجود")
+
+    target_u = await get_user_by_id(rec["user_id"])
+    if not target_u:
+        raise HTTPException(status_code=404, detail="المستخدم غير موجود")
+
+    if rec.get("status") in ("completed", "rejected"):
+        raise HTTPException(status_code=400, detail="تمت معالجة هذا الطلب مسبقاً")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    tx_hash = (body.tx_hash or "").strip()
+    admin_note = (body.admin_note or "").strip()
+
+    if body.execute_mexc:
+        await require_super_admin(admin)
+        if rec.get("method") == "bank_transfer":
+            raise HTTPException(status_code=400, detail="الإرسال التلقائي عبر MEXC متاح للسحوبات الرقمية فقط")
+        try:
+            mexc_res = await execute_mexc_withdraw(
+                coin=rec["currency"],
+                network=rec["network"],
+                address=rec["address"],
+                amount=float(rec["amount"] or 0.0),
+            )
+            tx_hash = mexc_res.get("tx_id") or tx_hash
+            admin_note = admin_note or "تم الإرسال تلقائياً عبر MEXC API"
+            new_status = "completed"
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    else:
+        new_status = (body.status or "").strip().lower()
+        if new_status == "approved":
+            new_status = "completed"
+        if new_status not in ("completed", "rejected"):
+            raise HTTPException(status_code=400, detail="الحالة يجب أن تكون completed أو rejected")
+
+    # Refund withdrawable profit balance automatically when rejected
+    if new_status == "rejected":
+        cur = str(rec.get("currency") or "USDT").strip().upper()
+        amt = float(rec.get("amount") or 0.0)
+        ws = _normalize_wallet_state(target_u.get("balances"))
+        spot = dict(ws["spot"])
+        futures = dict(ws["futures"])
+        raw_withdrawable = dict(ws["raw_withdrawable"])
+        spot[cur] = round(float(spot.get(cur, 0.0) or 0.0) + amt, 8)
+        raw_withdrawable[cur] = round(float(raw_withdrawable.get(cur, 0.0) or 0.0) + amt, 8)
+        await update_user_fields(
+            target_u["user_id"],
+            {
+                "balances": _pack_wallet_state(
+                    spot,
+                    futures,
+                    raw_withdrawable=raw_withdrawable,
+                    trading_credit=ws["trading_credit"],
+                    spot_cost_basis=ws["spot_cost_basis"],
+                )
+            },
+        )
+
+    await db_execute(
+        "UPDATE withdrawals SET status = $1, tx_hash = $2, admin_note = $3, processed_at = $4 WHERE id = $5",
+        new_status,
+        tx_hash,
+        admin_note,
+        now_iso,
+        withdrawal_id,
+    )
+
+    msg = (
+        f"تم تأكيد وإرسال سحب أرباحك بمبلغ {rec['amount']:g} {rec['currency']} عبر {rec['network']}"
+        if new_status == "completed"
+        else f"تم رفض طلب السحب ({rec['amount']:g} {rec['currency']}) وإعادة المبلغ إلى رصيد أرباحك القابل للسحب"
+    )
+    asyncio.create_task(
+        send_mobile_notification_to_user(
+            user_id=rec["user_id"],
+            title="AuraX",
+            body=msg,
+            ntype="withdraw",
+            url="/wallet",
+        )
+    )
+
+    await log_admin(
+        admin,
+        f"withdrawal_{new_status}",
+        rec.get("user_id"),
+        rec.get("email"),
+        {
+            "withdrawal_id": withdrawal_id,
+            "amount": rec.get("amount"),
+            "currency": rec.get("currency"),
+            "network": rec.get("network"),
+            "tx_hash": tx_hash,
+        },
+    )
+
+    updated_rec = await db_fetchrow("SELECT * FROM withdrawals WHERE id = $1", withdrawal_id)
+    return {"status": new_status, "withdrawal": updated_rec}
 
 
 @api_router.get("/admin/my-wallets")
@@ -3417,6 +4049,7 @@ CREATE TABLE IF NOT EXISTS users (
   bank_release_fee_amount DOUBLE PRECISION,
   bank_release_fee_message TEXT,
   currency_switch_enabled BOOLEAN DEFAULT FALSE,
+  withdrawable_display_enabled BOOLEAN DEFAULT FALSE,
   preferred_currency TEXT DEFAULT 'USDT',
   picture TEXT,
   auth_provider TEXT DEFAULT 'password',
@@ -3505,6 +4138,24 @@ CREATE TABLE IF NOT EXISTS futures_trades (
   created_at TEXT
 );
 CREATE INDEX IF NOT EXISTS futures_trades_user_idx ON futures_trades(user_id);
+CREATE TABLE IF NOT EXISTS withdrawals (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  email TEXT DEFAULT '',
+  method TEXT DEFAULT 'crypto',
+  currency TEXT DEFAULT 'USDT',
+  network TEXT DEFAULT 'TRC20',
+  destination_platform TEXT DEFAULT '',
+  address TEXT DEFAULT '',
+  bank_details JSONB DEFAULT '{}'::jsonb,
+  amount DOUBLE PRECISION DEFAULT 0,
+  status TEXT DEFAULT 'pending',
+  tx_hash TEXT DEFAULT '',
+  admin_note TEXT DEFAULT '',
+  created_at TEXT,
+  processed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS withdrawals_user_idx ON withdrawals(user_id);
 CREATE TABLE IF NOT EXISTS fee_submissions (
   id TEXT PRIMARY KEY,
   user_id TEXT,
@@ -3568,6 +4219,7 @@ async def ensure_schema():
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS bank_release_fee_amount DOUBLE PRECISION")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS bank_release_fee_message TEXT")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS currency_switch_enabled BOOLEAN DEFAULT FALSE")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS withdrawable_display_enabled BOOLEAN DEFAULT FALSE")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_currency TEXT DEFAULT 'USDT'")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by TEXT")
@@ -3592,6 +4244,11 @@ async def ensure_schema():
         await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS stop_loss DOUBLE PRECISION")
         await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS take_profit DOUBLE PRECISION")
         await c.execute("ALTER TABLE positions ADD COLUMN IF NOT EXISTS realized_pnl DOUBLE PRECISION DEFAULT 0")
+        await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS destination_platform TEXT DEFAULT ''")
+        await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS bank_details JSONB DEFAULT '{}'::jsonb")
+        await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS tx_hash TEXT DEFAULT ''")
+        await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS admin_note TEXT DEFAULT ''")
+        await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS processed_at TEXT")
 
 
 _SIM_TASK: Optional[asyncio.Task] = None

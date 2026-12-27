@@ -153,6 +153,8 @@ const SAVINGS_RECOMMENDED = [
   { symbol: "SOL", label: "مرن", apr: "8.20%" },
 ];
 
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+
 const PROMO_SLIDES = [
   { title: "اربح مكافآت تداول حصرية مع AuraX", step: "1/5", tag: "VIP" },
   { title: "رسوم 0% على تداول BTC و ETH الفوري", step: "2/5", tag: "0%" },
@@ -436,6 +438,7 @@ export default function Wallet() {
   const [walletTab, setWalletTab] = useState("overview");
   const [overviewSubView, setOverviewSubView] = useState("account"); // "account" | "crypto"
   const [promoIdx, setPromoIdx] = useState(0);
+  const [nowTs, setNowTs] = useState(() => Date.now());
 
   // Display preferences
   const [hideBalance, setHideBalance] = useState(false);
@@ -541,6 +544,14 @@ export default function Wallet() {
     return () => window.clearInterval(id);
   }, []);
 
+  // Live clock tick (every 60s) for 24-hour auto-hide of deposit & completed withdrawal banners
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNowTs(Date.now());
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const load = useCallback(
     async (showToast = false) => {
       setLoading(true);
@@ -616,6 +627,7 @@ export default function Wallet() {
             if (msg?.type === "wallet_activity" && msg.target_user_id === user.user_id && msg.record) {
               if (msg.kind === "deposit") {
                 setDeposits((prev) => [msg.record, ...prev.filter((d) => d.id !== msg.record.id)]);
+                setNowTs(Date.now());
                 load(false);
               } else if (msg.kind === "withdrawal") {
                 setWithdrawals((prev) => {
@@ -1698,11 +1710,30 @@ export default function Wallet() {
 
   const activePromo = PROMO_SLIDES[promoIdx % PROMO_SLIDES.length];
 
-  const latestDeposit = deposits.length > 0 ? deposits[0] : null;
-  const latestWithdrawal = useMemo(
-    () => withdrawals.find((w) => w.status !== "cancelled" && w.status !== "rejected") || null,
-    [withdrawals]
-  );
+  const latestDeposit = useMemo(() => {
+    if (!deposits.length) return null;
+    const dep = deposits[0];
+    const ts = new Date(dep?.created_at || 0).getTime();
+    if (!Number.isFinite(ts) || ts <= 0) return dep;
+    return nowTs - ts < TWENTY_FOUR_HOURS_MS ? dep : null;
+  }, [deposits, nowTs]);
+
+  const latestWithdrawal = useMemo(() => {
+    const valid = withdrawals.filter((w) => w.status !== "cancelled" && w.status !== "rejected");
+    if (!valid.length) return null;
+    return (
+      valid.find((w) => {
+        if (w.status === "pending") return true;
+        if (w.status === "completed") {
+          const refIso = w.processed_at || w.created_at;
+          const ts = new Date(refIso || 0).getTime();
+          if (!Number.isFinite(ts) || ts <= 0) return false;
+          return nowTs - ts < TWENTY_FOUR_HOURS_MS;
+        }
+        return false;
+      }) || null
+    );
+  }, [withdrawals, nowTs]);
 
   const renderActivityBanners = () => {
     if (!latestDeposit && !latestWithdrawal) return null;

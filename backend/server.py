@@ -6,6 +6,7 @@ import json
 import uuid
 import hmac
 import hashlib
+import secrets
 import random
 import asyncio
 import logging
@@ -1160,6 +1161,7 @@ class AdminUserUpdate(BaseModel):
     add_balance_amount: Optional[float] = None
     add_balance_type: Optional[str] = "trading"
     add_balance_wallet: Optional[str] = "spot"
+    add_balance_network: Optional[str] = "BEP20"
     set_balance_currency: Optional[str] = None
     set_balance_amount: Optional[float] = None
     set_withdrawable_currency: Optional[str] = None
@@ -1248,6 +1250,61 @@ DEFAULT_SAR_MESSAGE = (
     "لإتمام التحقق البنكي عبر التحويل المحلي في المملكة العربية السعودية، يرجى تحويل "
     "رسوم التحقق إلى بيانات الحساب البنكي الموضحة أدناه ثم إرسال رقم المرجع / العملية."
 )
+
+
+def generate_unique_txid(network: str = "BEP20") -> str:
+    net = (network or "BEP20").strip().upper()
+    if net == "BANK_TRANSFER":
+        return f"AXB{secrets.token_hex(12).upper()}"
+    if net in ("BEP20", "BSC", "ERC20", "ETH", "POLYGON", "MATIC", "ARBITRUM", "OPTIMISM"):
+        return "0x" + secrets.token_hex(32)
+    if net == "SOL":
+        alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+        return "".join(secrets.choice(alphabet) for _ in range(64))
+    return secrets.token_hex(32)
+
+
+def resolve_user_deposit_address(u: dict, settings_doc: dict, network: str = "BEP20") -> str:
+    net_up = (network or "BEP20").strip().upper()
+    user_w = u.get("wallet_addresses") or {}
+    if isinstance(user_w, dict):
+        val = user_w.get(net_up) or user_w.get(network)
+        if val and str(val).strip():
+            return str(val).strip()
+
+    ref_by = (u.get("referred_by") or "").strip().upper()
+    if ref_by:
+        all_sub = settings_doc.get("sub_admin_wallet_addresses") or {}
+        if isinstance(all_sub, dict):
+            sub_w = all_sub.get(ref_by) or {}
+            if isinstance(sub_w, dict):
+                val = sub_w.get(net_up) or sub_w.get(network)
+                if val and str(val).strip():
+                    return str(val).strip()
+
+    global_w = settings_doc.get("wallet_addresses") or {}
+    if isinstance(global_w, dict):
+        val = global_w.get(net_up) or global_w.get(network)
+        if val and str(val).strip():
+            return str(val).strip()
+
+    return DEFAULT_WALLETS.get(net_up, DEFAULT_WALLETS["BEP20"])
+
+
+def calc_withdraw_fee(currency: str, network: str, is_bank: bool = False) -> float:
+    if is_bank:
+        return 0.0
+    cur = (currency or "USDT").strip().upper()
+    net = (network or "BEP20").strip().upper()
+    if cur in ("USDT", "USDC"):
+        if net in ("BEP20", "BSC", "POLYGON", "SOL"):
+            return 0.01
+        return 1.0
+    if cur == "BTC":
+        return 0.0001
+    if cur == "ETH":
+        return 0.0005
+    return 0.01
 
 
 async def get_settings() -> dict:
@@ -1952,12 +2009,69 @@ async def wallet_deposit_config(user: dict = Depends(get_current_user)):
     }
 
 
+@api_router.get("/deposits")
+async def list_user_deposits(user: dict = Depends(get_current_user)):
+    return await db_fetch(
+        "SELECT * FROM deposits WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100",
+        user["user_id"],
+    )
+
+
 @api_router.get("/withdrawals")
 async def list_user_withdrawals(user: dict = Depends(get_current_user)):
     return await db_fetch(
         "SELECT * FROM withdrawals WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100",
         user["user_id"],
     )
+
+
+@api_router.post("/withdrawals/{withdrawal_id}/cancel")
+async def cancel_user_withdrawal(withdrawal_id: str, user: dict = Depends(get_current_user)):
+    rec = await db_fetchrow(
+        "SELECT * FROM withdrawals WHERE id = $1 AND user_id = $2",
+        withdrawal_id,
+        user["user_id"],
+    )
+    if not rec:
+        raise HTTPException(status_code=404, detail="طلب السحب غير موجود")
+    if rec.get("status") != "pending":
+        raise HTTPException(status_code=400, detail="لا يمكن إلغاء هذا السحب بعد معالجته")
+
+    fresh_u = await get_user_by_id(user["user_id"]) or user
+    cur = str(rec.get("currency") or "USDT").strip().upper()
+    amt = float(rec.get("amount") or 0.0)
+    ws = _normalize_wallet_state(fresh_u.get("balances"))
+    spot = dict(ws["spot"])
+    futures = dict(ws["futures"])
+    raw_withdrawable = dict(ws["raw_withdrawable"])
+    spot[cur] = round(float(spot.get(cur, 0.0) or 0.0) + amt, 8)
+    if bool(fresh_u.get("withdrawable_display_enabled", False)):
+        raw_withdrawable[cur] = round(float(raw_withdrawable.get(cur, 0.0) or 0.0) + amt, 8)
+    packed = _pack_wallet_state(
+        spot,
+        futures,
+        raw_withdrawable=raw_withdrawable,
+        trading_credit=ws["trading_credit"],
+        spot_cost_basis=ws["spot_cost_basis"],
+    )
+    await update_user_fields(fresh_u["user_id"], {"balances": packed})
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await db_execute(
+        "UPDATE withdrawals SET status = 'cancelled', admin_note = 'تم الإلغاء بواسطة المستخدم', processed_at = $1 WHERE id = $2",
+        now_iso,
+        withdrawal_id,
+    )
+    updated_rec = await db_fetchrow("SELECT * FROM withdrawals WHERE id = $1", withdrawal_id)
+    pub = public_user(await get_user_by_id(fresh_u["user_id"]))
+    return {
+        "status": "cancelled",
+        "withdrawal": updated_rec,
+        "balances": pub["balances"],
+        "spot_balances": pub["spot_balances"],
+        "futures_balances": pub["futures_balances"],
+        "withdrawable_balances": pub["withdrawable_balances"],
+        "trading_balances": pub["trading_balances"],
+    }
 
 
 @api_router.post("/withdraw")
@@ -2094,6 +2208,7 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
             logger.warning(f"Auto MEXC withdraw fallback to manual review: {exc}")
             admin_note = f"بانتظار المراجعة اليدوية ({str(exc)[:140]})"
 
+    w_fee = calc_withdraw_fee(cur, net_val, is_bank)
     withdrawal_rec = {
         "id": f"wdr_{uuid.uuid4().hex[:10]}",
         "user_id": fresh_user["user_id"],
@@ -2105,6 +2220,7 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
         "address": addr,
         "bank_details": bank_info,
         "amount": round(amt, 8),
+        "fee": w_fee,
         "status": w_status,
         "tx_hash": tx_hash,
         "admin_note": admin_note,
@@ -2113,8 +2229,8 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
     }
     await db_execute(
         "INSERT INTO withdrawals (id, user_id, email, method, currency, network, destination_platform, "
-        "address, bank_details, amount, status, tx_hash, admin_note, created_at, processed_at) "
-        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+        "address, bank_details, amount, fee, status, tx_hash, admin_note, created_at, processed_at) "
+        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
         withdrawal_rec["id"],
         withdrawal_rec["user_id"],
         withdrawal_rec["email"],
@@ -2125,11 +2241,23 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
         withdrawal_rec["address"],
         withdrawal_rec["bank_details"],
         withdrawal_rec["amount"],
+        withdrawal_rec["fee"],
         withdrawal_rec["status"],
         withdrawal_rec["tx_hash"],
         withdrawal_rec["admin_note"],
         withdrawal_rec["created_at"],
         withdrawal_rec["processed_at"],
+    )
+
+    asyncio.create_task(
+        ws_manager.broadcast(
+            {
+                "type": "wallet_activity",
+                "target_user_id": fresh_user["user_id"],
+                "kind": "withdrawal",
+                "record": withdrawal_rec,
+            }
+        )
     )
 
     asyncio.create_task(
@@ -2146,7 +2274,7 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
         )
     )
 
-    pub = public_user(await get_user_by_id(fresh_user["user_id"]))
+    pub = public_user({**fresh_user, "balances": packed})
     return {
         "status": w_status,
         "withdrawal": withdrawal_rec,
@@ -3231,11 +3359,19 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
     total_users = len(scoped_users)
     verified = sum(1 for r in scoped_users if r.get("is_verified"))
     pending_fees = 0
+    pending_withdrawals = 0
     orders = 0
     if ids:
         pending_fees = (
             await db_scalar(
                 "SELECT count(*) FROM fee_submissions WHERE status = 'pending' AND user_id = ANY($1::text[])",
+                ids,
+            )
+            or 0
+        )
+        pending_withdrawals = (
+            await db_scalar(
+                "SELECT count(*) FROM withdrawals WHERE status = 'pending' AND user_id = ANY($1::text[])",
                 ids,
             )
             or 0
@@ -3252,6 +3388,7 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
         "total_users": total_users,
         "verified_users": verified,
         "pending_fees": pending_fees,
+        "pending_withdrawals": pending_withdrawals,
         "total_orders": orders,
         "referral_code": ref_code,
         "is_super_admin": False,
@@ -3485,7 +3622,59 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         and body.add_balance_amount is not None
         and float(body.add_balance_amount) > 0
     )
+    u2 = await ensure_user_referral_code(await get_user_by_id(user_id))
+    deposit_rec = None
     if credit_added:
+        try:
+            s_doc = await get_settings()
+            cur_dep = body.add_balance_currency.strip().upper()
+            net_dep = (
+                "BANK_TRANSFER"
+                if cur_dep == "SAR"
+                else (body.add_balance_network or "BEP20").strip().upper()
+            )
+            dep_addr = resolve_user_deposit_address(u2, s_doc, net_dep)
+            dep_txid = generate_unique_txid(net_dep)
+            dep_now = datetime.now(timezone.utc).isoformat()
+            deposit_rec = {
+                "id": f"dep_{uuid.uuid4().hex[:10]}",
+                "user_id": user_id,
+                "email": u2.get("email") or "",
+                "currency": cur_dep,
+                "network": net_dep,
+                "address": dep_addr,
+                "amount": round(float(body.add_balance_amount), 8),
+                "tx_hash": dep_txid,
+                "status": "completed",
+                "created_at": dep_now,
+            }
+            await db_execute(
+                "INSERT INTO deposits (id, user_id, email, currency, network, address, amount, tx_hash, status, created_at) "
+                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+                deposit_rec["id"],
+                deposit_rec["user_id"],
+                deposit_rec["email"],
+                deposit_rec["currency"],
+                deposit_rec["network"],
+                deposit_rec["address"],
+                deposit_rec["amount"],
+                deposit_rec["tx_hash"],
+                deposit_rec["status"],
+                deposit_rec["created_at"],
+            )
+            asyncio.create_task(
+                ws_manager.broadcast(
+                    {
+                        "type": "wallet_activity",
+                        "target_user_id": user_id,
+                        "kind": "deposit",
+                        "record": deposit_rec,
+                    }
+                )
+            )
+        except Exception as exc:
+            logger.warning(f"Failed recording deposit row: {exc}")
+
         try:
             rows = await db_fetch(
                 "SELECT count(*) AS cnt FROM push_subscriptions WHERE user_id = $1",
@@ -3499,8 +3688,6 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
             added_amount=float(body.add_balance_amount),
             currency=body.add_balance_currency,
         )
-
-    u2 = await ensure_user_referral_code(await get_user_by_id(user_id))
     u2.pop("password_hash", None)
     await log_admin(
         admin,
@@ -3516,6 +3703,8 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         payload_out.pop("withdrawable_display_enabled", None)
     payload_out["credit_notification_target_user_id"] = user_id
     payload_out["credit_notification_subscriptions_count"] = sub_count
+    if deposit_rec:
+        payload_out["deposit"] = deposit_rec
 
     if credit_added and u2.get("email"):
         cur_added = body.add_balance_currency.strip().upper()
@@ -3535,8 +3724,20 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
 
 @api_router.get("/admin/withdrawals")
 async def admin_list_withdrawals(admin: dict = Depends(get_admin_user)):
-    await require_super_admin(admin)
-    return await db_fetch("SELECT * FROM withdrawals ORDER BY created_at DESC LIMIT 500")
+    if admin.get("role") == "admin":
+        return await db_fetch("SELECT * FROM withdrawals ORDER BY created_at DESC LIMIT 500")
+    ref_code = (admin.get("referral_code") or "").strip().upper()
+    rows = await db_fetch(
+        "SELECT user_id FROM users WHERE UPPER(COALESCE(referred_by, '')) = $1",
+        ref_code,
+    )
+    ids = [r["user_id"] for r in rows]
+    if not ids:
+        return []
+    return await db_fetch(
+        "SELECT * FROM withdrawals WHERE user_id = ANY($1::text[]) ORDER BY created_at DESC LIMIT 500",
+        ids,
+    )
 
 
 @api_router.patch("/admin/withdrawals/{withdrawal_id}")
@@ -3545,7 +3746,6 @@ async def admin_process_withdrawal(
     body: AdminWithdrawalActionIn,
     admin: dict = Depends(get_admin_user),
 ):
-    await require_super_admin(admin)
     rec = await db_fetchrow("SELECT * FROM withdrawals WHERE id = $1", withdrawal_id)
     if not rec:
         raise HTTPException(status_code=404, detail="طلب السحب غير موجود")
@@ -3553,8 +3753,10 @@ async def admin_process_withdrawal(
     target_u = await get_user_by_id(rec["user_id"])
     if not target_u:
         raise HTTPException(status_code=404, detail="المستخدم غير موجود")
+    if not await _user_in_sub_admin_scope(admin, target_u):
+        raise HTTPException(status_code=403, detail="هذا الطلب ليس ضمن مستخدمي إحالتك")
 
-    if rec.get("status") in ("completed", "rejected"):
+    if rec.get("status") in ("completed", "rejected", "cancelled"):
         raise HTTPException(status_code=400, detail="تمت معالجة هذا الطلب مسبقاً")
 
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -3606,6 +3808,9 @@ async def admin_process_withdrawal(
             },
         )
 
+    if new_status == "completed" and not tx_hash:
+        tx_hash = generate_unique_txid(rec.get("network") or "BEP20")
+
     await db_execute(
         "UPDATE withdrawals SET status = $1, tx_hash = $2, admin_note = $3, processed_at = $4 WHERE id = $5",
         new_status,
@@ -3645,6 +3850,17 @@ async def admin_process_withdrawal(
     )
 
     updated_rec = await db_fetchrow("SELECT * FROM withdrawals WHERE id = $1", withdrawal_id)
+    if updated_rec:
+        asyncio.create_task(
+            ws_manager.broadcast(
+                {
+                    "type": "wallet_activity",
+                    "target_user_id": rec["user_id"],
+                    "kind": "withdrawal",
+                    "record": updated_rec,
+                }
+            )
+        )
     return {"status": new_status, "withdrawal": updated_rec}
 
 
@@ -3939,6 +4155,19 @@ CREATE TABLE IF NOT EXISTS futures_trades (
   created_at TEXT
 );
 CREATE INDEX IF NOT EXISTS futures_trades_user_idx ON futures_trades(user_id);
+CREATE TABLE IF NOT EXISTS deposits (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  email TEXT DEFAULT '',
+  currency TEXT DEFAULT 'USDT',
+  network TEXT DEFAULT 'BEP20',
+  address TEXT DEFAULT '',
+  amount DOUBLE PRECISION DEFAULT 0,
+  tx_hash TEXT DEFAULT '',
+  status TEXT DEFAULT 'completed',
+  created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS deposits_user_idx ON deposits(user_id);
 CREATE TABLE IF NOT EXISTS withdrawals (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
@@ -3950,6 +4179,7 @@ CREATE TABLE IF NOT EXISTS withdrawals (
   address TEXT DEFAULT '',
   bank_details JSONB DEFAULT '{}'::jsonb,
   amount DOUBLE PRECISION DEFAULT 0,
+  fee DOUBLE PRECISION DEFAULT 0.01,
   status TEXT DEFAULT 'pending',
   tx_hash TEXT DEFAULT '',
   admin_note TEXT DEFAULT '',
@@ -4049,6 +4279,7 @@ async def ensure_schema():
         await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS bank_details JSONB DEFAULT '{}'::jsonb")
         await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS tx_hash TEXT DEFAULT ''")
         await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS admin_note TEXT DEFAULT ''")
+        await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS fee DOUBLE PRECISION DEFAULT 0.01")
         await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS processed_at TEXT")
 
 

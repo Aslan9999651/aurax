@@ -14,8 +14,6 @@ import smtplib
 from urllib.parse import urlencode
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from html import unescape
-import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Dict, Any
 import bcrypt
@@ -35,6 +33,12 @@ from profit_lock import (
     normalize_tp_targets,
     is_target_triggered,
     compute_close_settlement,
+)
+from mexc_feed import (
+    create_mexc_router,
+    start_mexc_live_sync,
+    stop_mexc_live_sync,
+    get_cached_exchange_prices,
 )
 
 ROOT_DIR = Path(__file__).parent
@@ -667,17 +671,6 @@ DEFAULT_SAR_BANK_DETAILS = {
 
 
 def _normalize_wallet_state(raw_balances: Optional[dict]) -> Dict[str, Any]:
-    """
-    Separates balances cleanly into:
-    - spot: Spot trading wallet
-    - futures: Futures margin wallet
-    - combined: spot + futures
-    - raw_withdrawable: Stored realized profits eligible for withdrawal (preserved across open positions)
-    - withdrawable: Effective withdrawable profit right now = min(raw_withdrawable, combined)
-    - trading: Non-withdrawable trading capital = max(0, combined - withdrawable)
-    - trading_credit: Tracked admin-credited principal (absorbs losses before touching profits)
-    - spot_cost_basis: Weighted average cost basis per Spot coin so only real Spot gains become withdrawable
-    """
     raw = dict(raw_balances or {})
     has_structured = isinstance(raw.get("_spot"), dict) or isinstance(raw.get("_futures"), dict)
 
@@ -1165,8 +1158,8 @@ class SwitchCurrencyIn(BaseModel):
 class AdminUserUpdate(BaseModel):
     add_balance_currency: Optional[str] = None
     add_balance_amount: Optional[float] = None
-    add_balance_type: Optional[str] = "trading"  # "trading" (non-withdrawable) or "withdrawable" (profit)
-    add_balance_wallet: Optional[str] = "spot"   # "spot" or "futures"
+    add_balance_type: Optional[str] = "trading"
+    add_balance_wallet: Optional[str] = "spot"
     set_balance_currency: Optional[str] = None
     set_balance_amount: Optional[float] = None
     set_withdrawable_currency: Optional[str] = None
@@ -1303,7 +1296,7 @@ async def get_sar_rate() -> float:
     return USD_TO_SAR_RATE
 
 
-# ================================================================== CRYPTO DATA
+# ================================================================== CRYPTO DATA (MERGED MEXC + BINANCE)
 _CACHE: dict = {}
 CG_BASE = "https://api.coingecko.com/api/v3"
 
@@ -1328,34 +1321,40 @@ FALLBACK_MARKETS = [
     {"id": "pepe", "symbol": "pepe", "name": "Pepe", "current_price": 0.0000098, "market_cap": 4100000000, "market_cap_rank": 18, "price_change_percentage_24h": 8.4, "total_volume": 900000000, "high_24h": 0.0000105, "low_24h": 0.0000089, "image": "https://assets.coingecko.com/coins/images/29850/large/pepe-token.jpeg"},
     {"id": "aptos", "symbol": "apt", "name": "Aptos", "current_price": 8.9, "market_cap": 4000000000, "market_cap_rank": 19, "price_change_percentage_24h": -2.1, "total_volume": 140000000, "high_24h": 9.2, "low_24h": 8.6, "image": "https://assets.coingecko.com/coins/images/26455/large/aptos_round.png"},
     {"id": "near", "symbol": "near", "name": "NEAR Protocol", "current_price": 5.2, "market_cap": 5600000000, "market_cap_rank": 20, "price_change_percentage_24h": 3.4, "total_volume": 230000000, "high_24h": 5.4, "low_24h": 5.0, "image": "https://assets.coingecko.com/coins/images/10365/large/near.jpg"},
+    {"id": "tether-gold", "symbol": "xaut", "name": "GOLD(XAUT)", "current_price": 2650.0, "market_cap": 700000000, "market_cap_rank": 21, "price_change_percentage_24h": 0.02, "total_volume": 120000000, "high_24h": 2670, "low_24h": 2630, "image": "https://assets.coingecko.com/coins/images/10481/small/Tether_Gold.png"},
+    {"id": "zcash", "symbol": "zec", "name": "Zcash", "current_price": 52.0, "market_cap": 850000000, "market_cap_rank": 22, "price_change_percentage_24h": 0.5, "total_volume": 95000000, "high_24h": 54, "low_24h": 50, "image": "https://assets.coingecko.com/coins/images/486/small/circle-zcash-color.png"},
+    {"id": "kaspa", "symbol": "kas", "name": "Kaspa", "current_price": 0.14, "market_cap": 3500000000, "market_cap_rank": 23, "price_change_percentage_24h": 1.2, "total_volume": 110000000, "high_24h": 0.15, "low_24h": 0.13, "image": "https://assets.coingecko.com/coins/images/25751/small/kaspa-icon-exchanges.png"},
+    {"id": "injective-protocol", "symbol": "inj", "name": "Injective", "current_price": 24.5, "market_cap": 2400000000, "market_cap_rank": 24, "price_change_percentage_24h": 1.5, "total_volume": 180000000, "high_24h": 25.2, "low_24h": 23.8, "image": "https://assets.coingecko.com/coins/images/12882/small/Secondary_Symbol.png"},
 ]
 
 BINANCE_SYMBOLS = [
     "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "USDCUSDT", "DOGEUSDT",
     "ADAUSDT", "TRXUSDT", "AVAXUSDT", "LINKUSDT", "DOTUSDT", "MATICUSDT", "SHIBUSDT",
-    "LTCUSDT", "UNIUSDT", "PEPEUSDT", "APTUSDT", "NEARUSDT",
+    "LTCUSDT", "UNIUSDT", "PEPEUSDT", "APTUSDT", "NEARUSDT", "ZECUSDT", "INJUSDT",
+    "PAXGUSDT", "TRBUSDT", "STRKUSDT",
 ]
 
 
 async def _fetch_binance_prices() -> dict:
-    try:
-        async with httpx.AsyncClient(timeout=5) as c:
-            r = await c.get(
-                "https://api.binance.com/api/v3/ticker/24hr",
-                params={"symbols": json.dumps(BINANCE_SYMBOLS)},
-            )
-            if r.status_code != 200:
-                return {}
-            return {item.get("symbol"): item for item in (r.json() or []) if item.get("symbol")}
-    except Exception as e:
-        logger.warning(f"Binance markets error {e}")
-        return {}
+    for base in ("https://data-api.binance.vision/api/v3", "https://api.binance.com/api/v3"):
+        try:
+            async with httpx.AsyncClient(timeout=5) as c:
+                r = await c.get(
+                    f"{base}/ticker/24hr",
+                    params={"symbols": json.dumps(BINANCE_SYMBOLS)},
+                )
+                if r.status_code != 200:
+                    continue
+                return {item.get("symbol"): item for item in (r.json() or []) if item.get("symbol")}
+        except Exception as e:
+            logger.warning(f"Binance markets error {e}")
+    return {}
 
 
 async def fetch_markets(allow_network: bool = True) -> List[dict]:
     now = datetime.now(timezone.utc).timestamp()
     cached = _CACHE.get("markets")
-    if cached and now - cached["ts"] < 6:
+    if cached and now - cached["ts"] < 5:
         return cached["data"]
     if not allow_network:
         return cached["data"] if cached else FALLBACK_MARKETS
@@ -1379,10 +1378,28 @@ async def fetch_markets(allow_network: bool = True) -> List[dict]:
                 base_list = r.json()
     except Exception as e:
         logger.warning(f"CoinGecko markets error {e}")
-    binance_map = await _fetch_binance_prices()
-    if binance_map:
-        for m in base_list:
-            pair_key = f"{m.get('symbol', '').upper()}USDT"
+
+    # Overlay live MEXC + Binance cached prices first
+    live_merged = get_cached_exchange_prices()
+    binance_map = {} if live_merged else await _fetch_binance_prices()
+
+    seen_syms = set()
+    for m in base_list:
+        sym = str(m.get("symbol") or "").upper()
+        seen_syms.add(sym)
+        if sym in live_merged:
+            t = live_merged[sym]
+            if float(t.get("price") or 0) > 0:
+                m["current_price"] = float(t["price"])
+                m["price_change_percentage_24h"] = round(float(t.get("change24h") or 0), 2)
+                if float(t.get("high") or 0) > 0:
+                    m["high_24h"] = float(t["high"])
+                if float(t.get("low") or 0) > 0:
+                    m["low_24h"] = float(t["low"])
+                if float(t.get("volume") or 0) > 0:
+                    m["total_volume"] = float(t["volume"])
+        elif binance_map:
+            pair_key = f"{sym}USDT"
             t = binance_map.get(pair_key)
             if t and float(t.get("lastPrice") or 0) > 0:
                 m["current_price"] = float(t["lastPrice"])
@@ -1395,6 +1412,25 @@ async def fetch_markets(allow_network: bool = True) -> List[dict]:
                 m["low_24h"] = float(t["lowPrice"])
             if t and float(t.get("quoteVolume") or 0) > 0:
                 m["total_volume"] = float(t["quoteVolume"])
+
+    # Append MEXC-only popular coins (XAUT, ZEC, KAS, TRB, STRK, INJ, etc.) if missing from CoinGecko top 100
+    for extra_sym in ("XAUT", "ZEC", "KAS", "STRK", "TRB", "INJ"):
+        if extra_sym not in seen_syms and extra_sym in live_merged:
+            t = live_merged[extra_sym]
+            base_list.append({
+                "id": extra_sym.lower(),
+                "symbol": extra_sym.lower(),
+                "name": "GOLD(XAUT)" if extra_sym == "XAUT" else extra_sym,
+                "current_price": float(t.get("price") or 0),
+                "market_cap": 0,
+                "market_cap_rank": 101,
+                "price_change_percentage_24h": float(t.get("change24h") or 0),
+                "total_volume": float(t.get("volume") or 0),
+                "high_24h": float(t.get("high") or t.get("price") or 0),
+                "low_24h": float(t.get("low") or t.get("price") or 0),
+                "image": t.get("image") or "",
+            })
+
     _CACHE["markets"] = {"ts": now, "data": base_list}
     return base_list
 
@@ -1448,257 +1484,8 @@ async def fetch_ohlc(coin_id: str, days: int) -> List[list]:
     return data
 
 
-# ================================================================== MEXC HOME FEED
-_MEXC_FEED_CACHE = {"ts": 0.0, "payload": None}
-MEXC_FEED_TTL = 45.0
-
-
-def _strip_html(raw: str) -> str:
-    clean = re.sub(r"<[^>]+>", " ", unescape(raw or ""))
-    return re.sub(r"\s+", " ", clean).strip()
-
-
-def _parse_rss_or_atom(xml_text: str, limit: int = 8) -> List[dict]:
-    items = []
-    if not xml_text or "<" not in xml_text:
-        return items
-    try:
-        root = ET.fromstring(xml_text)
-    except Exception:
-        return items
-
-    for el in root.iter():
-        tag = el.tag.split("}")[-1].lower()
-        if tag not in ("item", "entry"):
-            continue
-        title = ""
-        summary = ""
-        pub_date = ""
-        for child in el:
-            ctag = child.tag.split("}")[-1].lower()
-            txt = "".join(child.itertext()).strip()
-            if ctag == "title" and not title:
-                title = _strip_html(txt)
-            elif ctag in ("description", "summary", "content") and not summary:
-                summary = _strip_html(txt)[:180]
-            elif ctag in ("pubdate", "published", "updated") and not pub_date:
-                pub_date = txt[:16]
-        if title:
-            items.append({
-                "title": title,
-                "summary": summary or "تحديث منشور عبر قنوات MEXC الرسمية.",
-                "time": pub_date or "مباشر",
-            })
-        if len(items) >= limit:
-            break
-    return items
-
-
-@api_router.get("/mexc/home-feed")
-async def mexc_home_feed():
-    now = time.time()
-    if _MEXC_FEED_CACHE["payload"] and (now - _MEXC_FEED_CACHE["ts"]) < MEXC_FEED_TTL:
-        return _MEXC_FEED_CACHE["payload"]
-
-    tickers = []
-    listings = []
-    articles = []
-    seen_titles = set()
-
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept": "application/json, text/html, application/xhtml+xml, application/xml;q=0.9, */*;q=0.8",
-        "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
-        "Referer": "https://www.mexc.com/",
-    }
-
-    def add_news_article(
-        title: str,
-        summary: str = "",
-        time_label: str = "مباشر",
-        category: str = "news",
-        tag: str = "ترند",
-        badge_ar: str = "أخبار",
-        badge_en: str = "NEWS",
-        pair: str = "BTC",
-        target: str = "/markets",
-    ):
-        t = _strip_html(title)
-        if not t or t.lower() in seen_titles:
-            return
-        seen_titles.add(t.lower())
-        s_txt = _strip_html(summary) or "تحديث مباشر من قنوات وأسواق MEXC."
-        articles.append({
-            "id": f"mexc-art-{uuid.uuid4().hex[:8]}",
-            "category": category,
-            "tag": tag,
-            "timeAr": time_label,
-            "timeEn": time_label,
-            "badgeAr": badge_ar,
-            "badgeEn": badge_en,
-            "titleAr": t,
-            "titleEn": t,
-            "summaryAr": s_txt,
-            "summaryEn": s_txt,
-            "pair": pair,
-            "target": target,
-        })
-        tickers.append({
-            "id": f"mexc-tk-{uuid.uuid4().hex[:8]}",
-            "textAr": t,
-            "textEn": t,
-            "target": target,
-        })
-
-    async with httpx.AsyncClient(timeout=8.0, headers=headers, follow_redirects=True) as client:
-        for url in [
-            "https://www.mexc.com/api/platform/support/v2/announcements?page=1&limit=10",
-            "https://www.mexc.com/support/api/v1/announcements?page=1&limit=10",
-        ]:
-            try:
-                resp = await client.get(url)
-                if resp.status_code == 200:
-                    data_json = resp.json()
-                    raw_items = (
-                        (data_json.get("data") or {}).get("list")
-                        or (data_json.get("data") or {}).get("items")
-                        or (data_json.get("data") if isinstance(data_json.get("data"), list) else [])
-                        or []
-                    )
-                    if isinstance(raw_items, list):
-                        for idx, item in enumerate(raw_items[:6]):
-                            title = str((item or {}).get("title") or (item or {}).get("name") or "").strip()
-                            if not title:
-                                continue
-                            is_notice = any(k in title.lower() for k in ("notice", "delist", "maintenance", "إشعار", "صيانة"))
-                            add_news_article(
-                                title=title,
-                                summary=str((item or {}).get("summary") or "إعلان منشور في مركز إعلانات MEXC."),
-                                time_label="مباشر",
-                                category="notices" if is_notice else "news",
-                                tag="ترند" if idx < 2 else ("الأحدث" if idx < 4 else "مميز"),
-                                badge_ar="إشعارات" if is_notice else "أخبار",
-                                badge_en="NOTICES" if is_notice else "NEWS",
-                                pair="BTC",
-                                target="/markets",
-                            )
-                    if articles:
-                        break
-            except Exception:
-                continue
-
-        if not articles:
-            for feed_url in [
-                "https://blog.mexc.com/feed/",
-                "https://www.mexc.com/announcements/rss",
-                "https://www.mexc.com/support/rss",
-            ]:
-                try:
-                    f_resp = await client.get(feed_url)
-                    if f_resp.status_code == 200 and f_resp.text:
-                        parsed = _parse_rss_or_atom(f_resp.text, limit=6)
-                        for idx, p in enumerate(parsed):
-                            add_news_article(
-                                title=p["title"],
-                                summary=p["summary"],
-                                time_label=p["time"],
-                                category="news",
-                                tag="ترند" if idx < 2 else ("الأحدث" if idx < 4 else "مميز"),
-                                badge_ar="أخبار",
-                                badge_en="NEWS",
-                                pair="BTC",
-                                target="/markets",
-                            )
-                        if articles:
-                            break
-                except Exception:
-                    continue
-
-        try:
-            t_resp = await client.get("https://api.mexc.com/api/v3/ticker/24hr")
-            if t_resp.status_code == 200 and isinstance(t_resp.json(), list):
-                usdt_pairs = [
-                    x for x in t_resp.json()
-                    if str((x or {}).get("symbol", "")).endswith("USDT")
-                    and float((x or {}).get("lastPrice") or 0) > 0
-                ]
-                top_movers = sorted(
-                    usdt_pairs,
-                    key=lambda x: abs(float((x or {}).get("priceChangePercent") or 0)),
-                    reverse=True,
-                )[:6]
-
-                for idx, item in enumerate(top_movers[:3]):
-                    sym = str(item["symbol"]).replace("USDT", "")
-                    pct = float(item.get("priceChangePercent") or 0)
-                    listings.append({
-                        "id": f"mexc-lst-{idx}",
-                        "pair": f"{sym}/USDT",
-                        "chg": f"+{pct:.2f}%" if pct >= 0 else f"{pct:.2f}%",
-                        "isUp": pct >= 0,
-                        "target": f"/spot?symbol={sym}",
-                    })
-
-                for idx, item in enumerate(top_movers[:4]):
-                    sym = str(item["symbol"]).replace("USDT", "")
-                    pct = float(item.get("priceChangePercent") or 0)
-                    price = float(item.get("lastPrice") or 0)
-                    vol = float(item.get("quoteVolume") or 0)
-                    sign = "+" if pct >= 0 else ""
-                    headline = f"حركة زوج {sym}/USDT ({sign}{pct:.2f}%) عند السعر {price:g}"
-                    add_news_article(
-                        title=headline,
-                        summary=f"حجم التداول خلال 24 ساعة بلغ {vol:,.0f} USDT على زوج {sym}/USDT.",
-                        time_label="24h",
-                        category="listings" if idx == 0 else "news",
-                        tag="الأحدث" if idx % 2 == 1 else "ترند",
-                        badge_ar="إدراجات" if idx == 0 else "أخبار",
-                        badge_en="LISTINGS" if idx == 0 else "NEWS",
-                        pair=sym if sym in {"BTC", "ETH", "SOL", "BNB", "XRP", "DOGE"} else "BTC",
-                        target=f"/spot?symbol={sym}",
-                    )
-        except Exception:
-            pass
-
-    if not listings:
-        listings = [
-            {"id": "mexc-lst-1", "pair": "BTC/USDT", "chg": "+2.15%", "isUp": True, "target": "/spot?symbol=BTC"},
-            {"id": "mexc-lst-2", "pair": "ETH/USDT", "chg": "+1.80%", "isUp": True, "target": "/spot?symbol=ETH"},
-            {"id": "mexc-lst-3", "pair": "SOL/USDT", "chg": "+4.10%", "isUp": True, "target": "/spot?symbol=SOL"},
-        ]
-
-    if not articles:
-        add_news_article(
-            title="متابعة حركة الأزواج الفورية والسيولة اليومية",
-            summary="عرض مستمر لأبرز تحركات الأزواج والتنبيهات في الصفحة الرئيسية.",
-            time_label="مباشر",
-            category="news",
-            tag="ترند",
-            badge_ar="أخبار",
-            badge_en="NEWS",
-            pair="BTC",
-            target="/futures?symbol=BTC",
-        )
-        add_news_article(
-            title="تنبيهات النظام وتحديثات السوق",
-            summary="متابعة الإشعارات الفورية وأحدث الإدراجات من مكان واحد.",
-            time_label="إشعار",
-            category="notices",
-            tag="مميز",
-            badge_ar="إشعارات",
-            badge_en="NOTICES",
-            pair="ETH",
-            target="/markets",
-        )
-
-    payload = {
-        "tickers": tickers,
-        "listings": listings,
-        "articles": articles,
-    }
-    _MEXC_FEED_CACHE["ts"] = now
-    _MEXC_FEED_CACHE["payload"] = payload
-    return payload
+# ================================================================== MOUNT LIVE MEXC + BINANCE ROUTER
+api_router.include_router(create_mexc_router())
 
 
 # ================================================================== AUTH ROUTES
@@ -1945,6 +1732,9 @@ async def wallet(user: dict = Depends(get_current_user)):
     rate = await get_sar_rate()
     markets = await fetch_markets(allow_network=False)
     price_map = {m["symbol"].upper(): float(m["current_price"] or 0) for m in markets}
+    for sym, t in get_cached_exchange_prices().items():
+        if float(t.get("price") or 0) > 0:
+            price_map[sym] = float(t["price"])
     price_map["USDT"] = 1.0
     price_map["SAR"] = round(1.0 / rate, 8)
     total_usdt = 0.0
@@ -2241,7 +2031,6 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
     spot_bal = float(spot.get(cur, 0.0) or 0.0)
 
     if withdrawable_display_enabled:
-        # Profit-Only Withdrawal Enforcement when withdrawable window is enabled for this user
         if amt > avail_withdrawable + 1e-9:
             raise HTTPException(
                 status_code=400,
@@ -2253,7 +2042,6 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
         if total_avail + 1e-9 < amt:
             raise HTTPException(status_code=400, detail=f"الرصيد المتاح لعملة {cur} غير كافٍ")
 
-        # Deduct from spot first, then overflow from futures if needed
         if spot_bal >= amt:
             spot[cur] = round(max(0.0, spot_bal - amt), 8)
         else:
@@ -2263,7 +2051,6 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
 
         raw_withdrawable[cur] = round(max(0.0, float(raw_withdrawable.get(cur, 0.0) or 0.0) - amt), 8)
     else:
-        # Standard withdrawal behavior when withdrawable profit window is disabled
         if spot_bal + 1e-9 < amt:
             raise HTTPException(status_code=400, detail=f"رصيد {cur} الفوري غير كافٍ")
         spot[cur] = round(max(0.0, spot_bal - amt), 8)
@@ -2296,7 +2083,6 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
     admin_note = ""
     processed_at = None
 
-    # Optional automatic on-chain payout via MEXC API if explicitly enabled in environment
     if not is_bank and AUTO_CRYPTO_PAYOUT_ENABLED and MEXC_API_KEY and MEXC_API_SECRET:
         try:
             mexc_res = await execute_mexc_withdraw(cur, net_val, addr, amt)
@@ -2423,6 +2209,7 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     is_sar_quote = quote_sym == "SAR"
     rate = await get_sar_rate()
 
+    live_merged = get_cached_exchange_prices()
     markets = await fetch_markets(allow_network=False)
     coin = next((m for m in markets if m["symbol"].upper() == base_sym), None)
     explicit_price = (
@@ -2432,6 +2219,9 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     )
     if explicit_price is not None:
         price = float(explicit_price)
+    elif base_sym in live_merged and float(live_merged[base_sym].get("price") or 0) > 0:
+        raw_usd = float(live_merged[base_sym]["price"])
+        price = round(raw_usd * rate, 4) if is_sar_quote else raw_usd
     elif coin and float(coin.get("current_price") or 0) > 0:
         raw_usd = float(coin["current_price"])
         price = round(raw_usd * rate, 4) if is_sar_quote else raw_usd
@@ -2473,7 +2263,6 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
             spot[quote_sym] = round(max(0.0, quote_bal - cost), 8)
             spot[base_sym] = round(coin_bal + qty, 8)
 
-            # Track weighted average cost basis so only true Spot profits become withdrawable
             cost_usd = (cost / rate) if is_sar_quote else cost
             prev_basis = spot_cost_basis.get(base_sym) or {"qty": 0.0, "cost_usdt": 0.0}
             spot_cost_basis[base_sym] = {
@@ -2486,7 +2275,6 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
             spot[base_sym] = round(max(0.0, coin_bal - qty), 8)
             spot[quote_sym] = round(quote_bal + cost, 8)
 
-            # Realize Spot profit/loss against cost basis
             prev_basis = spot_cost_basis.get(base_sym) or {"qty": 0.0, "cost_usdt": 0.0}
             prev_q = float(prev_basis.get("qty", 0.0))
             prev_c = float(prev_basis.get("cost_usdt", 0.0))
@@ -2813,10 +2601,15 @@ async def lock_profit_now(
     pair_str = str(pos.get("pair") or "BTC/USDT")
     quote_sym = pair_str.split("/")[1].upper() if "/" in pair_str else "USDT"
     rate = await get_sar_rate()
+    sym_up = (pos["symbol"] or "").upper()
+    live_merged = get_cached_exchange_prices()
     markets = await fetch_markets(allow_network=False)
-    coin = next((m for m in markets if m["symbol"].upper() == (pos["symbol"] or "").upper()), None)
+    coin = next((m for m in markets if m["symbol"].upper() == sym_up), None)
     if body.close_price and float(body.close_price) > 0:
         close_price = float(body.close_price)
+    elif sym_up in live_merged and float(live_merged[sym_up].get("price") or 0) > 0:
+        raw_usd = float(live_merged[sym_up]["price"])
+        close_price = round(raw_usd * rate, 4) if quote_sym == "SAR" else raw_usd
     elif coin and float(coin.get("current_price") or 0) > 0:
         raw_usd = float(coin["current_price"])
         close_price = round(raw_usd * rate, 4) if quote_sym == "SAR" else raw_usd
@@ -2902,7 +2695,6 @@ async def _settle_position_close(
         closed_margin = round(float(calc["closed_margin"] or 0.0), 8)
 
         if pnl_val > 0:
-            # Return trading margin to Futures wallet; send realized profit directly to Spot + Withdrawable Profit!
             futures[quote_sym] = round(max(0.0, float(futures.get(quote_sym, 0.0) or 0.0) + closed_margin), 8)
             spot[quote_sym] = round(max(0.0, float(spot.get(quote_sym, 0.0) or 0.0) + pnl_val), 8)
             raw_withdrawable[quote_sym] = round(
@@ -2910,7 +2702,6 @@ async def _settle_position_close(
             )
             withdrawable_profit_added = pnl_val
         else:
-            # On loss/liquidation: return remaining margin (if any) to Futures; losses consume trading credit first
             futures[quote_sym] = round(max(0.0, float(futures.get(quote_sym, 0.0) or 0.0) + calc["returned"]), 8)
             loss_abs = abs(pnl_val)
             if loss_abs > 0:
@@ -3010,10 +2801,15 @@ async def close_position(
     pair_str = str(pos.get("pair") or "BTC/USDT")
     quote_sym = pair_str.split("/")[1].upper() if "/" in pair_str else "USDT"
     rate = await get_sar_rate()
+    sym_up = (pos["symbol"] or "").upper()
+    live_merged = get_cached_exchange_prices()
     markets = await fetch_markets(allow_network=False)
-    coin = next((m for m in markets if m["symbol"].upper() == (pos["symbol"] or "").upper()), None)
+    coin = next((m for m in markets if m["symbol"].upper() == sym_up), None)
     if body and body.close_price and float(body.close_price) > 0:
         close_price = float(body.close_price)
+    elif sym_up in live_merged and float(live_merged[sym_up].get("price") or 0) > 0:
+        raw_usd = float(live_merged[sym_up]["price"])
+        close_price = round(raw_usd * rate, 4) if quote_sym == "SAR" else raw_usd
     elif coin and float(coin.get("current_price") or 0) > 0:
         raw_usd = float(coin["current_price"])
         close_price = round(raw_usd * rate, 4) if quote_sym == "SAR" else raw_usd
@@ -3039,14 +2835,21 @@ async def close_position(
 
 async def futures_engine_watcher():
     while True:
-        await asyncio.sleep(5)
+        await asyncio.sleep(4)
         try:
-            markets = await fetch_markets(allow_network=True)
+            live_merged = get_cached_exchange_prices()
             price_usd_map = {
-                str(m.get("symbol") or "").upper(): float(m.get("current_price") or 0)
-                for m in (markets or [])
-                if float(m.get("current_price") or 0) > 0
+                sym: float(t.get("price") or 0)
+                for sym, t in live_merged.items()
+                if float(t.get("price") or 0) > 0
             }
+            if not price_usd_map:
+                markets = await fetch_markets(allow_network=True)
+                price_usd_map = {
+                    str(m.get("symbol") or "").upper(): float(m.get("current_price") or 0)
+                    for m in (markets or [])
+                    if float(m.get("current_price") or 0) > 0
+                }
             if not price_usd_map:
                 continue
 
@@ -3573,7 +3376,6 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         if b_type == "withdrawable":
             raw_withdrawable[cur] = round(max(0.0, float(raw_withdrawable.get(cur, 0) or 0) + delta), 8)
         else:
-            # Trading balance added by admin is locked for trading (profits earned from it are withdrawable)
             if delta > 0:
                 trading_credit[cur] = round(max(0.0, float(trading_credit.get(cur, 0) or 0) + delta), 8)
         balances_changed = True
@@ -3782,7 +3584,6 @@ async def admin_process_withdrawal(
         if new_status not in ("completed", "rejected"):
             raise HTTPException(status_code=400, detail="الحالة يجب أن تكون completed أو rejected")
 
-    # Refund withdrawable profit balance automatically when rejected
     if new_status == "rejected":
         cur = str(rec.get("currency") or "USDT").strip().upper()
         amt = float(rec.get("amount") or 0.0)
@@ -4259,6 +4060,10 @@ _FUTURES_TASK: Optional[asyncio.Task] = None
 async def startup():
     global _SIM_TASK, _FUTURES_TASK
     try:
+        start_mexc_live_sync(ws_manager)
+    except Exception as exc:
+        logger.warning(f"MEXC live sync startup warning: {exc}")
+    try:
         await ensure_schema()
         await get_settings()
         admin_email = os.environ.get("ADMIN_EMAIL", "admin@aurax.io").lower()
@@ -4318,6 +4123,7 @@ async def startup():
 @app.on_event("shutdown")
 async def shutdown():
     global _POOL, _SIM_TASK, _FUTURES_TASK
+    stop_mexc_live_sync()
     for task in (_SIM_TASK, _FUTURES_TASK):
         if task and not task.done():
             task.cancel()

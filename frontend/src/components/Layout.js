@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { useCrypto } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
 import BottomNav from "./BottomNav";
@@ -41,6 +42,8 @@ export function useThemeMode() {
 export default function Layout({ children }) {
   const { isEn } = useAuth();
   const { markets = [] } = useCrypto();
+  const location = useLocation();
+  const hideBottomNav = location.pathname.startsWith("/chart");
 
   useEffect(() => {
     const baseUrl = process.env.REACT_APP_BACKEND_URL || window.location.origin;
@@ -88,9 +91,13 @@ export default function Layout({ children }) {
   }, [isEn, markets.length]);
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[var(--ax-bg)] text-[var(--ax-text)] pb-16 md:pb-0">
+    <div
+      className={`min-h-[100dvh] flex flex-col bg-[var(--ax-bg)] text-[var(--ax-text)] ${
+        hideBottomNav ? "" : "pb-16 md:pb-0"
+      }`}
+    >
       <main className="flex-1">{children}</main>
-      <BottomNav />
+      {!hideBottomNav && <BottomNav />}
     </div>
   );
 }

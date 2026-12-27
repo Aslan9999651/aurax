@@ -4,26 +4,35 @@ import { useCrypto } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
 import {
   Search,
+  User,
+  Gift,
+  Headphones,
+  MessageSquare,
   Wallet,
   ArrowLeftRight,
-  Gift,
   Coins,
   Percent,
-  Calendar,
-  Users,
   Award,
   Flame,
   TrendingUp,
-  Newspaper,
+  Users,
   Sparkles,
   ChevronLeft,
   ChevronRight,
-  RefreshCw,
+  ChevronDown,
+  ChevronUp,
   Plus,
-  UserCheck,
   Bell,
-  Megaphone,
-  Rocket,
+  Star,
+  X,
+  ExternalLink,
+  RefreshCw,
+  Ticket,
+  Box,
+  Compass,
+  Zap,
+  SlidersHorizontal,
+  Send,
 } from "lucide-react";
 
 const BINANCE_REST_BASES = [
@@ -31,25 +40,78 @@ const BINANCE_REST_BASES = [
   "https://api.binance.com/api/v3",
 ];
 const BINANCE_WS_URL = "wss://stream.binance.com:9443/stream?streams=!miniTicker@arr";
+
 const API_BASE = String(
   process.env.REACT_APP_BACKEND_URL || process.env.REACT_APP_API_URL || ""
 ).replace(/\/$/, "");
 const MEXC_FEED_ENDPOINT = `${API_BASE}/api/mexc/home-feed`;
+const MEXC_TICKERS_ENDPOINT = `${API_BASE}/api/mexc/tickers`;
+
+function getBackendWsUrl() {
+  try {
+    if (API_BASE) {
+      return `${API_BASE.replace(/^http/i, "ws")}/api/ws`;
+    }
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${window.location.host}/api/ws`;
+  } catch {
+    return "";
+  }
+}
 
 const KNOWN_COIN_IMAGES = {
   BTC: "https://assets.coingecko.com/coins/images/1/small/bitcoin.png",
   ETH: "https://assets.coingecko.com/coins/images/279/small/ethereum.png",
+  XAUT: "https://assets.coingecko.com/coins/images/10481/small/Tether_Gold.png",
+  PAXG: "https://assets.coingecko.com/coins/images/9519/small/paxg.png",
+  ZEC: "https://assets.coingecko.com/coins/images/486/small/circle-zcash-color.png",
   SOL: "https://assets.coingecko.com/coins/images/4128/small/solana.png",
+  KAS: "https://assets.coingecko.com/coins/images/25751/small/kaspa-icon-exchanges.png",
   BNB: "https://assets.coingecko.com/coins/images/825/small/bnb-icon2_2x.png",
   XRP: "https://assets.coingecko.com/coins/images/44/small/xrp-symbol-white-128.png",
   DOGE: "https://assets.coingecko.com/coins/images/5/small/dogecoin.png",
+  USDC: "https://assets.coingecko.com/coins/images/6319/small/USD_Coin_icon.png",
+  TRB: "https://assets.coingecko.com/coins/images/9644/small/Blk_icon_current.png",
+  STRK: "https://assets.coingecko.com/coins/images/26433/small/starknet.png",
+  INJ: "https://assets.coingecko.com/coins/images/12882/small/Secondary_Symbol.png",
   ADA: "https://assets.coingecko.com/coins/images/975/small/cardano.png",
   AVAX: "https://assets.coingecko.com/coins/images/12559/small/Avalanche_Circle_RedWhite_Trans.png",
   LINK: "https://assets.coingecko.com/coins/images/877/small/chainlink-new-logo.png",
   SUI: "https://assets.coingecko.com/coins/images/26375/small/sui-ocean-square.png",
-  PAXG: "https://assets.coingecko.com/coins/images/9519/small/paxg.png",
-  NVDA: "https://assets.coingecko.com/coins/images/30980/small/nvda.png",
+  PEPE: "https://assets.coingecko.com/coins/images/29850/small/pepe-token.jpeg",
+  TRX: "https://assets.coingecko.com/coins/images/1094/small/tron-logo.png",
+  LTC: "https://assets.coingecko.com/coins/images/2/small/litecoin.png",
+  DOT: "https://assets.coingecko.com/coins/images/12171/small/polkadot.png",
+  NEAR: "https://assets.coingecko.com/coins/images/10365/small/near.jpg",
+  APT: "https://assets.coingecko.com/coins/images/26455/small/aptos_round.png",
+  UNI: "https://assets.coingecko.com/coins/images/12504/small/uniswap-logo.png",
 };
+
+const DISPLAY_PAIR_LABELS = {
+  XAUT: "GOLD(XAUT)",
+  PAXG: "GOLD(XAU)",
+};
+
+const HOT_FLAME_COINS = new Set(["BTC", "ETH", "XAUT", "PAXG", "ZEC", "SOL", "KAS", "INJ"]);
+
+const DEFAULT_WIDGETS = {
+  sentiment: true,
+  events: true,
+  promos: true,
+  markets: true,
+  news: true,
+};
+
+function loadJsonStorage(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 function resolveCoinImage(symbol, marketItem) {
   const fromMarket =
@@ -98,133 +160,27 @@ function CoinAvatar({ symbol, image, sizeClass = "w-7 h-7", textClass = "text-[1
   );
 }
 
-const FALLBACK_MEXC_TICKERS = [
-  {
-    id: "mexc-tk-1",
-    textAr: "إشعار: متابعة الإدراجات الجديدة وتنبيهات التداول الفوري والعقود",
-    textEn: "Notice: Live tracking for new listings, spot & futures alerts",
-    target: "/markets",
-  },
-  {
-    id: "mexc-tk-2",
-    textAr: "أخبار: تحديثات السيولة وحركة الأزواج الأكثر نشاطاً اليوم",
-    textEn: "News: Liquidity updates and most active pairs today",
-    target: "/futures?symbol=BTC",
-  },
-];
-
-const FALLBACK_MEXC_LISTINGS = [
-  {
-    id: "mexc-lst-1",
-    pair: "NEW1/USDT",
-    chg: "+14.20%",
-    isUp: true,
-    target: "/spot?symbol=BTC",
-  },
-  {
-    id: "mexc-lst-2",
-    pair: "NEW2/USDT",
-    chg: "+7.85%",
-    isUp: true,
-    target: "/spot?symbol=ETH",
-  },
-  {
-    id: "mexc-lst-3",
-    pair: "NEW3/USDT",
-    chg: "+3.40%",
-    isUp: true,
-    target: "/spot?symbol=SOL",
-  },
-];
-
-const FALLBACK_MEXC_ARTICLES = [
-  {
-    id: "mexc-n1",
-    category: "news",
-    tag: "ترند",
-    timeAr: "مباشر",
-    timeEn: "Live",
-    badgeAr: "أخبار",
-    badgeEn: "NEWS",
-    titleAr: "آخر أخبار السوق والسيولة على المنصة",
-    titleEn: "Latest platform market and liquidity updates",
-    summaryAr: "تغذية إخبارية وإعلانية متجددة داخل الصفحة الرئيسية.",
-    summaryEn: "Live news and announcements synced directly on Home.",
-    pair: "BTC",
-    target: "/futures?symbol=BTC",
-  },
-  {
-    id: "mexc-n2",
-    category: "listings",
-    tag: "الأحدث",
-    timeAr: "جديد",
-    timeEn: "New",
-    badgeAr: "إدراجات",
-    badgeEn: "LISTINGS",
-    titleAr: "أحدث الإدراجات وأزواج التداول الجديدة",
-    titleEn: "Latest token listings and newly added trading pairs",
-    summaryAr: "استعراض سريع للأصول المضافة حديثاً وحركتها اللحظية.",
-    summaryEn: "Quick view of newly added assets and their live momentum.",
-    pair: "ETH",
-    target: "/spot?symbol=ETH",
-  },
-  {
-    id: "mexc-n3",
-    category: "notices",
-    tag: "مميز",
-    timeAr: "إشعار",
-    timeEn: "Notice",
-    badgeAr: "إشعارات",
-    badgeEn: "NOTICES",
-    titleAr: "إشعارات النظام وحملات التداول والإعلانات الرسمية",
-    titleEn: "Official notices, trading campaigns, and system alerts",
-    summaryAr: "تنبيهات مستمرة في الشريط المتحرك وفي تبويب الإشعارات.",
-    summaryEn: "Continuous alerts in the moving bar and Notices tab.",
-    pair: "SOL",
-    target: "/futures?symbol=SOL",
-  },
-];
-
-const LAUNCH_BANNERS = [
-  {
-    id: "lp-1",
-    titleAr: "أسعار ومؤشرات لحظية + أخبار وإشعارات مباشرة",
-    titleEn: "Live Market Prices & Indicators + Real-Time News & Notices",
-    subAr: "تنفيذ سريع ومراقبة فورية من مكان واحد",
-    subEn: "Fast execution and real-time tracking in one view",
-    step: "1/2",
-    target: "/futures?symbol=BTC",
-  },
-  {
-    id: "lp-2",
-    titleAr: "الإدراجات الجديدة وتنبيهات السوق المباشرة",
-    titleEn: "New Listings & Direct Market Alerts",
-    subAr: "انتقل مباشرة إلى السوق أو افتح صفقتك الفورية",
-    subEn: "Jump directly to Markets or open your spot trade",
-    step: "2/2",
-    target: "/markets",
-  },
-];
-
 function formatPrice(val) {
   const n = Number(val || 0);
   if (!Number.isFinite(n) || n <= 0) return "0.00";
   if (n >= 1000) {
     return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
-  if (n >= 1) return n.toFixed(2);
-  if (n >= 0.01) return n.toFixed(4);
+  if (n >= 10) return n.toFixed(2);
+  if (n >= 1) return n.toFixed(4).replace(/0+$/, "").replace(/\.$/, ".00");
+  if (n >= 0.01) return n.toFixed(5).replace(/0+$/, "");
   return n.toFixed(6);
 }
 
 function formatSignedPct(val) {
   const n = Number(val || 0);
   const safe = Number.isFinite(n) ? n : 0;
-  const sign = safe >= 0 ? "+" : "-";
+  if (Math.abs(safe) < 0.005) return "0.00%";
+  const sign = safe > 0 ? "+" : "-";
   return `${sign}${Math.abs(safe).toFixed(2)}%`;
 }
 
-function buildWavePath(history = [], changePct = 0, width = 86, height = 24) {
+function buildWavePath(history = [], changePct = 0, width = 72, height = 22) {
   const pts = Array.isArray(history) && history.length >= 2 ? history.slice(-16) : [];
   const pct = Number(changePct || 0);
   const baseSeries =
@@ -232,11 +188,11 @@ function buildWavePath(history = [], changePct = 0, width = 86, height = 24) {
       ? pts
       : [
           100,
-          100 + pct * 0.2,
-          100 + pct * 0.45,
-          100 + pct * 0.35,
-          100 + pct * 0.72,
-          100 + pct * 0.62,
+          100 + pct * 0.15,
+          100 + pct * 0.4,
+          100 + pct * 0.28,
+          100 + pct * 0.65,
+          100 + pct * 0.52,
           100 + pct,
         ];
   const minV = Math.min(...baseSeries);
@@ -253,14 +209,15 @@ function buildWavePath(history = [], changePct = 0, width = 86, height = 24) {
     .join(" ");
 }
 
-function SparkWave({ history, changePct, width = 84, height = 24 }) {
+function SparkWave({ history, changePct, width = 72, height = 20 }) {
   const pct = Number(changePct || 0);
-  const isPos = pct >= 0;
-  const strokeColor = isPos ? "#16C784" : "#EA3943";
+  const strokeColor =
+    Math.abs(pct) < 0.005
+      ? "var(--ax-text3)"
+      : pct > 0
+      ? "var(--ax-green, #16C784)"
+      : "var(--ax-red, #EA3943)";
   const d = buildWavePath(history, pct, width, height);
-  const lastPt = d.split(" ").pop()?.split(",") || [width, height / 2];
-  const lx = Number(lastPt[0]) || width;
-  const ly = Number(lastPt[1]) || height / 2;
 
   return (
     <svg
@@ -274,32 +231,25 @@ function SparkWave({ history, changePct, width = 84, height = 24 }) {
         d={d}
         fill="none"
         stroke={strokeColor}
-        strokeWidth="2.2"
+        strokeWidth="1.9"
         strokeLinecap="round"
         strokeLinejoin="round"
         style={{ transition: "stroke 220ms ease" }}
-      />
-      <circle
-        cx={lx}
-        cy={ly}
-        r="2.8"
-        fill={strokeColor}
-        style={{ transition: "cx 220ms ease, cy 220ms ease, fill 220ms ease" }}
       />
     </svg>
   );
 }
 
-function SentimentGauge({ pct = 50, isEn = false }) {
-  const [animatedPct, setAnimatedPct] = useState(50);
-  const animatedPctRef = useRef(50);
+function SentimentGauge({ pct = 71, isEn = false }) {
+  const [animatedPct, setAnimatedPct] = useState(pct);
+  const animatedPctRef = useRef(pct);
 
   useEffect(() => {
-    const target = Math.max(5, Math.min(98, Math.round(Number(pct) || 0)));
+    const target = Math.max(5, Math.min(98, Math.round(Number(pct) || 50)));
     let rafId = null;
     const startVal = animatedPctRef.current;
     const delta = target - startVal;
-    const duration = 450;
+    const duration = 420;
     const startTime = performance.now();
 
     const step = (now) => {
@@ -320,7 +270,7 @@ function SentimentGauge({ pct = 50, isEn = false }) {
   }, [pct]);
 
   const isBull = animatedPct >= 50;
-  const accent = isBull ? "#16C784" : "#EA3943";
+  const accent = isBull ? "var(--ax-green, #16C784)" : "var(--ax-red, #EA3943)";
   const labelText = isBull
     ? isEn
       ? "Bullish Sentiment"
@@ -329,28 +279,29 @@ function SentimentGauge({ pct = 50, isEn = false }) {
     ? "Bearish Sentiment"
     : "معنويات هابطة";
 
-  const r = 40;
-  const cx = 52;
-  const cy = 48;
+  const r = 42;
+  const cx = 56;
+  const cy = 50;
   const arcLen = Math.PI * r;
   const dashOffset = arcLen * (1 - animatedPct / 100);
 
   return (
     <div className="flex flex-col items-center justify-center shrink-0 select-none">
-      <div className="relative w-[104px] h-[56px] flex items-end justify-center">
-        <svg width="104" height="56" viewBox="0 0 104 56" className="overflow-visible">
+      <div className="relative w-[112px] h-[58px] flex items-end justify-center">
+        <svg width="112" height="58" viewBox="0 0 112 58" className="overflow-visible">
           <path
             d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
             fill="none"
-            stroke="rgba(255,255,255,0.12)"
-            strokeWidth="6.5"
+            stroke="var(--ax-border)"
+            strokeWidth="6"
             strokeLinecap="round"
+            opacity="0.7"
           />
           <path
             d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`}
             fill="none"
             stroke={accent}
-            strokeWidth="6.5"
+            strokeWidth="6"
             strokeLinecap="round"
             strokeDasharray={arcLen}
             strokeDashoffset={dashOffset}
@@ -363,46 +314,150 @@ function SentimentGauge({ pct = 50, isEn = false }) {
         </svg>
         <span
           dir="ltr"
-          style={{ color: accent, transition: "color 240ms ease" }}
-          className="absolute inset-x-0 bottom-1 text-center text-base font-extrabold mono leading-none"
+          style={{ color: accent }}
+          className="absolute inset-x-0 bottom-2 text-center text-base font-extrabold mono leading-none"
         >
           {animatedPct}%
         </span>
       </div>
-      <span
-        style={{ color: accent, transition: "color 240ms ease" }}
-        className="text-[11px] font-extrabold mt-0.5 leading-tight"
-      >
+      <span className="text-[11px] font-bold text-[var(--ax-text3)] -mt-1 leading-tight">
         {labelText}
       </span>
     </div>
   );
 }
 
+const FALLBACK_TICKERS = [
+  {
+    id: "tk-init-1",
+    textAr: "نشاط حاملي البيتكوين طويلي الأجل يسجل مستويات قياسية مع متابعة فورية لسيولة MEXC و Binance",
+    textEn: "Long-term BTC holder activity hits elevated levels with live MEXC & Binance sync",
+    target: "/futures?symbol=BTC",
+  },
+];
+
+const FALLBACK_LISTINGS = [
+  { id: "lst-1", symbol: "TRB", pair: "TRB/USDT", chg: "0.00%", isUp: true, target: "/spot?symbol=TRB" },
+  { id: "lst-2", symbol: "INJ", pair: "INJ/USDT", chg: "+0.54%", isUp: true, target: "/spot?symbol=INJ" },
+  { id: "lst-3", symbol: "KAS", pair: "KAS/USDT", chg: "+1.15%", isUp: true, target: "/spot?symbol=KAS" },
+];
+
 export default function Home() {
   const { markets = [], preferredCurrency, isSar, convertVal, fmtVal } = useCrypto();
   const { user, isEn } = useAuth();
   const navigate = useNavigate();
 
+  const newsSectionRef = useRef(null);
+
+  // Core UI state
   const [searchQuery, setSearchQuery] = useState("");
   const [hideBalance, setHideBalance] = useState(false);
-  const [binanceMap, setBinanceMap] = useState({});
   const [refreshing, setRefreshing] = useState(false);
-  const [bannerIdx, setBannerIdx] = useState(0);
-  const [tickerSubTab, setTickerSubTab] = useState("trending");
-  const [tickerMode, setTickerMode] = useState("spot");
-  const [feedSection, setFeedSection] = useState("news");
-  const [newsFilter, setNewsFilter] = useState("ترند");
+  const [quickPage, setQuickPage] = useState(0);
+  const [listingPage, setListingPage] = useState(0);
+  const [hotIdx, setHotIdx] = useState(0);
+  const [tickerBarIdx, setTickerBarIdx] = useState(0);
+  const [showBreakingBar, setShowBreakingBar] = useState(true);
 
-  const [mexcTickers, setMexcTickers] = useState(FALLBACK_MEXC_TICKERS);
-  const [mexcListings, setMexcListings] = useState(FALLBACK_MEXC_LISTINGS);
-  const [mexcArticles, setMexcArticles] = useState(FALLBACK_MEXC_ARTICLES);
+  // Market table tabs
+  const [marketCategory, setMarketCategory] = useState("trending");
+  const [marketMode, setMarketMode] = useState("spot");
+  const [showAllRows, setShowAllRows] = useState(false);
+  const [favorites, setFavorites] = useState(() =>
+    loadJsonStorage("aurax_home_favs", ["BTC", "ETH", "XAUT", "SOL", "ZEC", "KAS"])
+  );
+
+  // News & Feed tabs
+  const [feedTab, setFeedTab] = useState("news");
+  const [newsFilter, setNewsFilter] = useState("الأحدث");
+  const [selectedArticle, setSelectedArticle] = useState(null);
+  const [hasNewAlertDot, setHasNewAlertDot] = useState(false);
+
+  // Widget customizer
+  const [widgetModalOpen, setWidgetModalOpen] = useState(false);
+  const [widgets, setWidgets] = useState(() =>
+    loadJsonStorage("aurax_home_widgets", DEFAULT_WIDGETS)
+  );
+
+  // Live data maps (Binance WS + MEXC Spot/Futures + Live Feed)
+  const [binanceMap, setBinanceMap] = useState({});
+  const [mexcSpotMap, setMexcSpotMap] = useState({});
+  const [mexcFuturesMap, setMexcFuturesMap] = useState({});
+  const [mexcFeed, setMexcFeed] = useState({
+    updated_at: "",
+    hot_search: ["ZEC", "STRK", "BTC", "ETH", "SOL", "XAUT"],
+    sentiment: null,
+    tickers: FALLBACK_TICKERS,
+    listings: FALLBACK_LISTINGS,
+    events: [],
+    announcements: [],
+    highlights_24h: [],
+    articles: [],
+  });
 
   const pendingRef = useRef({});
   const rafRef = useRef(null);
-  const wsRef = useRef(null);
-  const reconnectRef = useRef(null);
+  const binanceWsRef = useRef(null);
+  const backendWsRef = useRef(null);
+  const reconnectBinanceRef = useRef(null);
+  const reconnectBackendRef = useRef(null);
   const mountedRef = useRef(true);
+
+  // Persist favorites & widget settings
+  useEffect(() => {
+    try {
+      localStorage.setItem("aurax_home_favs", JSON.stringify(favorites));
+    } catch {
+      // ignore storage errors
+    }
+  }, [favorites]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("aurax_home_widgets", JSON.stringify(widgets));
+    } catch {
+      // ignore storage errors
+    }
+  }, [widgets]);
+
+  const toggleFavorite = useCallback((sym, e) => {
+    if (e) e.stopPropagation();
+    const clean = String(sym || "").toUpperCase();
+    if (!clean) return;
+    setFavorites((prev) =>
+      prev.includes(clean) ? prev.filter((x) => x !== clean) : [clean, ...prev]
+    );
+  }, []);
+
+  const applyFeedPayload = useCallback((data) => {
+    if (!data || typeof data !== "object" || !mountedRef.current) return;
+    if (data.spot_tickers && typeof data.spot_tickers === "object") {
+      setMexcSpotMap((prev) => ({ ...prev, ...data.spot_tickers }));
+    }
+    if (data.futures_tickers && typeof data.futures_tickers === "object") {
+      setMexcFuturesMap((prev) => ({ ...prev, ...data.futures_tickers }));
+    }
+    setMexcFeed((prev) => ({
+      updated_at: data.updated_at || prev.updated_at,
+      hot_search:
+        Array.isArray(data.hot_search) && data.hot_search.length
+          ? data.hot_search
+          : prev.hot_search,
+      sentiment: data.sentiment || prev.sentiment,
+      tickers:
+        Array.isArray(data.tickers) && data.tickers.length ? data.tickers : prev.tickers,
+      listings:
+        Array.isArray(data.listings) && data.listings.length ? data.listings : prev.listings,
+      events: Array.isArray(data.events) ? data.events : prev.events,
+      announcements: Array.isArray(data.announcements)
+        ? data.announcements
+        : prev.announcements,
+      highlights_24h: Array.isArray(data.highlights_24h)
+        ? data.highlights_24h
+        : prev.highlights_24h,
+      articles: Array.isArray(data.articles) && data.articles.length ? data.articles : prev.articles,
+    }));
+  }, []);
 
   const flushBinanceTickers = useCallback(() => {
     rafRef.current = null;
@@ -425,8 +480,7 @@ export default function Home() {
             : Number(t.P ?? old.change24h ?? 0);
         const vol = Number(t.q ?? old.volume ?? 0);
         const prevHist = Array.isArray(old.history) ? old.history : [];
-        const nextHist =
-          price > 0 ? [...prevHist.slice(-15), price] : prevHist;
+        const nextHist = price > 0 ? [...prevHist.slice(-15), price] : prevHist;
 
         next[sym] = {
           symbol: sym,
@@ -441,14 +495,13 @@ export default function Home() {
     });
   }, []);
 
-  const syncBinancePrices = useCallback(async () => {
+  const syncBinanceRest = useCallback(async () => {
     for (const base of BINANCE_REST_BASES) {
       try {
         const res = await fetch(`${base}/ticker/24hr`, { cache: "no-store" });
         if (!res.ok) continue;
         const arr = await res.json();
         if (!mountedRef.current || !Array.isArray(arr)) return;
-
         const map = {};
         for (const item of arr) {
           const pair = String(item?.symbol || "").toUpperCase();
@@ -471,157 +524,242 @@ export default function Home() {
         setBinanceMap(map);
         return;
       } catch {
-        // try next Binance base
+        // try fallback base
       }
     }
   }, []);
 
-  const syncMexcFeed = useCallback(async () => {
+  const syncMexcFullFeed = useCallback(async () => {
     try {
       const res = await fetch(MEXC_FEED_ENDPOINT, { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
-      if (!mountedRef.current || !data || typeof data !== "object") return;
-
-      if (Array.isArray(data.tickers) && data.tickers.length) {
-        setMexcTickers(data.tickers);
-      }
-      if (Array.isArray(data.listings) && data.listings.length) {
-        setMexcListings(data.listings);
-      }
-      if (Array.isArray(data.articles) && data.articles.length) {
-        setMexcArticles(data.articles);
-      }
+      applyFeedPayload(data);
     } catch {
-      // keep existing feed
+      // keep previous feed
     }
-  }, []);
+  }, [applyFeedPayload]);
+
+  const syncMexcFastTickers = useCallback(async () => {
+    try {
+      const res = await fetch(MEXC_TICKERS_ENDPOINT, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      applyFeedPayload(data);
+    } catch {
+      // ignore transient network errors
+    }
+  }, [applyFeedPayload]);
 
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
-    await Promise.allSettled([syncBinancePrices(), syncMexcFeed()]);
+    await Promise.allSettled([syncBinanceRest(), syncMexcFullFeed()]);
     if (mountedRef.current) setRefreshing(false);
-  }, [syncBinancePrices, syncMexcFeed]);
+  }, [syncBinanceRest, syncMexcFullFeed]);
 
+  // Live sockets & polling lifecycle
   useEffect(() => {
     mountedRef.current = true;
     refreshAll();
 
-    const mexcTimer = window.setInterval(syncMexcFeed, 45000);
+    const fastTickTimer = window.setInterval(syncMexcFastTickers, 5000);
+    const fullFeedTimer = window.setInterval(syncMexcFullFeed, 18000);
 
+    // 1. Binance live WebSocket for sub-second prices
     const connectBinanceWs = () => {
       if (!mountedRef.current) return;
-      const ws = new WebSocket(BINANCE_WS_URL);
-      wsRef.current = ws;
+      try {
+        const ws = new WebSocket(BINANCE_WS_URL);
+        binanceWsRef.current = ws;
 
-      ws.onmessage = (evt) => {
-        if (!mountedRef.current) return;
-        try {
-          const parsed = JSON.parse(evt.data);
-          const arr = Array.isArray(parsed?.data) ? parsed.data : [];
-          for (const t of arr) {
-            if (t?.s && String(t.s).endsWith("USDT")) {
-              pendingRef.current[String(t.s).toUpperCase()] = t;
+        ws.onmessage = (evt) => {
+          if (!mountedRef.current) return;
+          try {
+            const parsed = JSON.parse(evt.data);
+            const arr = Array.isArray(parsed?.data) ? parsed.data : [];
+            for (const t of arr) {
+              if (t?.s && String(t.s).endsWith("USDT")) {
+                pendingRef.current[String(t.s).toUpperCase()] = t;
+              }
             }
+            if (!rafRef.current) {
+              rafRef.current = window.requestAnimationFrame(flushBinanceTickers);
+            }
+          } catch {
+            // ignore malformed frame
           }
-          if (!rafRef.current) {
-            rafRef.current = window.requestAnimationFrame(flushBinanceTickers);
-          }
-        } catch {
-          // ignore malformed frame
-        }
-      };
+        };
 
-      ws.onclose = () => {
-        if (!mountedRef.current) return;
-        reconnectRef.current = window.setTimeout(connectBinanceWs, 2500);
-      };
+        ws.onclose = () => {
+          if (!mountedRef.current) return;
+          reconnectBinanceRef.current = window.setTimeout(connectBinanceWs, 2500);
+        };
+      } catch {
+        reconnectBinanceRef.current = window.setTimeout(connectBinanceWs, 4000);
+      }
+    };
+
+    // 2. AuraX Backend WebSocket for INSTANT MEXC news, listings & event pushes
+    const connectBackendWs = () => {
+      const wsUrl = getBackendWsUrl();
+      if (!mountedRef.current || !wsUrl) return;
+      try {
+        const ws = new WebSocket(wsUrl);
+        backendWsRef.current = ws;
+
+        ws.onmessage = (evt) => {
+          if (!mountedRef.current) return;
+          try {
+            const msg = JSON.parse(evt.data);
+            if (msg?.type === "mexc_live_update" && msg.payload) {
+              applyFeedPayload(msg.payload);
+              setHasNewAlertDot(true);
+            }
+          } catch {
+            // ignore malformed frame
+          }
+        };
+
+        ws.onclose = () => {
+          if (!mountedRef.current) return;
+          reconnectBackendRef.current = window.setTimeout(connectBackendWs, 4000);
+        };
+      } catch {
+        reconnectBackendRef.current = window.setTimeout(connectBackendWs, 5000);
+      }
     };
 
     connectBinanceWs();
+    connectBackendWs();
 
     return () => {
       mountedRef.current = false;
-      window.clearInterval(mexcTimer);
+      window.clearInterval(fastTickTimer);
+      window.clearInterval(fullFeedTimer);
       if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
-      if (reconnectRef.current) window.clearTimeout(reconnectRef.current);
-      if (wsRef.current) {
-        wsRef.current.onclose = null;
-        wsRef.current.close();
+      if (reconnectBinanceRef.current) window.clearTimeout(reconnectBinanceRef.current);
+      if (reconnectBackendRef.current) window.clearTimeout(reconnectBackendRef.current);
+      if (binanceWsRef.current) {
+        binanceWsRef.current.onclose = null;
+        binanceWsRef.current.close();
+      }
+      if (backendWsRef.current) {
+        backendWsRef.current.onclose = null;
+        backendWsRef.current.close();
       }
     };
-  }, [flushBinanceTickers, refreshAll, syncMexcFeed]);
+  }, [applyFeedPayload, flushBinanceTickers, refreshAll, syncMexcFastTickers, syncMexcFullFeed]);
 
-  const totalBalanceUsdt = useMemo(() => {
-    const balances = user?.balances || {};
-    if (typeof balances.USDT === "number") return balances.USDT;
-    return Object.values(balances).reduce((acc, v) => acc + (Number(v) || 0), 0);
-  }, [user]);
+  // Auto-rotate hot search ticker, breaking news bar, and new listing pages
+  useEffect(() => {
+    const tHot = window.setInterval(() => {
+      setHotIdx((p) => p + 1);
+    }, 3500);
+    const tBar = window.setInterval(() => {
+      setTickerBarIdx((p) => p + 1);
+    }, 5500);
+    const tList = window.setInterval(() => {
+      setListingPage((p) => (p + 1) % 3);
+    }, 7000);
+    return () => {
+      window.clearInterval(tHot);
+      window.clearInterval(tBar);
+      window.clearInterval(tList);
+    };
+  }, []);
 
-  const binanceCoins = useMemo(() => {
+  // Merged live coin map (Binance WS + MEXC Spot/Futures + CryptoContext)
+  const mergedCoinsMap = useMemo(() => {
     const map = new Map();
     const marketBySym = new Map();
-
     (markets || []).forEach((m) => {
-      const sym = String(m?.symbol || "").toUpperCase();
-      if (sym) marketBySym.set(sym, m);
+      const s = String(m?.symbol || "").toUpperCase();
+      if (s) marketBySym.set(s, m);
     });
 
-    Object.values(binanceMap).forEach((item) => {
-      const m = marketBySym.get(item.symbol);
-      map.set(item.symbol, {
-        id: item.symbol.toLowerCase(),
-        symbol: item.symbol,
-        name: m?.name || item.symbol,
-        image: resolveCoinImage(item.symbol, m),
-        price: item.price,
-        change24h: item.change24h,
-        volume: item.volume,
-        history: item.history || [],
+    const sourcePool = marketMode === "futures" ? mexcFuturesMap : mexcSpotMap;
+
+    // 1. Seed with MEXC Spot or Futures
+    Object.values(sourcePool || {}).forEach((item) => {
+      const sym = String(item?.symbol || "").toUpperCase();
+      if (!sym) return;
+      const m = marketBySym.get(sym);
+      map.set(sym, {
+        id: m?.id || sym.toLowerCase(),
+        symbol: sym,
+        displaySymbol: DISPLAY_PAIR_LABELS[sym] || sym,
+        name: m?.name || item.name || sym,
+        image: resolveCoinImage(sym, item.image ? item : m),
+        price: Number(item.price || 0),
+        change24h: Number(item.change24h || 0),
+        volume: Number(item.volume || 0),
+        history: Array.isArray(item.history) ? item.history : [],
       });
     });
 
+    // 2. Overlay Binance sub-second live WebSocket ticks
+    Object.values(binanceMap || {}).forEach((item) => {
+      const sym = String(item?.symbol || "").toUpperCase();
+      if (!sym) return;
+      const prev = map.get(sym);
+      const m = marketBySym.get(sym);
+      map.set(sym, {
+        id: prev?.id || m?.id || sym.toLowerCase(),
+        symbol: sym,
+        displaySymbol: DISPLAY_PAIR_LABELS[sym] || sym,
+        name: prev?.name || m?.name || sym,
+        image: resolveCoinImage(sym, m || prev),
+        price: Number(item.price || prev?.price || 0),
+        change24h: Number(item.change24h ?? prev?.change24h ?? 0),
+        volume: Math.max(Number(item.volume || 0), Number(prev?.volume || 0)),
+        history:
+          item.history && item.history.length >= 2
+            ? item.history
+            : prev?.history || [],
+      });
+    });
+
+    // 3. Ensure CryptoContext markets are also available
     (markets || []).forEach((m) => {
       const sym = String(m?.symbol || "").toUpperCase();
       if (!sym) return;
-      const live = map.get(sym);
-      const price = Number(live?.price || m.live_price || m.current_price || 0);
-      const chg = Number(live?.change24h ?? m.price_change_percentage_24h ?? 0);
-      const vol = Number(live?.volume || m.total_volume || 0);
+      const existing = map.get(sym);
+      const price = Number(existing?.price || m.live_price || m.current_price || 0);
+      const chg = Number(existing?.change24h ?? m.price_change_percentage_24h ?? 0);
       const spark = Array.isArray(m?.sparkline_in_7d?.price)
         ? m.sparkline_in_7d.price.slice(-16)
         : [];
-      const history =
-        live?.history && live.history.length >= 2
-          ? live.history
-          : spark.length >= 2
-          ? spark
-          : price > 0
-          ? [price * (1 - chg / 100), price]
-          : [];
-
       map.set(sym, {
         id: m.id || sym.toLowerCase(),
         symbol: sym,
-        name: m.name || live?.name || sym,
+        displaySymbol: DISPLAY_PAIR_LABELS[sym] || sym,
+        name: m.name || existing?.name || sym,
         image: resolveCoinImage(sym, m),
         price,
         change24h: chg,
-        volume: vol,
-        history,
+        volume: Number(existing?.volume || m.total_volume || 0),
+        history:
+          existing?.history && existing.history.length >= 2
+            ? existing.history
+            : spark.length >= 2
+            ? spark
+            : price > 0
+            ? [price * (1 - chg / 100), price]
+            : [],
       });
     });
 
-    return Array.from(map.values());
-  }, [binanceMap, markets]);
+    return map;
+  }, [binanceMap, mexcSpotMap, mexcFuturesMap, markets, marketMode]);
 
-  const getBinanceCoin = useCallback(
+  const getCoin = useCallback(
     (sym) => {
       const clean = String(sym || "").toUpperCase();
       return (
-        binanceCoins.find((c) => c.symbol === clean) || {
+        mergedCoinsMap.get(clean) || {
           id: clean.toLowerCase(),
           symbol: clean,
+          displaySymbol: DISPLAY_PAIR_LABELS[clean] || clean,
           name: clean,
           image: resolveCoinImage(clean, null),
           price: 0,
@@ -631,335 +769,469 @@ export default function Home() {
         }
       );
     },
-    [binanceCoins]
+    [mergedCoinsMap]
   );
 
-  const btcCoin = getBinanceCoin("BTC");
-  const ethCoin = getBinanceCoin("ETH");
-  const solCoin = getBinanceCoin("SOL");
-  const nvdaCoin = getBinanceCoin("NVDA");
-  const xauCoin = getBinanceCoin("PAXG");
-  const semiCoin = getBinanceCoin("AVAX");
+  const allCoinsList = useMemo(() => Array.from(mergedCoinsMap.values()), [mergedCoinsMap]);
+
+  const btcCoin = getCoin("BTC");
+  const goldCoin = mergedCoinsMap.get("XAUT") || getCoin("PAXG");
+  const zecCoin = getCoin("ZEC");
+  const stockCoin = mergedCoinsMap.get("INJ") || getCoin("SOL");
 
   const sentimentPct = useMemo(() => {
+    if (mexcFeed.sentiment && Number.isFinite(Number(mexcFeed.sentiment.bullish_pct))) {
+      return Number(mexcFeed.sentiment.bullish_pct);
+    }
     const basket = ["BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "SUI"].map(
-      (s) => getBinanceCoin(s)
+      (s) => getCoin(s)
     );
-    const valid = basket.filter((c) => Number.isFinite(Number(c.change24h)));
-    if (!valid.length) return 50;
-    const avgChange =
-      valid.reduce((acc, c) => acc + Number(c.change24h || 0), 0) / valid.length;
-    const rawScore = 50 + avgChange * 6.5;
-    return Math.max(5, Math.min(96, Math.round(rawScore)));
-  }, [getBinanceCoin]);
+    const avg = basket.reduce((acc, c) => acc + Number(c.change24h || 0), 0) / basket.length;
+    return Math.max(8, Math.min(96, Math.round(52 + avg * 6)));
+  }, [mexcFeed.sentiment, getCoin]);
 
-  const quickServices = [
-    {
-      id: "rewards",
-      labelAr: "مكافآت التداول",
-      labelEn: "Trading Rewards",
-      icon: Gift,
-      badge: "",
-      onClick: () => navigate("/wallet"),
-    },
-    {
-      id: "earn",
-      labelAr: "اكتشف توفيراتك",
-      labelEn: "Discover Earn",
-      icon: Coins,
-      badge: "BTC",
-      onClick: () => navigate("/markets"),
-    },
-    {
-      id: "zero-fee",
-      labelAr: "عقود الأسهم بلا رسوم",
-      labelEn: "Zero-Fee Stocks",
-      icon: Percent,
-      badge: "",
-      onClick: () => navigate("/markets"),
-    },
-    {
-      id: "sniper",
-      labelAr: "اقتنص BTC بذكاء",
-      labelEn: "Smart Entry",
-      icon: TrendingUp,
-      badge: "",
-      onClick: () => navigate("/futures?symbol=BTC"),
-    },
-    {
-      id: "m-day",
-      labelAr: "M-Day",
-      labelEn: "M-Day",
-      icon: Award,
-      badge: "2",
-      onClick: () => navigate("/markets"),
-    },
-    {
-      id: "my-rewards",
-      labelAr: "مكافآتي",
-      labelEn: "My Rewards",
-      icon: Flame,
-      badge: "",
-      onClick: () => navigate("/account"),
-    },
-    {
-      id: "p2p",
-      labelAr: "P2P",
-      labelEn: "P2P",
-      icon: Users,
-      badge: "",
-      onClick: () => navigate("/wallet"),
-    },
-    {
-      id: "events",
-      labelAr: "مركز الأحداث",
-      labelEn: "Events Hub",
-      icon: Calendar,
-      badge: "",
-      onClick: () => navigate("/markets"),
-    },
-  ];
-
-  const watchlistRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    let list = [];
-
-    if (tickerSubTab === "stocks") {
-      list = [
-        { ...nvdaCoin, symbol: "NVDA", name: nvdaCoin.name || "NVDA" },
-        { ...xauCoin, symbol: "PAXG", name: xauCoin.name || "GOLD (XAU)" },
-        btcCoin,
-        ethCoin,
-        solCoin,
-      ];
-    } else if (tickerSubTab === "favorites") {
-      list = ["BTC", "ETH", "SOL", "BNB", "XRP"].map((s) => getBinanceCoin(s));
-    } else {
-      list = ["BTC", "ETH", "PAXG", "SOL", "XRP", "DOGE"].map((s) => getBinanceCoin(s));
+  const totalBalanceUsdt = useMemo(() => {
+    const balances = user?.balances || {};
+    let total = 0;
+    for (const [k, v] of Object.entries(balances)) {
+      if (String(k).startsWith("_")) continue;
+      const amt = Number(v || 0);
+      if (!Number.isFinite(amt) || amt <= 0) continue;
+      const sym = String(k).toUpperCase();
+      if (sym === "USDT" || sym === "USDC") {
+        total += amt;
+      } else if (sym === "SAR") {
+        total += amt / 3.75;
+      } else {
+        const p = Number(getCoin(sym).price || 0);
+        total += p > 0 ? amt * p : 0;
+      }
     }
+    return total;
+  }, [user, getCoin]);
 
-    if (q) {
-      return binanceCoins
-        .filter((c) => c.symbol.toLowerCase().includes(q) || (c.name || "").toLowerCase().includes(q))
-        .slice(0, 8);
-    }
-
-    return list;
-  }, [
-    searchQuery,
-    tickerSubTab,
-    binanceCoins,
-    btcCoin,
-    ethCoin,
-    solCoin,
-    nvdaCoin,
-    xauCoin,
-    getBinanceCoin,
-  ]);
-
-  const filteredFeed = useMemo(() => {
-    if (feedSection === "listings") {
-      const byCat = mexcArticles.filter((a) => a.category === "listings");
-      return byCat.length ? byCat : mexcArticles;
-    }
-    if (feedSection === "notices") {
-      const byCat = mexcArticles.filter((a) => a.category === "notices");
-      return byCat.length ? byCat : mexcArticles;
-    }
-    if (feedSection !== "news") return mexcArticles;
-    if (newsFilter === "ترند") return mexcArticles;
-    const byTag = mexcArticles.filter((n) => n.tag === newsFilter);
-    return byTag.length ? byTag : mexcArticles;
-  }, [feedSection, newsFilter, mexcArticles]);
-
-  const activeBanner = LAUNCH_BANNERS[bannerIdx % LAUNCH_BANNERS.length];
   const quoteCode = isSar ? "SAR" : preferredCurrency || "USD";
-  const displayTotalBalance = hideBalance ? "••••" : formatPrice(convertVal(totalBalanceUsdt));
+  const displayTotalBalance = hideBalance
+    ? "••••"
+    : totalBalanceUsdt === 0
+    ? "0"
+    : formatPrice(convertVal(totalBalanceUsdt));
 
   const goTradeSymbol = (sym) => {
     const clean = String(sym || "BTC").toUpperCase();
-    navigate(tickerMode === "futures" ? `/futures?symbol=${clean}` : `/spot?symbol=${clean}`);
+    navigate(marketMode === "futures" ? `/futures?symbol=${clean}` : `/spot?symbol=${clean}`);
   };
 
-  const btcChg = Number(btcCoin.change24h || 0);
-  const btcPos = btcChg >= 0;
-
-  const assetColumns = [
-    {
-      key: "semi",
-      catAr: "أشباه الموصلات...",
-      catEn: "Semiconductors",
-      sym: "SOXL",
-      coinSym: semiCoin.symbol,
-      image: semiCoin.image,
-      chg: Number(semiCoin.change24h || 0),
-      history: semiCoin.history,
-      target: `/spot?symbol=${semiCoin.symbol}`,
-    },
-    {
-      key: "stocks",
-      catAr: "الأسهم",
-      catEn: "Stocks",
-      sym: "NVDA",
-      coinSym: nvdaCoin.symbol,
-      image: nvdaCoin.image,
-      chg: Number(nvdaCoin.change24h || 0),
-      history: nvdaCoin.history,
-      target: "/markets",
-    },
-    {
-      key: "metals",
-      catAr: "المعادن",
-      catEn: "Metals",
-      sym: "GOLD(XAU)",
-      coinSym: xauCoin.symbol,
-      image: xauCoin.image,
-      chg: Number(xauCoin.change24h || 0),
-      history: xauCoin.history,
-      target: `/spot?symbol=${xauCoin.symbol}`,
-    },
+  // Quick services matching MEXC screenshot 2 (2 pages of 8 items)
+  const quickServicesPages = [
+    [
+      {
+        id: "rewards",
+        labelAr: "مكافآت التداول",
+        labelEn: "Trading Rewards",
+        icon: Wallet,
+        badge: "",
+        onClick: () => navigate("/wallet"),
+      },
+      {
+        id: "savings",
+        labelAr: "اكتشف توفيراتك",
+        labelEn: "Discover Savings",
+        icon: Gift,
+        badge: "BTC",
+        onClick: () => navigate("/markets"),
+      },
+      {
+        id: "zero-fee",
+        labelAr: "اربح مع 0 رسوم",
+        labelEn: "0-Fee Earn",
+        icon: Percent,
+        badge: "",
+        isZeroIcon: true,
+        onClick: () => navigate("/spot?symbol=BTC"),
+      },
+      {
+        id: "snipe-btc",
+        labelAr: "اقتنص BTC عند $40K",
+        labelEn: "Snipe BTC $40K",
+        icon: Compass,
+        badge: "",
+        onClick: () => navigate("/futures?symbol=BTC"),
+      },
+      {
+        id: "m-day",
+        labelAr: "M-Day",
+        labelEn: "M-Day",
+        icon: Box,
+        badge: "2",
+        onClick: () => {
+          setFeedTab("events");
+          newsSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+        },
+      },
+      {
+        id: "my-rewards",
+        labelAr: "مكافآتي",
+        labelEn: "My Rewards",
+        icon: Ticket,
+        badge: "",
+        onClick: () => navigate("/account"),
+      },
+      {
+        id: "p2p",
+        labelAr: "P2P",
+        labelEn: "P2P",
+        icon: Users,
+        badge: "",
+        onClick: () => navigate("/wallet"),
+      },
+      {
+        id: "airdrop",
+        labelAr: "+Airdrop",
+        labelEn: "+Airdrop",
+        icon: Send,
+        badge: "",
+        onClick: () => {
+          setFeedTab("events");
+          newsSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+        },
+      },
+    ],
+    [
+      {
+        id: "spot-shortcut",
+        labelAr: "التداول الفوري",
+        labelEn: "Spot Trade",
+        icon: ArrowLeftRight,
+        badge: "",
+        onClick: () => navigate("/spot?symbol=BTC"),
+      },
+      {
+        id: "futures-shortcut",
+        labelAr: "العقود الآجلة",
+        labelEn: "Futures",
+        icon: TrendingUp,
+        badge: "LIVE",
+        onClick: () => navigate("/futures?symbol=BTC"),
+      },
+      {
+        id: "markets-shortcut",
+        labelAr: "كل الأسواق",
+        labelEn: "All Markets",
+        icon: Coins,
+        badge: "",
+        onClick: () => navigate("/markets"),
+      },
+      {
+        id: "alerts-shortcut",
+        labelAr: "الإعلانات الحية",
+        labelEn: "Live Notices",
+        icon: Bell,
+        badge: "",
+        onClick: () => {
+          setFeedTab("announcements");
+          newsSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+        },
+      },
+      {
+        id: "vip-shortcut",
+        labelAr: "مزايا VIP",
+        labelEn: "VIP Perks",
+        icon: Award,
+        badge: "",
+        onClick: () => navigate("/account"),
+      },
+      {
+        id: "ai-news-shortcut",
+        labelAr: "أخبار AI",
+        labelEn: "AI News",
+        icon: Sparkles,
+        badge: "AI",
+        onClick: () => {
+          setFeedTab("news");
+          newsSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+        },
+      },
+      {
+        id: "hot-movers",
+        labelAr: "الأكثر ارتفاعاً",
+        labelEn: "Top Gainers",
+        icon: Flame,
+        badge: "",
+        onClick: () => setMarketCategory("gainers"),
+      },
+      {
+        id: "sync-now",
+        labelAr: "تحديث فوري",
+        labelEn: "Sync Live",
+        icon: Zap,
+        badge: "",
+        onClick: refreshAll,
+      },
+    ],
   ];
+
+  // Market list filtering by MEXC tabs (المفضلة، رائج، سهم، TradFi، Pre-IPO، مميز AI، الرابحون)
+  const marketRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      return allCoinsList
+        .filter(
+          (c) =>
+            c.symbol.toLowerCase().includes(q) ||
+            (c.displaySymbol || "").toLowerCase().includes(q) ||
+            (c.name || "").toLowerCase().includes(q)
+        )
+        .slice(0, 15);
+    }
+
+    let list = [];
+    if (marketCategory === "favorites") {
+      list = favorites.map((s) => getCoin(s));
+    } else if (marketCategory === "trending") {
+      const defaults = ["BTC", "ETH", "XAUT", "ZEC", "SOL", "KAS", "INJ", "USDC", "XRP", "BNB", "DOGE", "STRK", "TRB", "PEPE"];
+      list = defaults.map((s) => (s === "XAUT" ? goldCoin : getCoin(s)));
+    } else if (marketCategory === "stocks") {
+      list = ["XAUT", "PAXG", "BTC", "ETH", "SOL", "LINK", "INJ", "AVAX"].map((s) =>
+        s === "XAUT" ? goldCoin : getCoin(s)
+      );
+    } else if (marketCategory === "tradfi") {
+      list = ["XAUT", "PAXG", "USDC", "BTC", "ETH", "BNB", "XRP", "LTC"].map((s) =>
+        s === "XAUT" ? goldCoin : getCoin(s)
+      );
+    } else if (marketCategory === "preipo") {
+      const listingSyms = (mexcFeed.listings || []).map((l) => l.symbol).filter(Boolean);
+      const uniqueSyms = Array.from(new Set([...listingSyms, "STRK", "KAS", "SUI", "APT", "INJ", "TRB"]));
+      list = uniqueSyms.map((s) => getCoin(s));
+    } else if (marketCategory === "ai") {
+      const aiSyms = ["FET", "RENDER", "TAO", "WLD", "NEAR", "INJ", "SOL", "ETH"];
+      list = aiSyms.map((s) => getCoin(s)).filter((c) => c.price > 0 || aiSyms.includes(c.symbol));
+    } else if (marketCategory === "gainers") {
+      list = [...allCoinsList]
+        .filter((c) => c.price > 0)
+        .sort((a, b) => Number(b.change24h || 0) - Number(a.change24h || 0))
+        .slice(0, 14);
+    } else {
+      list = allCoinsList.slice(0, 12);
+    }
+
+    return showAllRows ? list.slice(0, 16) : list.slice(0, 8);
+  }, [
+    searchQuery,
+    allCoinsList,
+    marketCategory,
+    favorites,
+    getCoin,
+    goldCoin,
+    mexcFeed.listings,
+    showAllRows,
+  ]);
+
+  // News & Feed filtering matching screenshot 3
+  const filteredArticles = useMemo(() => {
+    let base = [];
+    if (feedTab === "events") {
+      base = mexcFeed.events?.length
+        ? mexcFeed.events
+        : (mexcFeed.articles || []).filter((a) => a.category === "events");
+    } else if (feedTab === "announcements") {
+      base = mexcFeed.announcements?.length
+        ? mexcFeed.announcements
+        : (mexcFeed.articles || []).filter((a) => a.category === "announcements");
+    } else if (feedTab === "square") {
+      base = (mexcFeed.articles || []).filter((a) => a.category === "square");
+    } else if (feedTab === "smart") {
+      base = (mexcFeed.articles || []).filter((a) => a.category === "smart");
+    } else {
+      base = mexcFeed.articles || [];
+    }
+
+    if (!base.length) base = mexcFeed.articles || [];
+
+    if (newsFilter === "ترند") {
+      const subset = base.filter((a) => a.tag === "ترند");
+      return subset.length ? subset : base;
+    }
+    if (newsFilter === "مميز") {
+      const subset = base.filter((a) => a.tag === "مميز");
+      return subset.length ? subset : base;
+    }
+    return base;
+  }, [feedTab, newsFilter, mexcFeed]);
+
+  // Listings pagination (3 items per slide)
+  const listingSlidesCount = Math.max(1, Math.min(3, Math.ceil((mexcFeed.listings?.length || 3) / 3)));
+  const currentListingSlide = listingPage % listingSlidesCount;
+  const visibleListings = (mexcFeed.listings || FALLBACK_LISTINGS).slice(
+    currentListingSlide * 3,
+    currentListingSlide * 3 + 3
+  );
+
+  const hotList = mexcFeed.hot_search?.length ? mexcFeed.hot_search : ["ZEC", "STRK", "BTC"];
+  const activeHotSym = hotList[hotIdx % hotList.length];
+
+  const breakingList = mexcFeed.tickers?.length ? mexcFeed.tickers : FALLBACK_TICKERS;
+  const activeBreaking = breakingList[tickerBarIdx % breakingList.length];
+
+  const activeEventBanner =
+    (mexcFeed.events && mexcFeed.events[0]) || {
+      titleAr: "اكتشف المزيد من الأحداث",
+      titleEn: "Discover more events",
+    };
+
+  const scrollToNews = (tabName) => {
+    if (tabName) setFeedTab(tabName);
+    setHasNewAlertDot(false);
+    newsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   return (
     <div
       dir={isEn ? "ltr" : "rtl"}
       style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-      className="min-h-[100dvh] w-full overflow-x-clip bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24"
+      className="min-h-[100dvh] w-full overflow-x-clip bg-[var(--ax-bg)] text-[var(--ax-text)] pb-36"
     >
-      <style>{`
-        @keyframes auraxMarquee {
-          0% { transform: translateX(0%); }
-          100% { transform: translateX(-50%); }
-        }
-        .aurax-marquee-track {
-          display: flex;
-          width: max-content;
-          animation: auraxMarquee 26s linear infinite;
-        }
-        .aurax-marquee-track:hover {
-          animation-play-state: paused;
-        }
-      `}</style>
-
-      <div className="max-w-[560px] mx-auto px-3 space-y-3">
-        {/* الشريط العلوي + بحث + تحديث */}
-        <div className="flex items-center gap-2">
+      <div className="max-w-[560px] mx-auto px-3 space-y-3.5">
+        {/* 1. TOP HEADER BAR (EXACT MEXC LAYOUT + AURAX COLORS) */}
+        <div className="flex items-center gap-2.5 pt-1">
           <button
             type="button"
             onClick={() => navigate("/account")}
-            aria-label={isEn ? "Account" : "الحساب"}
-            className="w-8 h-8 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)] shrink-0"
+            aria-label={isEn ? "Profile" : "الملف الشخصي"}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--ax-text)] hover:text-[var(--ax-amber)] transition shrink-0"
           >
-            <UserCheck size={15} />
+            <User size={20} strokeWidth={2.2} />
           </button>
 
           <button
             type="button"
-            onClick={() => setFeedSection("notices")}
-            aria-label={isEn ? "Notifications" : "الإشعارات"}
-            className="w-8 h-8 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text2)] hover:text-[var(--ax-text)] shrink-0"
+            onClick={() => scrollToNews("events")}
+            aria-label={isEn ? "Rewards & Events" : "المكافآت والأحداث"}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--ax-text)] hover:text-[var(--ax-amber)] transition shrink-0"
           >
-            <Bell size={15} />
+            <Gift size={19} strokeWidth={2} />
           </button>
 
+          {/* Pill Search Bar with Live Hot Coin Prompt */}
           <div className="relative flex-1">
             <Search
-              size={14}
-              className={`absolute ${isEn ? "left-3" : "right-3"} top-1/2 -translate-y-1/2 text-[var(--ax-text3)]`}
+              size={15}
+              className={`absolute ${isEn ? "left-3" : "right-3"} top-1/2 -translate-y-1/2 text-[var(--ax-text3)] pointer-events-none`}
             />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isEn ? "Search pairs & trends" : "ابحث عن الأزواج والاتجاهات"}
+              placeholder={
+                isEn
+                  ? `${activeHotSym}  Trending Now`
+                  : `${activeHotSym}  تشفير مشيد به`
+              }
               className={`w-full h-9 bg-[var(--ax-s1)] border border-[var(--ax-border)] focus:border-[var(--ax-amber)] rounded-full ${
-                isEn ? "pl-8 pr-3" : "pr-8 pl-3"
-              } text-xs outline-none`}
+                isEn ? "pl-9 pr-8" : "pr-9 pl-8"
+              } text-xs font-medium text-[var(--ax-text)] placeholder:text-[var(--ax-text3)] outline-none transition`}
             />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className={`absolute ${isEn ? "right-2.5" : "left-2.5"} top-1/2 -translate-y-1/2 text-[var(--ax-text3)]`}
+              >
+                <X size={13} />
+              </button>
+            ) : (
+              <Flame
+                size={13}
+                className={`absolute ${isEn ? "right-3" : "left-3"} top-1/2 -translate-y-1/2 text-[var(--ax-amber)] pointer-events-none`}
+              />
+            )}
           </div>
 
           <button
             type="button"
-            onClick={refreshAll}
-            aria-label={isEn ? "Refresh" : "تحديث"}
-            className="w-8 h-8 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text2)] hover:text-[var(--ax-amber)] shrink-0"
+            onClick={() => navigate("/account")}
+            aria-label={isEn ? "Support" : "الدعم الفني"}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--ax-text)] hover:text-[var(--ax-amber)] transition shrink-0"
           >
-            <RefreshCw size={14} className={refreshing ? "animate-spin text-[var(--ax-amber)]" : ""} />
+            <Headphones size={19} strokeWidth={2} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => scrollToNews("announcements")}
+            aria-label={isEn ? "Announcements" : "الإعلانات والرسائل"}
+            className="relative w-8 h-8 rounded-full flex items-center justify-center text-[var(--ax-text)] hover:text-[var(--ax-amber)] transition shrink-0"
+          >
+            <MessageSquare size={19} strokeWidth={2} />
+            {hasNewAlertDot && (
+              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[var(--ax-amber)] ring-2 ring-[var(--ax-bg)]" />
+            )}
           </button>
         </div>
 
-        {/* شريط الإشعارات المتحرك */}
-        <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl px-2.5 py-1.5 flex items-center gap-2 overflow-hidden">
-          <span className="px-2 py-0.5 rounded-md bg-[var(--ax-amber)]/15 text-[var(--ax-amber)] text-[10px] font-extrabold shrink-0 inline-flex items-center gap-1">
-            <Megaphone size={11} />
-            <span>{isEn ? "ALERTS" : "تنبيهات"}</span>
-          </span>
+        {/* 2. TOTAL ASSETS & DEPOSIT / TRADE BUTTONS (EXACT MEXC SCREENSHOT 2) */}
+        <div className="pt-1 space-y-3">
+          <div className="flex items-start justify-between">
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => setHideBalance((p) => !p)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+              >
+                <span>{isEn ? "Total Assets" : "إجمالي الأصول"}</span>
+                {hideBalance ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+              </button>
 
-          <div className="overflow-hidden flex-1">
-            <div className="aurax-marquee-track gap-6 items-center text-[11px] font-bold text-[var(--ax-text2)]">
-              {[...mexcTickers, ...mexcTickers].map((tk, idx) => (
+              <div className="flex items-baseline gap-1.5 pt-0.5">
+                <span className="text-[32px] leading-none font-extrabold mono text-[var(--ax-text)]">
+                  {displayTotalBalance}
+                </span>
                 <button
-                  key={`${tk.id}-${idx}`}
                   type="button"
-                  onClick={() => navigate(tk.target || "/markets")}
-                  className="hover:text-[var(--ax-amber)] whitespace-nowrap transition"
+                  onClick={() => navigate("/wallet")}
+                  className="inline-flex items-center gap-0.5 text-xs font-bold text-[var(--ax-text2)] mono"
                 >
-                  • {isEn ? tk.textEn || tk.textAr : tk.textAr || tk.textEn}
+                  <span>{quoteCode}</span>
+                  <ChevronDown size={12} />
                 </button>
-              ))}
+              </div>
             </div>
-          </div>
-        </div>
 
-        {/* إجمالي الأصول وأزرار التداول والإيداع */}
-        <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3.5 space-y-3">
-          <div className="flex items-center justify-between">
             <button
               type="button"
-              onClick={() => setHideBalance((prev) => !prev)}
-              className="text-xs font-bold text-[var(--ax-text2)] hover:text-[var(--ax-text)] inline-flex items-center gap-1"
+              onClick={refreshAll}
+              title={isEn ? "Sync MEXC & Binance" : "مزامنة MEXC و Binance"}
+              className="mt-1 px-2.5 py-1 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] inline-flex items-center gap-1.5 text-[10px] font-bold text-[var(--ax-text2)] hover:border-[var(--ax-amber)]/60 transition"
             >
-              <span>{isEn ? "Total Assets" : "إجمالي الأصول"}</span>
-              <span className="text-[10px] text-[var(--ax-text3)]">{hideBalance ? "▾" : "▴"}</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--ax-green)] animate-pulse" />
+              <span>{isEn ? "LIVE" : "مباشر"}</span>
+              <RefreshCw size={11} className={refreshing ? "animate-spin text-[var(--ax-amber)]" : ""} />
             </button>
-
-            <span className="text-[11px] px-2 py-0.5 rounded-md bg-[var(--ax-s2)] text-[var(--ax-amber)] font-bold mono">
-              AURAX
-            </span>
           </div>
 
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold mono text-[var(--ax-text)]">
-              {displayTotalBalance}
-            </span>
-            <span className="text-xs font-bold text-[var(--ax-text3)] mono">{quoteCode}</span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 pt-0.5">
-            <button
-              type="button"
-              onClick={() => navigate(`/futures?symbol=${btcCoin.symbol}`)}
-              className="py-2.5 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-xs font-extrabold text-[var(--ax-text)] transition inline-flex items-center justify-center gap-1.5"
-            >
-              <ArrowLeftRight size={14} className="text-[var(--ax-amber)]" />
-              <span>{isEn ? "Trade" : "تداول"}</span>
-            </button>
-
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => navigate("/wallet")}
-              className="py-2.5 rounded-xl btn-gold text-xs font-extrabold transition inline-flex items-center justify-center gap-1.5"
+              className="h-11 rounded-full btn-gold text-sm font-extrabold transition flex items-center justify-center gap-1.5"
             >
-              <Wallet size={14} />
               <span>{isEn ? "Deposit" : "إيداع"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate(`/futures?symbol=${btcCoin.symbol}`)}
+              className="h-11 rounded-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] text-sm font-extrabold text-[var(--ax-text)] transition flex items-center justify-center gap-1.5"
+            >
+              <span>{isEn ? "Trade" : "تداول"}</span>
             </button>
           </div>
         </div>
 
-        {/* شبكة الأدوات والخدمات السريعة */}
-        <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3">
-          <div className="grid grid-cols-4 gap-y-3.5 gap-x-2">
-            {quickServices.map((item) => {
+        {/* 3. QUICK SHORTCUTS 2x4 GRID + PAGE DOTS */}
+        <div className="pt-1 space-y-2.5">
+          <div className="grid grid-cols-4 gap-y-4 gap-x-2">
+            {quickServicesPages[quickPage].map((item) => {
               const IconComp = item.icon;
               return (
                 <button
@@ -969,280 +1241,412 @@ export default function Home() {
                   className="relative flex flex-col items-center text-center gap-1.5 group"
                 >
                   {item.badge && (
-                    <span className="absolute -top-1.5 right-2 px-1.5 py-0.2 rounded-md bg-[var(--ax-amber)] text-[#090D16] text-[9px] font-extrabold mono z-10">
+                    <span className="absolute -top-1.5 left-1/2 translate-x-1 px-1.5 py-[1px] rounded-md bg-[var(--ax-amber)] text-[#090D16] text-[9px] font-extrabold mono z-10 shadow-sm">
                       {item.badge}
                     </span>
                   )}
-                  <div className="w-11 h-11 rounded-2xl bg-[var(--ax-s2)] group-hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)] transition">
-                    <IconComp size={18} />
+                  <div className="w-12 h-12 rounded-2xl bg-[var(--ax-s1)] group-hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text)] group-hover:text-[var(--ax-amber)] transition">
+                    {item.isZeroIcon ? (
+                      <span className="text-lg font-black mono text-[var(--ax-amber)] leading-none">0</span>
+                    ) : (
+                      <IconComp size={20} strokeWidth={2} />
+                    )}
                   </div>
-                  <span className="text-[11px] font-bold text-[var(--ax-text2)] group-hover:text-[var(--ax-text)] leading-tight">
+                  <span className="text-[11px] font-semibold text-[var(--ax-text2)] group-hover:text-[var(--ax-text)] leading-tight line-clamp-2 px-0.5">
                     {isEn ? item.labelEn : item.labelAr}
                   </span>
                 </button>
               );
             })}
           </div>
+
+          {/* 2-Dot Carousel Indicator */}
+          <div className="flex items-center justify-center gap-1.5 pt-0.5">
+            {[0, 1].map((idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setQuickPage(idx)}
+                aria-label={`Page ${idx + 1}`}
+                className={`h-1 rounded-full transition-all ${
+                  quickPage === idx
+                    ? "w-4 bg-[var(--ax-amber)]"
+                    : "w-1.5 bg-[var(--ax-border)]"
+                }`}
+              />
+            ))}
+          </div>
         </div>
 
-        {/* الإدراجات الجديدة + بطاقة صفر رسوم */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3 space-y-2">
-            <div className="flex items-center justify-between text-xs font-extrabold">
-              <span className="inline-flex items-center gap-1 text-[var(--ax-text)]">
-                <Rocket size={13} className="text-[var(--ax-amber)]" />
-                <span>{isEn ? "New Listings" : "إدراجات جديدة"}</span>
-              </span>
+        {/* 4. SENTIMENT GAUGE + BTC & 3-ASSET MINI-CHARTS CARD */}
+        {widgets.sentiment && (
+          <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              {/* Right side in RTL: Crypto BTC Sparkline */}
               <button
                 type="button"
-                onClick={() => setFeedSection("listings")}
-                className="text-[10px] text-[var(--ax-amber)]"
+                onClick={() => navigate("/futures?symbol=BTC")}
+                className="flex flex-col items-start gap-1.5 min-w-0 flex-1"
               >
-                ›
-              </button>
-            </div>
-            <div className="space-y-1.5">
-              {mexcListings.slice(0, 3).map((lst) => (
-                <button
-                  key={lst.id}
-                  type="button"
-                  onClick={() => navigate(lst.target || "/markets")}
-                  className="w-full flex items-center justify-between text-[11px] py-0.5 hover:opacity-85"
-                >
-                  <span className="font-bold mono text-[var(--ax-text)] truncate">{lst.pair}</span>
-                  <span
-                    className={`font-extrabold mono ${
-                      lst.isUp !== false ? "text-[var(--ax-green)]" : "text-[var(--ax-red)]"
-                    }`}
-                  >
-                    {lst.chg}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
+                <div className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--ax-text3)]">
+                  <Flame size={12} className="text-[var(--ax-amber)]" />
+                  <span>{isEn ? "Crypto" : "الكريبتو"}</span>
+                </div>
 
-          <div
-            onClick={() => navigate("/markets")}
-            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3 flex flex-col justify-between cursor-pointer hover:border-[var(--ax-amber)]/50 transition"
-          >
-            <div className="flex items-center justify-between text-xs font-extrabold">
-              <span>{isEn ? "Zero Fees" : "صفر رسوم"}</span>
-              <span className="text-[10px] text-[var(--ax-text3)]">›</span>
-            </div>
-            <div className="my-1">
-              <div className="text-lg font-extrabold mono text-[var(--ax-amber)]">$0.13</div>
-              <div className="text-[10px] text-[var(--ax-text3)]">
-                {isEn ? "Saved on trading fees" : "تم توفيرها من الرسوم"}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* بطاقة الكريبتو والمؤشر القوسي والموجات الحية */}
-        <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3.5 space-y-3.5">
-          <div className="flex items-center justify-between gap-3">
-            <SentimentGauge pct={sentimentPct} isEn={isEn} />
-
-            <button
-              type="button"
-              onClick={() => navigate(`/futures?symbol=${btcCoin.symbol}`)}
-              className="flex items-center gap-2.5 shrink-0 hover:opacity-90 transition"
-            >
-              <div className="flex flex-col items-end">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-extrabold mono text-[var(--ax-text)]">BTC</span>
+                <div className="flex items-center gap-2">
                   <CoinAvatar
                     symbol="BTC"
                     image={btcCoin.image}
                     sizeClass="w-5 h-5"
                     textClass="text-[9px]"
                   />
+                  <span className="text-sm font-extrabold mono text-[var(--ax-text)]">BTC</span>
                 </div>
-                <span
-                  dir="ltr"
-                  style={{ transition: "color 220ms ease" }}
-                  className={`text-xs font-extrabold mono mt-0.5 ${
-                    btcPos ? "text-[var(--ax-green)]" : "text-[var(--ax-red)]"
-                  }`}
-                >
-                  {formatSignedPct(btcChg)}
-                </span>
-              </div>
 
-              <SparkWave history={btcCoin.history} changePct={btcChg} width={86} height={24} />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2.5 pt-2 border-t border-[var(--ax-border)]">
-            {assetColumns.map((col) => {
-              const isPos = col.chg >= 0;
-              return (
-                <button
-                  key={col.key}
-                  type="button"
-                  onClick={() => navigate(col.target)}
-                  className="p-2 rounded-xl bg-[var(--ax-s2)]/65 hover:bg-[var(--ax-s2)] transition flex flex-col items-start text-right gap-1 min-w-0"
-                >
-                  <span className="text-[10px] text-[var(--ax-text3)] truncate w-full">
-                    {isEn ? col.catEn : col.catAr}
+                <div className="flex items-center gap-2.5">
+                  <span
+                    dir="ltr"
+                    className={`text-xs font-extrabold mono ${
+                      Number(btcCoin.change24h) > 0
+                        ? "text-[var(--ax-green)]"
+                        : Number(btcCoin.change24h) < 0
+                        ? "text-[var(--ax-red)]"
+                        : "text-[var(--ax-text3)]"
+                    }`}
+                  >
+                    {formatSignedPct(btcCoin.change24h)}
                   </span>
-                  <div className="flex items-center gap-1.5 w-full min-w-0">
-                    <CoinAvatar
-                      symbol={col.coinSym}
-                      image={col.image}
-                      sizeClass="w-4 h-4"
-                      textClass="text-[8px]"
-                    />
-                    <span className="text-xs font-extrabold mono text-[var(--ax-text)] truncate">
-                      {col.sym}
-                    </span>
-                  </div>
-                  <div className="w-full flex items-center justify-between gap-1 pt-0.5">
-                    <span
-                      dir="ltr"
-                      style={{ transition: "color 220ms ease" }}
-                      className={`text-[11px] font-extrabold mono ${
-                        isPos ? "text-[var(--ax-green)]" : "text-[var(--ax-red)]"
-                      }`}
-                    >
-                      {formatSignedPct(col.chg)}
-                    </span>
-                    <SparkWave history={col.history} changePct={col.chg} width={54} height={20} />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                  <SparkWave
+                    history={btcCoin.history}
+                    changePct={btcCoin.change24h}
+                    width={76}
+                    height={20}
+                  />
+                </div>
+              </button>
 
-        {/* شريط العروض التفاعلي */}
-        <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3 flex items-center justify-between gap-2.5">
+              {/* Left side in RTL: Sentiment Semi-Circle Gauge */}
+              <SentimentGauge pct={sentimentPct} isEn={isEn} />
+            </div>
+
+            <div className="border-t border-[var(--ax-border)]/70 pt-3 grid grid-cols-3 gap-2">
+              {[
+                {
+                  key: "metals",
+                  catAr: "المعادن",
+                  catEn: "Metals",
+                  title: "GOLD(XAU)",
+                  coin: goldCoin,
+                  target: `/spot?symbol=${goldCoin.symbol}`,
+                },
+                {
+                  key: "crypto",
+                  catAr: "الكريبتو",
+                  catEn: "Crypto",
+                  title: zecCoin.symbol,
+                  coin: zecCoin,
+                  target: `/spot?symbol=${zecCoin.symbol}`,
+                },
+                {
+                  key: "stocks",
+                  catAr: "الأسهم",
+                  catEn: "Stocks",
+                  title: stockCoin.symbol,
+                  coin: stockCoin,
+                  target: `/spot?symbol=${stockCoin.symbol}`,
+                },
+              ].map((col) => {
+                const chg = Number(col.coin?.change24h || 0);
+                return (
+                  <button
+                    key={col.key}
+                    type="button"
+                    onClick={() => navigate(col.target)}
+                    className="flex flex-col items-start text-start gap-1 min-w-0 hover:opacity-85 transition"
+                  >
+                    <span className="text-[10px] font-semibold text-[var(--ax-text3)] truncate w-full">
+                      {isEn ? col.catEn : col.catAr}
+                    </span>
+                    <span className="text-xs font-extrabold mono text-[var(--ax-text)] truncate w-full">
+                      {col.title}
+                    </span>
+                    <div className="flex items-center gap-1.5 w-full">
+                      <span
+                        dir="ltr"
+                        className={`text-[11px] font-bold mono shrink-0 ${
+                          chg > 0
+                            ? "text-[var(--ax-green)]"
+                            : chg < 0
+                            ? "text-[var(--ax-red)]"
+                            : "text-[var(--ax-text3)]"
+                        }`}
+                      >
+                        {formatSignedPct(chg)}
+                      </span>
+                      <SparkWave
+                        history={col.coin?.history}
+                        changePct={chg}
+                        width={42}
+                        height={16}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 5. DISCOVER MORE EVENTS BANNER CARD (EXACT MEXC SCREENSHOT 1 & 2) */}
+        {widgets.events && (
           <button
             type="button"
-            onClick={() => navigate(activeBanner.target)}
-            className="px-3.5 py-2 rounded-xl btn-gold text-xs font-extrabold shrink-0"
+            onClick={() => scrollToNews("events")}
+            className="w-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-2xl py-4 px-4 flex flex-col items-center justify-center gap-2 transition"
           >
-            {isEn ? "Join" : "انضم"}
+            <div className="w-10 h-10 rounded-full border-2 border-[var(--ax-amber)]/70 bg-[var(--ax-s2)] flex items-center justify-center">
+              <div className="w-4 h-4 rounded-full bg-[var(--ax-amber)]" />
+            </div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--ax-text)]">
+              <span>{isEn ? "Discover more events" : "اكتشف المزيد من الأحداث"}</span>
+              {isEn ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+            </div>
+            {activeEventBanner?.titleAr &&
+              activeEventBanner.titleAr !== "اكتشف المزيد من الأحداث" && (
+                <p className="text-[11px] text-[var(--ax-text3)] line-clamp-1 max-w-[92%]">
+                  {isEn ? activeEventBanner.titleEn || activeEventBanner.titleAr : activeEventBanner.titleAr}
+                </p>
+              )}
           </button>
+        )}
 
-          <div className={`min-w-0 flex-1 ${isEn ? "text-left" : "text-right"}`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold mono text-[var(--ax-amber)]">
-                {activeBanner.step}
-              </span>
-              <span className="text-xs font-extrabold text-[var(--ax-text)] truncate">
-                {isEn ? activeBanner.titleEn : activeBanner.titleAr}
-              </span>
+        {/* 6. TWO SIDE-BY-SIDE CARDS: ZERO FEES + NEW LISTINGS (EXACT MEXC SCREENSHOT 1) */}
+        {widgets.promos && (
+          <div className="grid grid-cols-2 gap-2.5">
+            {/* Zero Fees Card */}
+            <div
+              onClick={() => navigate("/markets")}
+              className="bg-[var(--ax-s1)] border border-[var(--ax-border)] hover:border-[var(--ax-amber)]/40 rounded-2xl p-3.5 flex flex-col justify-between min-h-[156px] cursor-pointer transition"
+            >
+              <div className="flex items-center justify-between text-xs font-bold text-[var(--ax-text2)]">
+                <span>{isEn ? "0 Fees" : "صفر رسوم"}</span>
+                {isEn ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+              </div>
+
+              <div className="my-2">
+                <div className="text-xl font-extrabold mono text-[var(--ax-text)]">$0.13</div>
+                <div className="text-[11px] text-[var(--ax-text3)] mt-0.5">
+                  {isEn ? "Saved in trading fees" : "تم توفيرها من الرسوم"}
+                </div>
+              </div>
+
+              <div className="flex items-center -space-x-2 rtl:space-x-reverse pt-1">
+                {["BTC", "ETH", "SOL", "XAUT"].map((sym) => (
+                  <CoinAvatar
+                    key={sym}
+                    symbol={sym}
+                    image={getCoin(sym).image}
+                    sizeClass="w-6 h-6 ring-2 ring-[var(--ax-s1)]"
+                    textClass="text-[8px]"
+                  />
+                ))}
+              </div>
             </div>
-            <div className="text-[11px] text-[var(--ax-text3)] truncate mt-0.5">
-              {isEn ? activeBanner.subEn : activeBanner.subAr}
+
+            {/* New Listings Card (Live MEXC New Listings Carousel) */}
+            <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3.5 flex flex-col justify-between min-h-[156px]">
+              <button
+                type="button"
+                onClick={() => setMarketCategory("preipo")}
+                className="flex items-center justify-between text-xs font-bold text-[var(--ax-text2)] hover:text-[var(--ax-text)] w-full"
+              >
+                <span>{isEn ? "New Listings" : "الإدراجات الجديدة"}</span>
+                {isEn ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+              </button>
+
+              <div className="space-y-2 my-2">
+                {visibleListings.map((lst) => {
+                  const liveCoin = getCoin(lst.symbol);
+                  const livePct =
+                    liveCoin && liveCoin.price > 0
+                      ? Number(liveCoin.change24h || 0)
+                      : Number(lst.change24h || 0);
+                  const pctStr =
+                    liveCoin && liveCoin.price > 0
+                      ? formatSignedPct(livePct)
+                      : lst.chg || "0.00%";
+                  return (
+                    <button
+                      key={lst.id}
+                      type="button"
+                      onClick={() => navigate(lst.target || `/spot?symbol=${lst.symbol}`)}
+                      className="w-full flex items-center justify-between gap-1.5 text-[11px] hover:opacity-85 transition"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <CoinAvatar
+                          symbol={lst.symbol}
+                          image={lst.image || liveCoin.image}
+                          sizeClass="w-4 h-4"
+                          textClass="text-[7px]"
+                        />
+                        <span className="font-bold mono text-[var(--ax-text)] truncate">
+                          {lst.pair}
+                        </span>
+                      </div>
+                      <span
+                        dir="ltr"
+                        className={`font-extrabold mono shrink-0 ${
+                          livePct > 0
+                            ? "text-[var(--ax-green)]"
+                            : livePct < 0
+                            ? "text-[var(--ax-red)]"
+                            : "text-[var(--ax-text3)]"
+                        }`}
+                      >
+                        {pctStr}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-center gap-1">
+                {Array.from({ length: listingSlidesCount }).map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setListingPage(idx)}
+                    className={`h-1 rounded-full transition-all ${
+                      currentListingSlide === idx
+                        ? "w-3.5 bg-[var(--ax-amber)]"
+                        : "w-1.5 bg-[var(--ax-border)]"
+                    }`}
+                  />
+                ))}
+              </div>
             </div>
           </div>
+        )}
 
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() =>
-                setBannerIdx((prev) => (prev - 1 + LAUNCH_BANNERS.length) % LAUNCH_BANNERS.length)
-              }
-              className="p-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-            >
-              <ChevronRight size={14} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setBannerIdx((prev) => (prev + 1) % LAUNCH_BANNERS.length)}
-              className="p-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-            >
-              <ChevronLeft size={14} />
-            </button>
-          </div>
-        </div>
-
-        {/* قائمة الأسعار الفورية */}
-        <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--ax-border)] pb-2 text-xs font-bold">
-            <div className="flex items-center gap-3">
+        {/* 7. MAIN MARKETS CARD (EXACT MEXC SCREENSHOT 1 & 4) */}
+        {widgets.markets && (
+          <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3.5 space-y-3">
+            {/* Primary Category Tabs */}
+            <div className="flex items-center gap-4 overflow-x-auto no-scrollbar pb-1 text-xs font-bold">
               {[
                 { id: "favorites", ar: "المفضلة", en: "Favorites" },
-                { id: "trending", ar: "رائج", en: "Trending" },
-                { id: "stocks", ar: "أصول", en: "Assets" },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTickerSubTab(t.id)}
-                  className={`pb-1 transition ${
-                    tickerSubTab === t.id
-                      ? "text-[var(--ax-text)] font-extrabold border-b-2 border-[var(--ax-amber)]"
-                      : "text-[var(--ax-text3)]"
-                  }`}
-                >
-                  {isEn ? t.en : t.ar}
-                </button>
-              ))}
+                { id: "trending", ar: "رائج", en: "Hot" },
+                { id: "stocks", ar: "سهم", en: "Stocks" },
+                { id: "tradfi", ar: "TradFi", en: "TradFi" },
+                { id: "preipo", ar: "Pre-IPO", en: "Pre-IPO" },
+                { id: "ai", ar: "مميز AI", en: "AI Picks", ai: true },
+                { id: "gainers", ar: "الرابحون", en: "Gainers" },
+              ].map((t) => {
+                const active = marketCategory === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setMarketCategory(t.id)}
+                    className={`whitespace-nowrap inline-flex items-center gap-1 transition ${
+                      active
+                        ? "text-[var(--ax-text)] font-extrabold text-[13px]"
+                        : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+                    }`}
+                  >
+                    <span>{isEn ? t.en : t.ar}</span>
+                    {t.ai && <Sparkles size={11} className="text-[var(--ax-amber)]" />}
+                  </button>
+                );
+              })}
             </div>
 
-            <div className="flex items-center gap-1.5 bg-[var(--ax-s2)] p-0.5 rounded-lg text-[11px]">
-              <button
-                type="button"
-                onClick={() => setTickerMode("spot")}
-                className={`px-2 py-0.5 rounded-md font-bold ${
-                  tickerMode === "spot"
-                    ? "bg-[var(--ax-s1)] text-[var(--ax-amber)]"
-                    : "text-[var(--ax-text3)]"
-                }`}
-              >
-                {isEn ? "Spot" : "الفورية"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setTickerMode("futures")}
-                className={`px-2 py-0.5 rounded-md font-bold ${
-                  tickerMode === "futures"
-                    ? "bg-[var(--ax-s1)] text-[var(--ax-amber)]"
-                    : "text-[var(--ax-text3)]"
-                }`}
-              >
-                {isEn ? "Futures" : "الآجلة"}
-              </button>
+            {/* Sub-Tabs: Spot / Futures / CFD */}
+            <div className="flex items-center gap-2 text-[11px] font-bold">
+              {[
+                { id: "spot", ar: "العقود الفورية", en: "Spot" },
+                { id: "futures", ar: "العقود الآجلة", en: "Futures" },
+                { id: "cfd", ar: "CFD", en: "CFD" },
+              ].map((m) => {
+                const active = marketMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMarketMode(m.id)}
+                    className={`px-3 py-1 rounded-full transition ${
+                      active
+                        ? "bg-[var(--ax-s2)] text-[var(--ax-text)] border border-[var(--ax-border)] font-extrabold"
+                        : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+                    }`}
+                  >
+                    {isEn ? m.en : m.ar}
+                  </button>
+                );
+              })}
             </div>
-          </div>
 
-          <div className="flex items-center justify-between text-[11px] text-[var(--ax-text3)] px-1">
-            <span>{isEn ? "Pair" : "الزوج"}</span>
-            <div className="flex items-center gap-6">
-              <span>{isEn ? "Last Price" : "آخر سعر"}</span>
-              <span>{isEn ? "24h Chg" : "تغيير"}</span>
+            {/* Table Column Headers */}
+            <div className="grid grid-cols-12 items-center text-[11px] text-[var(--ax-text3)] px-0.5 pt-1">
+              <span className="col-span-5">{isEn ? "Trading Pair" : "زوج التداول"}</span>
+              <span className="col-span-4 text-center">{isEn ? "Last Price" : "آخر سعر"}</span>
+              <span className={`col-span-3 ${isEn ? "text-right" : "text-left"}`}>
+                {isEn ? "24h Chg" : "تغيير"}
+              </span>
             </div>
-          </div>
 
-          <div className="divide-y divide-[var(--ax-border)]/70">
-            {watchlistRows.map((row) => {
-              const chg = Number(row.change24h || 0);
-              const isPos = chg >= 0;
-              const convPrice = convertVal(row.price);
+            {/* Live Token Rows */}
+            <div className="divide-y divide-[var(--ax-border)]/45">
+              {marketRows.map((row) => {
+                const chg = Number(row.change24h || 0);
+                const isZero = Math.abs(chg) < 0.005;
+                const isPos = chg > 0;
+                const convPrice = convertVal(row.price);
+                const isFav = favorites.includes(row.symbol);
 
-              return (
-                <div
-                  key={row.symbol}
-                  onClick={() => goTradeSymbol(row.symbol)}
-                  className="py-2.5 px-1 flex items-center justify-between gap-2 hover:bg-[var(--ax-s2)]/60 rounded-xl cursor-pointer transition"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <CoinAvatar symbol={row.symbol} image={row.image} />
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold mono text-[var(--ax-text)] truncate">
-                        {row.symbol}USDT
+                return (
+                  <div
+                    key={`${marketMode}-${row.symbol}`}
+                    onClick={() => goTradeSymbol(row.symbol)}
+                    className="grid grid-cols-12 items-center py-2.5 px-0.5 hover:bg-[var(--ax-s2)]/60 rounded-xl cursor-pointer transition"
+                  >
+                    {/* Pair Name + Coin Icon */}
+                    <div className="col-span-5 flex items-center gap-2 min-w-0">
+                      <CoinAvatar symbol={row.symbol} image={row.image} sizeClass="w-7 h-7" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="text-[13px] font-extrabold mono text-[var(--ax-text)] truncate">
+                            {row.displaySymbol || row.symbol}
+                          </span>
+                          <span className="text-[11px] font-semibold mono text-[var(--ax-text3)]">
+                            /USDT
+                          </span>
+                          {HOT_FLAME_COINS.has(row.symbol) && (
+                            <Flame size={11} className="text-[var(--ax-amber)] shrink-0" />
+                          )}
+                        </div>
+                        {row.symbol === "USDC" ? (
+                          <span className="inline-block mt-0.5 px-1.5 py-[1px] rounded bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[9px] font-bold text-[var(--ax-text3)]">
+                            {isEn ? "0 Fees" : "صفر رسوم"}
+                          </span>
+                        ) : (
+                          marketCategory === "favorites" && (
+                            <button
+                              type="button"
+                              onClick={(e) => toggleFavorite(row.symbol, e)}
+                              className="inline-flex items-center gap-0.5 text-[10px] text-[var(--ax-amber)]"
+                            >
+                              <Star size={10} fill={isFav ? "currentColor" : "none"} />
+                              <span>{row.name}</span>
+                            </button>
+                          )
+                        )}
                       </div>
-                      <div className="text-[10px] text-[var(--ax-text3)] truncate">{row.name}</div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    <div className={isEn ? "text-right" : "text-left"}>
-                      <div className="text-xs font-extrabold mono text-[var(--ax-text)]">
+                    {/* Last Price + Equivalent */}
+                    <div className="col-span-4 text-center px-1">
+                      <div className="text-[13px] font-extrabold mono text-[var(--ax-text)]">
                         {formatPrice(convPrice)}
                       </div>
                       <div className="text-[10px] text-[var(--ax-text3)] mono">
@@ -1250,134 +1654,411 @@ export default function Home() {
                       </div>
                     </div>
 
-                    <span
-                      dir="ltr"
-                      className={`min-w-[66px] text-center px-2 py-1 rounded-md text-[11px] font-extrabold mono ${
-                        isPos ? "bg-[var(--ax-green)] text-white" : "bg-[var(--ax-red)] text-white"
-                      }`}
-                    >
-                      {formatSignedPct(chg)}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate("/markets")}
-            className="w-full py-2 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-xs font-bold text-[var(--ax-amber)] transition inline-flex items-center justify-center gap-1"
-          >
-            <Plus size={14} />
-            <span>{isEn ? "View All Markets" : "عرض جميع الأسواق"}</span>
-          </button>
-        </div>
-
-        {/* قسم الأخبار والإدراجات والإشعارات والميدان */}
-        <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3 space-y-3">
-          <div className="flex items-center gap-3.5 overflow-x-auto no-scrollbar border-b border-[var(--ax-border)] pb-2 text-xs font-bold">
-            {[
-              { id: "news", ar: "أخبار", en: "News", icon: Newspaper },
-              { id: "listings", ar: "الإدراجات", en: "Listings", icon: Rocket },
-              { id: "notices", ar: "الإشعارات", en: "Notices", icon: Bell },
-              { id: "square", ar: "ميدان", en: "Square", icon: Sparkles },
-            ].map((tab) => {
-              const IconTab = tab.icon;
-              const active = feedSection === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setFeedSection(tab.id)}
-                  className={`inline-flex items-center gap-1 pb-1 whitespace-nowrap transition ${
-                    active
-                      ? "text-[var(--ax-text)] font-extrabold border-b-2 border-[var(--ax-amber)]"
-                      : "text-[var(--ax-text3)]"
-                  }`}
-                >
-                  <IconTab size={13} className={active ? "text-[var(--ax-amber)]" : ""} />
-                  <span>{isEn ? tab.en : tab.ar}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2 text-[11px] font-bold">
-            {["ترند", "الأحدث", "مميز"].map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setNewsFilter(f)}
-                className={`px-2.5 py-1 rounded-full transition ${
-                  newsFilter === f
-                    ? "bg-[var(--ax-s2)] text-[var(--ax-amber)] border border-[var(--ax-amber)]/40"
-                    : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
-                }`}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
-
-          <div className="space-y-2.5">
-            {filteredFeed.map((article) => {
-              const liveCoin = getBinanceCoin(article.pair || "BTC");
-              const livePrice = Number(liveCoin.price || 0);
-              const liveChg = Number(liveCoin.change24h || 0);
-              const isPos = liveChg >= 0;
-
-              return (
-                <div
-                  key={article.id}
-                  onClick={() => navigate(article.target || "/markets")}
-                  className="p-3 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)]/80 border border-[var(--ax-border)] cursor-pointer transition space-y-2"
-                >
-                  <div className="flex items-center justify-between text-[10px] text-[var(--ax-text3)]">
-                    <span className="px-2 py-0.5 rounded bg-[var(--ax-s1)] text-[var(--ax-amber)] font-bold">
-                      {isEn ? article.badgeEn || article.badgeAr : article.badgeAr || article.badgeEn}
-                    </span>
-                    <span>{isEn ? article.timeEn || article.timeAr : article.timeAr || article.timeEn}</span>
-                  </div>
-
-                  <div className="text-xs font-extrabold text-[var(--ax-text)] leading-relaxed">
-                    {isEn ? article.titleEn || article.titleAr : article.titleAr || article.titleEn}
-                  </div>
-
-                  <p className="text-[11px] text-[var(--ax-text2)] leading-relaxed">
-                    {isEn ? article.summaryEn || article.summaryAr : article.summaryAr || article.summaryEn}
-                  </p>
-
-                  <div className="flex items-center justify-between pt-1 border-t border-[var(--ax-border)]/60 text-[11px] mono">
-                    <div className="flex items-center gap-1.5 font-bold text-[var(--ax-text)]">
-                      <CoinAvatar
-                        symbol={article.pair || "BTC"}
-                        image={liveCoin.image}
-                        sizeClass="w-4 h-4"
-                        textClass="text-[8px]"
-                      />
-                      <span>{article.pair || "BTC"}USDT</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[var(--ax-text3)]">${formatPrice(livePrice)}</span>
+                    {/* 24h Change Pill */}
+                    <div className={`col-span-3 flex ${isEn ? "justify-end" : "justify-end"}`}>
                       <span
                         dir="ltr"
-                        className={`px-2 py-0.5 rounded font-extrabold ${
-                          isPos
-                            ? "bg-[var(--ax-green)]/15 text-[var(--ax-green)]"
-                            : "bg-[var(--ax-red)]/15 text-[var(--ax-red)]"
+                        className={`min-w-[74px] text-center px-2 py-1.5 rounded-lg text-xs font-extrabold mono ${
+                          isZero
+                            ? "bg-[var(--ax-s2)] text-[var(--ax-text2)] border border-[var(--ax-border)]"
+                            : isPos
+                            ? "bg-[var(--ax-green)] text-white"
+                            : "bg-[var(--ax-red)] text-white"
                         }`}
                       >
-                        {formatSignedPct(liveChg)}
+                        {formatSignedPct(chg)}
                       </span>
                     </div>
                   </div>
+                );
+              })}
+            </div>
+
+            {/* View More Footer */}
+            <div className="flex items-center justify-center gap-4 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowAllRows((p) => !p)}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[var(--ax-text3)] hover:text-[var(--ax-amber)] transition"
+              >
+                <span>
+                  {showAllRows
+                    ? isEn
+                      ? "Show Less"
+                      : "عرض أقل"
+                    : isEn
+                    ? "View More"
+                    : "عرض المزيد"}
+                </span>
+                {isEn ? <ChevronRight size={13} /> : <ChevronLeft size={13} />}
+              </button>
+
+              <span className="text-[var(--ax-border)]">|</span>
+
+              <button
+                type="button"
+                onClick={() => navigate("/markets")}
+                className="text-xs font-bold text-[var(--ax-amber)] hover:opacity-85 transition"
+              >
+                {isEn ? "All Markets" : "جميع الأسواق"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 8. ADD WIDGET PILL BUTTON (EXACT MEXC SCREENSHOT 4) */}
+        <button
+          type="button"
+          onClick={() => setWidgetModalOpen(true)}
+          className="w-full h-11 rounded-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center gap-2 text-xs font-extrabold text-[var(--ax-text)] transition"
+        >
+          <span className="w-4 h-4 rounded-full bg-[var(--ax-amber)] text-[#090D16] flex items-center justify-center">
+            <Plus size={12} strokeWidth={3} />
+          </span>
+          <span>{isEn ? "Add Widget" : "إضافة أداة"}</span>
+        </button>
+
+        {/* 9. LIVE NEWS, SQUARE, SMART PICKS, EVENTS & ANNOUNCEMENTS (EXACT MEXC SCREENSHOT 3) */}
+        {widgets.news && (
+          <div ref={newsSectionRef} className="pt-1 space-y-3">
+            {/* Primary News Tabs */}
+            <div className="flex items-center gap-4 overflow-x-auto no-scrollbar pb-1 text-xs font-bold">
+              {[
+                { id: "news", ar: "أخبار", en: "News", ai: true },
+                { id: "square", ar: "ميدان", en: "Square", isNew: true },
+                { id: "smart", ar: "الاختيارات الذكية", en: "Smart Picks" },
+                { id: "events", ar: "الأحداث", en: "Events" },
+                { id: "announcements", ar: "الإعلانات", en: "Announcements" },
+              ].map((tab) => {
+                const active = feedTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFeedTab(tab.id)}
+                    className={`whitespace-nowrap inline-flex items-center gap-1 pb-1 transition ${
+                      active
+                        ? "text-[var(--ax-text)] font-extrabold text-[13px] border-b-2 border-[var(--ax-amber)]"
+                        : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+                    }`}
+                  >
+                    <span>{isEn ? tab.en : tab.ar}</span>
+                    {tab.ai && <Sparkles size={12} className="text-[var(--ax-amber)]" />}
+                    {tab.isNew && (
+                      <span className="px-1.5 py-[1px] rounded bg-[var(--ax-amber)] text-[#090D16] text-[9px] font-black mono">
+                        NEW
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Sub-Filters + Notification Bell */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[11px] font-bold">
+                {["ترند", "الأحدث", "مميز"].map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setNewsFilter(f)}
+                    className={`px-3 py-1 rounded-full transition ${
+                      newsFilter === f
+                        ? "bg-[var(--ax-s1)] text-[var(--ax-text)] border border-[var(--ax-border)] font-extrabold"
+                        : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={refreshAll}
+                aria-label={isEn ? "Sync News" : "تحديث الأخبار"}
+                className="w-7 h-7 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text2)] hover:text-[var(--ax-amber)] transition"
+              >
+                <Bell size={13} />
+              </button>
+            </div>
+
+            {/* Top 24h Highlights Card ("أبرز الأحداث خلال 24 ساعة") */}
+            {mexcFeed.highlights_24h && mexcFeed.highlights_24h.length > 0 && (
+              <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-extrabold text-[var(--ax-text)]">
+                    <Flame size={13} className="text-[var(--ax-amber)]" />
+                    <span>
+                      {isEn ? "Top Highlights (24h)" : "أبرز الأحداث خلال 24 ساعة"}
+                    </span>
+                  </span>
+                  <span className="text-[10px] text-[var(--ax-text3)] mono">
+                    {isEn ? "Updated: " : "تم التحديث: "}
+                    {mexcFeed.updated_at || "LIVE"}
+                  </span>
                 </div>
-              );
-            })}
+
+                <div className="space-y-2.5">
+                  {mexcFeed.highlights_24h.slice(0, 3).map((hl, idx) => {
+                    const coin = getCoin(hl.pair || "BTC");
+                    return (
+                      <button
+                        key={hl.id || idx}
+                        type="button"
+                        onClick={() => navigate(hl.target || "/markets")}
+                        className="w-full flex items-center justify-between gap-2.5 text-start hover:opacity-85 transition"
+                      >
+                        <div className="flex items-start gap-2 min-w-0 flex-1">
+                          <span className="text-xs font-extrabold mono text-[var(--ax-amber)] shrink-0">
+                            {hl.rank || idx + 1}
+                          </span>
+                          <span className="text-xs font-semibold text-[var(--ax-text)] line-clamp-1">
+                            {isEn ? hl.titleEn || hl.titleAr : hl.titleAr || hl.titleEn}
+                          </span>
+                        </div>
+                        <CoinAvatar
+                          symbol={hl.pair || "BTC"}
+                          image={hl.image || coin.image}
+                          sizeClass="w-5 h-5"
+                          textClass="text-[8px]"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Live News Articles Feed */}
+            <div className="divide-y divide-[var(--ax-border)]/55">
+              {filteredArticles.slice(0, 15).map((art) => {
+                const pairSym = art.pair || "BTC";
+                const liveCoin = getCoin(pairSym);
+                const chg = Number(liveCoin.change24h || 0);
+                const isPos = chg >= 0;
+
+                return (
+                  <div
+                    key={art.id}
+                    onClick={() => setSelectedArticle(art)}
+                    className="py-3.5 space-y-2 cursor-pointer hover:opacity-90 transition"
+                  >
+                    <h3 className="text-[13px] font-bold text-[var(--ax-text)] leading-relaxed">
+                      {isEn ? art.titleEn || art.titleAr : art.titleAr || art.titleEn}
+                    </h3>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-[var(--ax-text3)]">
+                        {isEn ? art.timeEn || art.timeAr : art.timeAr || art.timeEn} •{" "}
+                        {art.source || "MEXC"}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(art.target || `/spot?symbol=${pairSym}`);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] hover:border-[var(--ax-amber)]/60 transition"
+                      >
+                        <CoinAvatar
+                          symbol={pairSym}
+                          image={liveCoin.image}
+                          sizeClass="w-4 h-4"
+                          textClass="text-[7px]"
+                        />
+                        <span className="text-[11px] font-extrabold mono text-[var(--ax-text)]">
+                          {pairSym}
+                        </span>
+                        <span
+                          dir="ltr"
+                          className={`text-[11px] font-extrabold mono ${
+                            isPos ? "text-[var(--ax-green)]" : "text-[var(--ax-red)]"
+                          }`}
+                        >
+                          {formatSignedPct(chg)}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 10. STICKY FLOATING LIVE BREAKING NEWS BAR (ABOVE BOTTOM NAVIGATION) */}
+      {showBreakingBar && activeBreaking && (
+        <div
+          style={{ bottom: "calc(62px + env(safe-area-inset-bottom))" }}
+          className="fixed inset-x-0 z-30 px-2.5 pointer-events-none"
+        >
+          <div className="max-w-[560px] mx-auto pointer-events-auto bg-[var(--ax-s1)]/95 backdrop-blur-md border border-[var(--ax-border)] rounded-2xl px-3 py-2 shadow-lg flex items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() => scrollToNews("news")}
+              className="flex-1 min-w-0 text-start text-[11px] font-semibold text-[var(--ax-text)] truncate hover:text-[var(--ax-amber)] transition"
+            >
+              {isEn
+                ? activeBreaking.textEn || activeBreaking.textAr
+                : activeBreaking.textAr || activeBreaking.textEn}
+            </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => scrollToNews("news")}
+                className="w-6 h-6 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)] text-xs font-black"
+                title={isEn ? "Live News Feed" : "الأخبار المباشرة"}
+              >
+                ∞
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBreakingBar(false)}
+                aria-label="Hide breaking bar"
+                className="text-[var(--ax-text3)] hover:text-[var(--ax-text)]"
+              >
+                <ChevronDown size={14} />
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
+
+      {/* ARTICLE READER MODAL */}
+      {selectedArticle && (
+        <div
+          onClick={() => setSelectedArticle(null)}
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[520px] bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="px-2.5 py-0.5 rounded-full bg-[var(--ax-amber)]/15 text-[var(--ax-amber)] text-[11px] font-extrabold">
+                {selectedArticle.source || "MEXC"} •{" "}
+                {isEn ? selectedArticle.timeEn : selectedArticle.timeAr}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedArticle(null)}
+                className="w-7 h-7 rounded-full bg-[var(--ax-s2)] flex items-center justify-center text-[var(--ax-text2)]"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <h3 className="text-sm font-extrabold text-[var(--ax-text)] leading-relaxed">
+              {isEn
+                ? selectedArticle.titleEn || selectedArticle.titleAr
+                : selectedArticle.titleAr || selectedArticle.titleEn}
+            </h3>
+
+            <p className="text-xs text-[var(--ax-text2)] leading-relaxed">
+              {isEn
+                ? selectedArticle.summaryEn || selectedArticle.summaryAr
+                : selectedArticle.summaryAr || selectedArticle.summaryEn}
+            </p>
+
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selectedArticle.target || `/spot?symbol=${selectedArticle.pair || "BTC"}`;
+                  setSelectedArticle(null);
+                  navigate(target);
+                }}
+                className="flex-1 h-10 rounded-xl btn-gold text-xs font-extrabold flex items-center justify-center gap-1.5"
+              >
+                <ArrowLeftRight size={14} />
+                <span>
+                  {isEn
+                    ? `Trade ${selectedArticle.pair || "BTC"}/USDT`
+                    : `تداول ${selectedArticle.pair || "BTC"}/USDT الآن`}
+                </span>
+              </button>
+
+              {selectedArticle.url && (
+                <a
+                  href={selectedArticle.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-10 px-3.5 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs font-bold text-[var(--ax-text)] inline-flex items-center gap-1"
+                >
+                  <ExternalLink size={13} />
+                  <span>{isEn ? "Source" : "المصدر"}</span>
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADD / CUSTOMIZE WIDGETS MODAL */}
+      {widgetModalOpen && (
+        <div
+          onClick={() => setWidgetModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[460px] bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <div className="inline-flex items-center gap-2 text-sm font-extrabold text-[var(--ax-text)]">
+                <SlidersHorizontal size={15} className="text-[var(--ax-amber)]" />
+                <span>{isEn ? "Customize Home Widgets" : "تخصيص أدوات الصفحة الرئيسية"}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWidgetModalOpen(false)}
+                className="w-7 h-7 rounded-full bg-[var(--ax-s2)] flex items-center justify-center text-[var(--ax-text2)]"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {[
+                { key: "sentiment", ar: "لوحة معنويات السوق والمؤشرات", en: "Market Sentiment & Mini-Charts" },
+                { key: "events", ar: "بانر اكتشف المزيد من الأحداث", en: "Discover More Events Banner" },
+                { key: "promos", ar: "بطاقات الإدراجات الجديدة وصفر رسوم", en: "New Listings & Zero Fees Cards" },
+                { key: "markets", ar: "جدول الأسواق الفورية والآجلة", en: "Spot & Futures Markets Table" },
+                { key: "news", ar: "قسم الأخبار والإعلانات والأحداث", en: "Live News & Announcements Feed" },
+              ].map((w) => (
+                <label
+                  key={w.key}
+                  className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] cursor-pointer"
+                >
+                  <span className="text-xs font-bold text-[var(--ax-text)]">
+                    {isEn ? w.en : w.ar}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(widgets[w.key])}
+                    onChange={(e) =>
+                      setWidgets((prev) => ({ ...prev, [w.key]: e.target.checked }))
+                    }
+                    className="accent-[var(--ax-amber)] w-4 h-4"
+                  />
+                </label>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setWidgetModalOpen(false)}
+              className="w-full h-10 rounded-xl btn-gold text-xs font-extrabold"
+            >
+              {isEn ? "Done" : "حفظ وإغلاق"}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

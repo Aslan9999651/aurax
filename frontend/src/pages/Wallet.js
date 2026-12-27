@@ -37,6 +37,11 @@ import {
   Sparkles,
   Layers,
   PiggyBank,
+  Headphones,
+  ChevronRight,
+  Link2,
+  CheckCircle2,
+  Loader2,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
@@ -155,6 +160,53 @@ const PROMO_SLIDES = [
   { title: "حماية أصول متقدمة على مدار الساعة", step: "4/5", tag: "SAFE" },
   { title: "تداول العقود الآجلة برافعة مرنة وسيولة فورية", step: "5/5", tag: "PRO" },
 ];
+
+const NETWORK_META_MAP = {
+  BEP20: { short: "BSC", full: "BNB Smart Chain(BEP20)", explorer: "https://bscscan.com/tx/" },
+  BSC: { short: "BSC", full: "BNB Smart Chain(BEP20)", explorer: "https://bscscan.com/tx/" },
+  TRC20: { short: "TRX", full: "Tron(TRC20)", explorer: "https://tronscan.org/#/transaction/" },
+  ERC20: { short: "ETH", full: "Ethereum(ERC20)", explorer: "https://etherscan.io/tx/" },
+  SOL: { short: "SOL", full: "Solana(SOL)", explorer: "https://solscan.io/tx/" },
+  BTC: { short: "BTC", full: "Bitcoin(BTC)", explorer: "https://mempool.space/tx/" },
+  POLYGON: { short: "POL", full: "Polygon(MATIC)", explorer: "https://polygonscan.com/tx/" },
+  BANK_TRANSFER: { short: "SAR", full: "التحويل البنكي المحلي (SAR)", explorer: "" },
+};
+
+const getNetworkMeta = (netId) => {
+  const key = String(netId || "BEP20").trim().toUpperCase();
+  return NETWORK_META_MAP[key] || { short: key, full: key, explorer: "" };
+};
+
+// Formats timestamp strictly in the user's mobile device local timezone & clock
+const formatDeviceTimeFirst = (isoStr, addSeconds = 0) => {
+  const d = isoStr ? new Date(isoStr) : new Date();
+  const safe = Number.isNaN(d.getTime()) ? new Date() : new Date(d.getTime() + addSeconds * 1000);
+  const y = safe.getFullYear();
+  const m = String(safe.getMonth() + 1).padStart(2, "0");
+  const day = String(safe.getDate()).padStart(2, "0");
+  const hh = String(safe.getHours()).padStart(2, "0");
+  const mm = String(safe.getMinutes()).padStart(2, "0");
+  const ss = String(safe.getSeconds()).padStart(2, "0");
+  return `${hh}:${mm}:${ss} ${y}.${m}.${day}`;
+};
+
+const formatDeviceDateFirst = (isoStr, addSeconds = 0) => {
+  const d = isoStr ? new Date(isoStr) : new Date();
+  const safe = Number.isNaN(d.getTime()) ? new Date() : new Date(d.getTime() + addSeconds * 1000);
+  const y = safe.getFullYear();
+  const m = String(safe.getMonth() + 1).padStart(2, "0");
+  const day = String(safe.getDate()).padStart(2, "0");
+  const hh = String(safe.getHours()).padStart(2, "0");
+  const mm = String(safe.getMinutes()).padStart(2, "0");
+  const ss = String(safe.getSeconds()).padStart(2, "0");
+  return `${y}.${m}.${day} ${hh}:${mm}:${ss}`;
+};
+
+const formatReceiptAmount = (val) => {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return "0";
+  return num.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 6 });
+};
 
 const formatCompactNum = (val, decimals = 2) => {
   const num = Number(val);
@@ -397,14 +449,30 @@ export default function Wallet() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [allocationOpen, setAllocationOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [historyTab, setHistoryTab] = useState("orders"); // "orders" | "withdrawals"
+  const [historyTab, setHistoryTab] = useState("deposits"); // "deposits" | "withdrawals" | "orders"
   const [protectionOpen, setProtectionOpen] = useState(false);
+
+  // Receipts & Saved Addresses & Ratings
+  const [activeDepositReceipt, setActiveDepositReceipt] = useState(null);
+  const [activeWithdrawReceipt, setActiveWithdrawReceipt] = useState(null);
+  const [submitOverlayVisible, setSubmitOverlayVisible] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [receiptRating, setReceiptRating] = useState(0);
+  const [savedAddresses, setSavedAddresses] = useState(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem("aurax_saved_wdr_addrs") || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
 
   // Live Backend Data
   const [data, setData] = useState(null);
   const [orders, setOrders] = useState([]);
   const [positions, setPositions] = useState([]);
   const [futuresTrades, setFuturesTrades] = useState([]);
+  const [deposits, setDeposits] = useState([]);
   const [withdrawals, setWithdrawals] = useState([]);
   const [loading, setLoading] = useState(false);
 
@@ -480,7 +548,7 @@ export default function Wallet() {
         if (typeof refresh === "function") {
           await refresh();
         }
-        const [w, o, posRes, ftrdRes, feeRes, depRes, wdrRes] = await Promise.all([
+        const [w, o, posRes, ftrdRes, feeRes, depRes, wdrRes, userDepsRes] = await Promise.all([
           api.get("/wallet"),
           api.get("/orders").catch(() => ({ data: [] })),
           api.get("/positions").catch(() => ({ data: [] })),
@@ -488,12 +556,20 @@ export default function Wallet() {
           api.get("/verification/config").catch(() => null),
           api.get("/wallet/deposit-config").catch(() => null),
           api.get("/withdrawals").catch(() => ({ data: [] })),
+          api.get("/deposits").catch(() => ({ data: [] })),
         ]);
         setData(w.data);
         setOrders(Array.isArray(o?.data) ? o.data : []);
         setPositions(Array.isArray(posRes?.data) ? posRes.data : []);
         setFuturesTrades(Array.isArray(ftrdRes?.data) ? ftrdRes.data : []);
-        setWithdrawals(Array.isArray(wdrRes?.data) ? wdrRes.data : []);
+        const nextWdrs = Array.isArray(wdrRes?.data) ? wdrRes.data : [];
+        setWithdrawals(nextWdrs);
+        setDeposits(Array.isArray(userDepsRes?.data) ? userDepsRes.data : []);
+        setActiveWithdrawReceipt((curr) => {
+          if (!curr) return curr;
+          const fresh = nextWdrs.find((item) => item.id === curr.id);
+          return fresh || curr;
+        });
         if (feeRes?.data) {
           setFeeCfg(feeRes.data);
           if (Array.isArray(feeRes.data?.networks) && feeRes.data.networks.length) {
@@ -520,6 +596,105 @@ export default function Wallet() {
   useEffect(() => {
     load(false);
   }, [load]);
+
+  // Live WebSocket sync for instant deposit notifications & withdrawal completion flips
+  useEffect(() => {
+    if (!user?.user_id) return undefined;
+    const baseUrl = process.env.REACT_APP_BACKEND_URL || window.location.origin;
+    const wsUrl = baseUrl.replace(/^http/i, "ws").replace(/\/$/, "") + "/api/ws";
+    let ws = null;
+    let closed = false;
+    let retryId = null;
+
+    const connect = () => {
+      if (closed) return;
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg?.type === "wallet_activity" && msg.target_user_id === user.user_id && msg.record) {
+              if (msg.kind === "deposit") {
+                setDeposits((prev) => [msg.record, ...prev.filter((d) => d.id !== msg.record.id)]);
+                load(false);
+              } else if (msg.kind === "withdrawal") {
+                setWithdrawals((prev) => {
+                  const exists = prev.some((w) => w.id === msg.record.id);
+                  return exists
+                    ? prev.map((w) => (w.id === msg.record.id ? msg.record : w))
+                    : [msg.record, ...prev];
+                });
+                setActiveWithdrawReceipt((curr) => (curr && curr.id === msg.record.id ? msg.record : curr));
+                load(false);
+              }
+            }
+          } catch {
+            /* ignore malformed WS */
+          }
+        };
+        ws.onclose = () => {
+          if (!closed) retryId = window.setTimeout(connect, 3500);
+        };
+      } catch {
+        if (!closed) retryId = window.setTimeout(connect, 4500);
+      }
+    };
+    connect();
+    return () => {
+      closed = true;
+      if (retryId) window.clearTimeout(retryId);
+      if (ws) {
+        ws.onclose = null;
+        try {
+          ws.close();
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+  }, [user?.user_id, load]);
+
+  const handleSaveAddress = (addr) => {
+    if (!addr) return;
+    setSavedAddresses((prev) => {
+      if (prev.includes(addr)) return prev;
+      const next = [addr, ...prev].slice(0, 30);
+      try {
+        localStorage.setItem("aurax_saved_wdr_addrs", JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+    toast.success("تم حفظ العنوان في إدارة العناوين");
+  };
+
+  const handleCancelWithdrawal = async (wRec) => {
+    if (!wRec?.id || wRec.status !== "pending") return;
+    setCancelBusy(true);
+    try {
+      const { data: res } = await api.post(`/withdrawals/${wRec.id}/cancel`);
+      const updated = res?.withdrawal || { ...wRec, status: "cancelled" };
+      setWithdrawals((prev) => prev.map((w) => (w.id === wRec.id ? updated : w)));
+      setActiveWithdrawReceipt(null);
+      if (res?.balances) {
+        setData((prev) => ({
+          ...(prev || {}),
+          balances: res.balances,
+          spot_balances: res.spot_balances ?? prev?.spot_balances,
+          futures_balances: res.futures_balances ?? prev?.futures_balances,
+          withdrawable_balances: res.withdrawable_balances ?? prev?.withdrawable_balances,
+          trading_balances: res.trading_balances ?? prev?.trading_balances,
+        }));
+      }
+      toast.success("تم إلغاء السحب وإرجاع الرصيد إلى محفظتك");
+      load(false);
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message));
+    } finally {
+      setCancelBusy(false);
+    }
+  };
 
   const handleCurrencyChanged = useCallback(
     async (switchData) => {
@@ -1351,13 +1526,36 @@ export default function Wallet() {
         address: withdrawAddr.trim(),
         amount: amt,
       });
-      toast.success(
-        res?.status === "completed"
-          ? `تم تحويل ${amt} ${cur} إلى ${withdrawPlatform} بنجاح`
-          : `تم إرسال طلب السحب (${amt} ${cur}) إلى ${withdrawPlatform} بنجاح`
-      );
+      const rec = res?.withdrawal || {
+        id: `wdr_${Date.now()}`,
+        method: "crypto",
+        currency: cur,
+        network: withdrawNet,
+        destination_platform: withdrawPlatform,
+        address: withdrawAddr.trim(),
+        amount: amt,
+        fee: cur === "USDT" && withdrawNet === "BEP20" ? 0.01 : 1,
+        status: res?.status || "pending",
+        tx_hash: "",
+        created_at: new Date().toISOString(),
+      };
+      setWithdrawals((prev) => [rec, ...prev.filter((x) => x.id !== rec.id)]);
+      if (res?.balances) {
+        setData((prev) => ({
+          ...(prev || {}),
+          balances: res.balances,
+          spot_balances: res.spot_balances ?? prev?.spot_balances,
+          futures_balances: res.futures_balances ?? prev?.futures_balances,
+          withdrawable_balances: res.withdrawable_balances ?? prev?.withdrawable_balances,
+          trading_balances: res.trading_balances ?? prev?.trading_balances,
+        }));
+      }
       setWithdrawStep(null);
-      await load(false);
+      setReceiptRating(0);
+      setActiveWithdrawReceipt(rec);
+      setSubmitOverlayVisible(true);
+      window.setTimeout(() => setSubmitOverlayVisible(false), 2200);
+      load(false);
     } catch (err) {
       const detail = err?.response?.data?.detail;
       if (
@@ -1397,7 +1595,7 @@ export default function Wallet() {
 
     setWithdrawBusy(true);
     try {
-      await api.post("/withdraw", {
+      const { data: res } = await api.post("/withdraw", {
         currency: preferredCurrency || "SAR",
         method: "bank_transfer",
         network: "BANK_TRANSFER",
@@ -1410,9 +1608,36 @@ export default function Wallet() {
         address: bankIban.trim() || bankAccountNumber.trim(),
         amount: amt,
       });
-      toast.success("تم إرسال طلب التحويل البنكي بنجاح");
+      const rec = res?.withdrawal || {
+        id: `wdr_${Date.now()}`,
+        method: "bank_transfer",
+        currency: preferredCurrency || "SAR",
+        network: "BANK_TRANSFER",
+        destination_platform: bankName.trim(),
+        address: bankIban.trim() || bankAccountNumber.trim(),
+        amount: amt,
+        fee: 0,
+        status: res?.status || "pending",
+        tx_hash: "",
+        created_at: new Date().toISOString(),
+      };
+      setWithdrawals((prev) => [rec, ...prev.filter((x) => x.id !== rec.id)]);
+      if (res?.balances) {
+        setData((prev) => ({
+          ...(prev || {}),
+          balances: res.balances,
+          spot_balances: res.spot_balances ?? prev?.spot_balances,
+          futures_balances: res.futures_balances ?? prev?.futures_balances,
+          withdrawable_balances: res.withdrawable_balances ?? prev?.withdrawable_balances,
+          trading_balances: res.trading_balances ?? prev?.trading_balances,
+        }));
+      }
       setWithdrawStep(null);
-      await load(false);
+      setReceiptRating(0);
+      setActiveWithdrawReceipt(rec);
+      setSubmitOverlayVisible(true);
+      window.setTimeout(() => setSubmitOverlayVisible(false), 2200);
+      load(false);
     } catch (err) {
       const detail = err?.response?.data?.detail;
       if (
@@ -1472,6 +1697,95 @@ export default function Wallet() {
   const fuUnrealPnl = getPnlColors(futuresLiveMetrics.unrealizedUsdt);
 
   const activePromo = PROMO_SLIDES[promoIdx % PROMO_SLIDES.length];
+
+  const latestDeposit = deposits.length > 0 ? deposits[0] : null;
+  const latestWithdrawal = useMemo(
+    () => withdrawals.find((w) => w.status !== "cancelled" && w.status !== "rejected") || null,
+    [withdrawals]
+  );
+
+  const renderActivityBanners = () => {
+    if (!latestDeposit && !latestWithdrawal) return null;
+    const isWdrCompleted = latestWithdrawal?.status === "completed";
+    return (
+      <div className="space-y-2 pt-3">
+        {latestDeposit && (
+          <button
+            type="button"
+            onClick={() => {
+              setHistoryTab("deposits");
+              setHistoryOpen(true);
+            }}
+            data-testid="latest-deposit-banner"
+            className="w-full rounded-2xl bg-[var(--ax-s1)] border border-[#0ECB81]/30 hover:border-[#0ECB81]/60 px-3.5 py-2.5 flex items-center justify-between gap-2.5 transition"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="relative flex h-3 w-3 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#0ECB81] opacity-75" />
+                <span
+                  style={{ boxShadow: "0 0 10px 2px rgba(14, 203, 129, 0.85)" }}
+                  className="relative inline-flex rounded-full h-3 w-3 bg-[#0ECB81]"
+                />
+              </span>
+              <span className="text-xs font-extrabold text-[var(--ax-text)] truncate">
+                تم إيداع مبلغ{" "}
+                <span dir="ltr" className="mono text-[#0ECB81]">
+                  {formatReceiptAmount(latestDeposit.amount)} {latestDeposit.currency}
+                </span>
+              </span>
+            </div>
+            <ChevronLeft size={15} className="text-[var(--ax-text3)] shrink-0" />
+          </button>
+        )}
+
+        {latestWithdrawal && (
+          <button
+            type="button"
+            onClick={() => {
+              setHistoryTab("withdrawals");
+              setHistoryOpen(true);
+            }}
+            data-testid="latest-withdrawal-banner"
+            className={`w-full rounded-2xl bg-[var(--ax-s1)] px-3.5 py-2.5 flex items-center justify-between gap-2.5 transition border ${
+              isWdrCompleted
+                ? "border-[#0ECB81]/30 hover:border-[#0ECB81]/60"
+                : "border-[#C2410C]/45 hover:border-[#EA580C]/70"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="relative flex h-3 w-3 shrink-0">
+                <span
+                  className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                    isWdrCompleted ? "bg-[#0ECB81]" : "bg-[#EA580C]"
+                  }`}
+                />
+                <span
+                  style={{
+                    boxShadow: isWdrCompleted
+                      ? "0 0 10px 2px rgba(14, 203, 129, 0.85)"
+                      : "0 0 10px 2px rgba(234, 88, 12, 0.9)",
+                  }}
+                  className={`relative inline-flex rounded-full h-3 w-3 ${
+                    isWdrCompleted ? "bg-[#0ECB81]" : "bg-[#C2410C]"
+                  }`}
+                />
+              </span>
+              <span className="text-xs font-extrabold text-[var(--ax-text)] truncate">
+                {isWdrCompleted ? "تم سحب مبلغ " : "سحب قيد المعالجة "}
+                <span
+                  dir="ltr"
+                  className={`mono ${isWdrCompleted ? "text-[#0ECB81]" : "text-[#F97316]"}`}
+                >
+                  {formatReceiptAmount(latestWithdrawal.amount)} {latestWithdrawal.currency}
+                </span>
+              </span>
+            </div>
+            <ChevronLeft size={15} className="text-[var(--ax-text3)] shrink-0" />
+          </button>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div
@@ -1666,6 +1980,8 @@ export default function Wallet() {
                   <span className="text-xs font-bold text-[var(--ax-text)]">تحويل</span>
                 </button>
               </div>
+
+              {renderActivityBanners()}
             </section>
 
             {/* Promo Banner Card (1/5) */}
@@ -1935,6 +2251,8 @@ export default function Wallet() {
                   <span className="text-xs font-bold text-[var(--ax-text)]">تحويل</span>
                 </button>
               </div>
+
+              {renderActivityBanners()}
             </section>
 
             {/* Dust Convert & Auto-Savings Card */}
@@ -2787,7 +3105,7 @@ export default function Wallet() {
               >
                 <span className="inline-flex items-center gap-2">
                   <Clock size={15} className="text-[var(--ax-amber)]" />
-                  <span>سجل الأوامر والسحوبات ({orders.length + withdrawals.length})</span>
+                  <span>سجل الإيداع والسحب والأوامر ({deposits.length + withdrawals.length + orders.length})</span>
                 </span>
                 <ChevronLeft size={14} />
               </button>
@@ -2898,52 +3216,196 @@ export default function Wallet() {
       )}
 
       {/* ====================================================================== */}
-      {/* MODAL 3: ORDERS & WITHDRAWALS HISTORY MODAL                            */}
+      {/* MODAL 3: EXACT MEXC DEPOSIT & WITHDRAWAL HISTORY PAGE                  */}
       {/* ====================================================================== */}
-      {historyOpen && (
+      {historyOpen && !activeDepositReceipt && !activeWithdrawReceipt && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
-          onClick={() => setHistoryOpen(false)}
+          style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+          className="fixed inset-0 z-50 bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
+          dir="rtl"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg max-h-[84dvh] rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 flex flex-col gap-3"
-            dir="rtl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-heading text-base font-extrabold">سجل الأوامر والسحوبات</h3>
+          <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
+            {/* Header */}
+            <div className="flex items-center justify-between py-3">
               <button
                 type="button"
                 onClick={() => setHistoryOpen(false)}
-                className="p-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-text2)]"
+                className="p-1.5 text-[var(--ax-text)] hover:text-[var(--ax-amber)]"
+                aria-label="رجوع"
               >
-                <X size={16} />
+                <ChevronRight size={22} />
+              </button>
+              <h3 className="font-heading text-base font-extrabold">السجل</h3>
+              <button
+                type="button"
+                onClick={() => load(true)}
+                className="p-1.5 text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
+                aria-label="تحديث"
+              >
+                <RefreshCw size={17} className={loading ? "animate-spin" : ""} />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setHistoryTab("orders")}
-                className={`py-2 rounded-lg transition ${
-                  historyTab === "orders" ? "btn-gold text-[#090D16]" : "text-[var(--ax-text2)]"
-                }`}
-              >
-                سجل الأوامر ({orders.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setHistoryTab("withdrawals")}
-                className={`py-2 rounded-lg transition ${
-                  historyTab === "withdrawals" ? "btn-gold text-[#090D16]" : "text-[var(--ax-text2)]"
-                }`}
-              >
-                سجل السحوبات ({withdrawals.length})
-              </button>
+            {/* MEXC History Tabs: إيداع | سحب | الأوامر */}
+            <div className="flex items-center gap-6 border-b border-[var(--ax-border)] text-sm font-bold pt-1">
+              {[
+                { id: "deposits", label: `إيداع (${deposits.length})` },
+                { id: "withdrawals", label: `سحب (${withdrawals.length})` },
+                { id: "orders", label: `الأوامر (${orders.length})` },
+              ].map((ht) => {
+                const active = historyTab === ht.id;
+                return (
+                  <button
+                    key={ht.id}
+                    type="button"
+                    onClick={() => setHistoryTab(ht.id)}
+                    className={`pb-2.5 relative transition ${
+                      active ? "text-[var(--ax-text)] font-extrabold" : "text-[var(--ax-text3)]"
+                    }`}
+                  >
+                    {ht.label}
+                    {active && (
+                      <span className="absolute bottom-0 inset-x-0 h-[2.5px] rounded-full bg-[var(--ax-amber)]" />
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-[var(--ax-border)]/50 text-xs">
-              {historyTab === "orders" ? (
+            {/* List Body */}
+            <div className="flex-1 overflow-y-auto divide-y divide-[var(--ax-border)]/50 py-2">
+              {historyTab === "deposits" && (
+                deposits.length ? (
+                  deposits.map((dep) => {
+                    const nMeta = getNetworkMeta(dep.network);
+                    return (
+                      <button
+                        key={dep.id}
+                        type="button"
+                        onClick={() => {
+                          setReceiptRating(0);
+                          setActiveDepositReceipt(dep);
+                        }}
+                        className="w-full py-3.5 px-1 flex items-center justify-between gap-3 hover:bg-[var(--ax-s1)] rounded-xl transition text-right"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <CoinIcon symbol={dep.currency} sizeClass="w-8 h-8" />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm font-extrabold mono text-[var(--ax-text)]">
+                                {dep.currency}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--ax-s2)] text-[10px] font-bold mono text-[var(--ax-text3)]">
+                                {nMeta.short}
+                              </span>
+                            </div>
+                            <div dir="ltr" className="text-[11px] mono text-[var(--ax-text3)] mt-0.5 text-right">
+                              {formatDeviceDateFirst(dep.created_at)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-left">
+                            <div dir="ltr" className="text-sm font-extrabold mono text-[var(--ax-text)]">
+                              +{formatReceiptAmount(dep.amount)}
+                            </div>
+                            <div className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0ECB81] mt-0.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#0ECB81]" />
+                              <span>تم الإيداع بنجاح</span>
+                            </div>
+                          </div>
+                          <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
+                        </div>
+                      </button>
+                    );
+                  })
+                ) : (
+                  <div className="py-16 text-center text-xs text-[var(--ax-text3)]">
+                    لا توجد عمليات إيداع مسجّلة بعد
+                  </div>
+                )
+              )}
+
+              {historyTab === "withdrawals" && (
+                withdrawals.length ? (
+                  withdrawals.map((w) => {
+                    const nMeta = getNetworkMeta(w.network);
+                    const isDone = w.status === "completed";
+                    const isPend = w.status === "pending";
+                    return (
+                      <button
+                        key={w.id}
+                        type="button"
+                        onClick={() => {
+                          setReceiptRating(0);
+                          setActiveWithdrawReceipt(w);
+                        }}
+                        className="w-full py-3.5 px-1 flex items-center justify-between gap-3 hover:bg-[var(--ax-s1)] rounded-xl transition text-right"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <CoinIcon symbol={w.currency} sizeClass="w-8 h-8" />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm font-extrabold mono text-[var(--ax-text)]">
+                                {w.currency}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--ax-s2)] text-[10px] font-bold mono text-[var(--ax-text3)]">
+                                {nMeta.short}
+                              </span>
+                            </div>
+                            <div dir="ltr" className="text-[11px] mono text-[var(--ax-text3)] mt-0.5 text-right">
+                              {formatDeviceDateFirst(w.created_at)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-left">
+                            <div dir="ltr" className="text-sm font-extrabold mono text-[var(--ax-text)]">
+                              -{formatReceiptAmount(w.amount)}
+                            </div>
+                            <div
+                              className={`inline-flex items-center gap-1 text-[11px] font-bold mt-0.5 ${
+                                isDone
+                                  ? "text-[#0ECB81]"
+                                  : isPend
+                                  ? "text-[#F97316]"
+                                  : "text-[#F6465D]"
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  isDone
+                                    ? "bg-[#0ECB81]"
+                                    : isPend
+                                    ? "bg-[#EA580C]"
+                                    : "bg-[#F6465D]"
+                                }`}
+                              />
+                              <span>
+                                {{
+                                  pending: "قيد المعالجة",
+                                  completed: "مكتمل",
+                                  rejected: "مرفوض",
+                                  cancelled: "ملغي",
+                                }[w.status] || w.status}
+                              </span>
+                            </div>
+                          </div>
+                          <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
+                        </div>
+                      </button>
+                    );
+                  })
+                ) : (
+                  <div className="py-16 text-center text-xs text-[var(--ax-text3)]">
+                    لا توجد عمليات سحب مسجّلة بعد
+                  </div>
+                )
+              )}
+
+              {historyTab === "orders" && (
                 orders.length ? (
                   orders.map((o) => {
                     const baseSym = String(o.pair || "").split(/[/_-]/)[0].toUpperCase();
@@ -2958,7 +3420,7 @@ export default function Wallet() {
                         : 0;
                     const pCol = getPnlColors(calcPct);
                     return (
-                      <div key={o.id} className="py-3 flex items-center justify-between gap-2">
+                      <div key={o.id} className="py-3 flex items-center justify-between gap-2 text-xs">
                         <div>
                           <div className="font-extrabold mono text-[var(--ax-text)]">
                             {o.pair}{" "}
@@ -2967,7 +3429,7 @@ export default function Wallet() {
                             </span>
                           </div>
                           <div className="text-[10.5px] text-[var(--ax-text3)] mono mt-0.5">
-                            {o.market === "spot" ? "فوري" : `آجل ${o.leverage}x`} • {new Date(o.created_at).toLocaleString("en-GB")}
+                            {o.market === "spot" ? "فوري" : `آجل ${o.leverage}x`} • {formatDeviceDateFirst(o.created_at)}
                           </div>
                         </div>
                         <div className="text-left mono">
@@ -2986,53 +3448,493 @@ export default function Wallet() {
                     );
                   })
                 ) : (
-                  <div className="py-10 text-center text-[var(--ax-text3)]">لا توجد أوامر بعد</div>
+                  <div className="py-16 text-center text-xs text-[var(--ax-text3)]">لا توجد أوامر بعد</div>
                 )
-              ) : withdrawals.length ? (
-                withdrawals.map((w) => (
-                  <div key={w.id} className="py-3 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-extrabold mono text-[var(--ax-text)]">
-                        {formatCompactNum(w.amount, 4)} {w.currency}
-                      </div>
-                      <div className="text-[10.5px] text-[var(--ax-text3)] truncate">
-                        {w.destination_platform || "محفظة خارجية"} • {w.network}
-                      </div>
-                      {w.tx_hash && (
-                        <button
-                          type="button"
-                          onClick={() => handleCopyField(w.tx_hash, `tx_${w.id}`, "تم نسخ TXID")}
-                          className="text-[10px] text-[#0ECB81] inline-flex items-center gap-1 mt-0.5 mono"
-                        >
-                          <Copy size={10} /> TXID: {w.tx_hash.slice(0, 12)}…
-                        </button>
-                      )}
-                    </div>
-                    <div className="text-left shrink-0">
-                      <span
-                        className={`px-2 py-0.5 rounded font-bold text-[10.5px] ${
-                          w.status === "completed"
-                            ? "bg-[#0ECB81]/15 text-[#0ECB81]"
-                            : w.status === "rejected"
-                            ? "bg-[#F6465D]/15 text-[#F6465D]"
-                            : "bg-[var(--ax-amber)]/15 text-[var(--ax-amber)]"
-                        }`}
-                      >
-                        {{ pending: "قيد المراجعة", completed: "مكتمل", rejected: "مرفوض" }[w.status] || w.status}
-                      </span>
-                      <div className="text-[10px] mono text-[var(--ax-text3)] mt-1">
-                        {new Date(w.created_at).toLocaleDateString("en-GB")}
-                      </div>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="py-10 text-center text-[var(--ax-text3)]">لا توجد عمليات سحب بعد</div>
               )}
             </div>
           </div>
         </div>
       )}
+
+      {/* ====================================================================== */}
+      {/* FULL-SCREEN RECEIPT A: تفاصيل الإيداع (EXACT MEXC 1000146102.jpg)      */}
+      {/* ====================================================================== */}
+      {activeDepositReceipt && (() => {
+        const dep = activeDepositReceipt;
+        const nMeta = getNetworkMeta(dep.network);
+        const explorerUrl = nMeta.explorer && dep.tx_hash ? `${nMeta.explorer}${dep.tx_hash}` : "";
+
+        return (
+          <div
+            style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+            className="fixed inset-0 z-[60] bg-[var(--ax-bg)] text-[var(--ax-text)] overflow-y-auto pb-10"
+            dir="rtl"
+          >
+            <div className="max-w-[560px] mx-auto px-4 space-y-5">
+              {/* Top Bar */}
+              <div className="flex items-center justify-between py-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveDepositReceipt(null)}
+                  className="p-1 text-[var(--ax-text)] hover:text-[var(--ax-amber)]"
+                  aria-label="رجوع"
+                >
+                  <ChevronRight size={22} />
+                </button>
+                <h2 className="font-heading text-base font-extrabold">تفاصيل الإيداع</h2>
+                <button
+                  type="button"
+                  onClick={() => navigate("/account")}
+                  className="p-1 text-[var(--ax-text)] hover:text-[var(--ax-amber)]"
+                  aria-label="الدعم"
+                >
+                  <Headphones size={20} />
+                </button>
+              </div>
+
+              {/* Hero Amount + Green Check */}
+              <div className="text-center space-y-2.5 pt-2">
+                <div dir="ltr" className="font-heading text-[34px] font-extrabold mono tracking-tight text-[var(--ax-text)]">
+                  {dep.currency} {formatReceiptAmount(dep.amount)}
+                </div>
+                <div className="inline-flex items-center justify-center gap-1.5 text-sm font-extrabold text-[#0ECB81]">
+                  <CheckCircle2 size={18} className="fill-[#0ECB81] text-[var(--ax-bg)]" />
+                  <span>تم الإيداع بنجاح</span>
+                </div>
+              </div>
+
+              {/* AuraX Subtitle */}
+              <p className="text-xs text-[var(--ax-text3)] text-right leading-relaxed px-1">
+                تم إيداع المبلغ في حساب <strong className="text-[var(--ax-text2)]">AuraX</strong> الخاص بك. اعرض التفاصيل في المحافظ.
+              </p>
+
+              {/* Details Card */}
+              <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-4 text-xs">
+                {/* الشبكة */}
+                <div className="flex items-start justify-between gap-4">
+                  <span className="text-[var(--ax-text3)] font-semibold shrink-0">الشبكة</span>
+                  <div className="text-left">
+                    <div dir="ltr" className="font-extrabold mono text-sm text-[var(--ax-text)]">
+                      {nMeta.short}
+                    </div>
+                    <div dir="ltr" className="text-[11px] text-[var(--ax-text3)] mt-0.5">
+                      {nMeta.full}
+                    </div>
+                  </div>
+                </div>
+
+                {/* رقم المعاملة TxID */}
+                <div className="flex items-start justify-between gap-4">
+                  <span className="text-[var(--ax-text3)] font-semibold shrink-0">رقم المعاملة TxID</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyField(dep.tx_hash, `dep_tx_${dep.id}`, "تم نسخ رقم المعاملة TxID")}
+                    className="flex items-start gap-1.5 text-left min-w-0 hover:opacity-80"
+                  >
+                    <span dir="ltr" className="mono font-semibold text-[var(--ax-text)] break-all leading-relaxed">
+                      {dep.tx_hash || "—"}
+                    </span>
+                    <Copy size={13} className="text-[var(--ax-text3)] shrink-0 mt-1" />
+                  </button>
+                </div>
+
+                {/* العنوان */}
+                <div className="flex items-start justify-between gap-4">
+                  <span className="text-[var(--ax-text3)] font-semibold shrink-0">العنوان</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyField(dep.address, `dep_addr_${dep.id}`, "تم نسخ عنوان الإيداع")}
+                    className="flex items-start gap-1.5 text-left min-w-0 hover:opacity-80"
+                  >
+                    <span dir="ltr" className="mono font-semibold text-[#3B82F6] break-all leading-relaxed">
+                      {dep.address || "—"}
+                    </span>
+                    <Copy size={13} className="text-[var(--ax-text3)] shrink-0 mt-1" />
+                  </button>
+                </div>
+
+                {/* الوقت (Device Local Time) */}
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-[var(--ax-text3)] font-semibold shrink-0">الوقت</span>
+                  <span dir="ltr" className="mono font-semibold text-[var(--ax-text)]">
+                    {formatDeviceTimeFirst(dep.created_at)}
+                  </span>
+                </div>
+
+                {/* الاستعلام عن البلوكتشين */}
+                <div className="flex items-center justify-between gap-4 pt-1 border-t border-[var(--ax-border)]/40">
+                  <span className="text-[var(--ax-text3)] font-semibold shrink-0">الاستعلام عن البلوكتشين</span>
+                  {explorerUrl ? (
+                    <a
+                      href={explorerUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 font-bold text-[var(--ax-text)] hover:text-[var(--ax-amber)]"
+                    >
+                      <span>مستكشف البلوكتشين</span>
+                      <Link2 size={14} />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleCopyField(dep.tx_hash, `dep_exp_${dep.id}`, "تم نسخ رقم المعاملة للاستعلام")}
+                      className="inline-flex items-center gap-1.5 font-bold text-[var(--ax-text)] hover:text-[var(--ax-amber)]"
+                    >
+                      <span>مستكشف البلوكتشين</span>
+                      <Link2 size={14} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Ease of Deposit Rating (1..7) */}
+              <div className="space-y-3 pt-2">
+                <div className="text-sm font-bold text-[var(--ax-text)]">
+                  ما مدى سهولة عملية الإيداع بالنسبة لك؟
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-[var(--ax-text3)]">
+                  <span>صعبة</span>
+                  <span>سهلة</span>
+                </div>
+                <div className="grid grid-cols-7 gap-2">
+                  {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => {
+                        setReceiptRating(n);
+                        toast.success("شكراً لتقييمك تجربة AuraX");
+                      }}
+                      className={`h-10 rounded-xl text-sm font-extrabold mono transition ${
+                        receiptRating === n
+                          ? "btn-gold text-[#090D16]"
+                          : "bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text)] hover:border-[var(--ax-amber)]/60"
+                      }`}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ====================================================================== */}
+      {/* FULL-SCREEN RECEIPT B: تفاصيل السحب (PENDING 1000145943 & DONE 1000146104) */}
+      {/* ====================================================================== */}
+      {activeWithdrawReceipt && (() => {
+        const w = activeWithdrawReceipt;
+        const nMeta = getNetworkMeta(w.network);
+        const isPending = w.status === "pending";
+        const isCompleted = w.status === "completed";
+        const wFee = Number(w.fee ?? (w.method === "bank_transfer" ? 0 : 0.01));
+        const isAddrSaved = savedAddresses.includes(w.address);
+        const explorerUrl = nMeta.explorer && w.tx_hash ? `${nMeta.explorer}${w.tx_hash}` : "";
+
+        return (
+          <div
+            style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+            className="fixed inset-0 z-[60] bg-[var(--ax-bg)] text-[var(--ax-text)] overflow-y-auto pb-10"
+            dir="rtl"
+          >
+            {/* Transient Centered Dark Toast Overlay: ✓ تم تقديم طلب السحب */}
+            {submitOverlayVisible && (
+              <div className="fixed inset-0 z-[70] pointer-events-none flex items-center justify-center p-4">
+                <div className="bg-[#1C212D]/95 border border-white/10 rounded-2xl px-6 py-5 shadow-2xl flex flex-col items-center gap-2.5 text-center">
+                  <span className="w-10 h-10 rounded-full bg-white text-[#11151E] flex items-center justify-center">
+                    <Check size={22} strokeWidth={3} />
+                  </span>
+                  <span className="text-sm font-extrabold text-white">تم تقديم طلب السحب</span>
+                </div>
+              </div>
+            )}
+
+            <div className="max-w-[560px] mx-auto px-4 space-y-5">
+              {/* Top Bar */}
+              <div className="flex items-center justify-between py-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveWithdrawReceipt(null)}
+                  className="p-1 text-[var(--ax-text)] hover:text-[var(--ax-amber)]"
+                  aria-label="رجوع"
+                >
+                  <ChevronRight size={22} />
+                </button>
+                <h2 className="font-heading text-base font-extrabold">تفاصيل السحب</h2>
+                <button
+                  type="button"
+                  onClick={() => navigate("/account")}
+                  className="p-1 text-[var(--ax-text)] hover:text-[var(--ax-amber)]"
+                  aria-label="الدعم"
+                >
+                  <Headphones size={20} />
+                </button>
+              </div>
+
+              {/* Hero Amount + Status Badge */}
+              <div className="text-center space-y-2.5 pt-2">
+                <div dir="ltr" className="font-heading text-[34px] font-extrabold mono tracking-tight text-[var(--ax-text)]">
+                  {formatReceiptAmount(w.amount)} {w.currency}
+                </div>
+
+                {isCompleted ? (
+                  <div className="inline-flex items-center justify-center gap-1.5 text-sm font-extrabold text-[#0ECB81]">
+                    <CheckCircle2 size={18} className="fill-[#0ECB81] text-[var(--ax-bg)]" />
+                    <span>مكتمل</span>
+                  </div>
+                ) : isPending ? (
+                  <div className="inline-flex items-center justify-center gap-1.5 text-sm font-extrabold text-[#60A5FA]">
+                    <Clock size={17} />
+                    <span>قيد المعالجة</span>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center justify-center gap-1.5 text-sm font-extrabold text-[#F6465D]">
+                    <X size={17} />
+                    <span>{w.status === "cancelled" ? "تم الإلغاء" : "مرفوض"}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* PENDING 3-Step Vertical Timeline + Cancel Button (Exact 1000145943.jpg) */}
+              {isPending && (
+                <div className="flex items-start justify-between gap-3 pt-1">
+                  <div className="space-y-0 text-xs flex-1">
+                    {/* Step 1 */}
+                    <div className="flex items-start gap-3">
+                      <div className="flex flex-col items-center pt-1">
+                        <span className="w-2.5 h-2.5 rounded-full bg-[var(--ax-text)]" />
+                        <span className="w-[1.5px] h-9 bg-[var(--ax-text)]/50 my-1" />
+                      </div>
+                      <div className="pb-2">
+                        <div className="font-extrabold text-[var(--ax-text)]">تم تقديم طلب السحب</div>
+                        <div dir="ltr" className="mono text-[11px] text-[var(--ax-text3)] mt-0.5 text-right">
+                          {formatDeviceTimeFirst(w.created_at)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Step 2 */}
+                    <div className="flex items-start gap-3">
+                      <div className="flex flex-col items-center pt-1">
+                        <span className="w-2.5 h-2.5 rounded-full border-2 border-[var(--ax-text)] bg-transparent" />
+                        <span className="w-[1.5px] h-9 bg-[var(--ax-border)] my-1" />
+                      </div>
+                      <div className="pb-2">
+                        <div className="font-extrabold text-[var(--ax-text)]">قيد المعالجة</div>
+                        <div className="text-[11px] text-[var(--ax-text3)] mt-0.5">
+                          الوقت المقدر:{" "}
+                          <span dir="ltr" className="mono">
+                            {formatDeviceTimeFirst(w.created_at, 14)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Step 3 */}
+                    <div className="flex items-start gap-3">
+                      <div className="flex flex-col items-center pt-1">
+                        <span className="w-2.5 h-2.5 rounded-full bg-[var(--ax-border)]" />
+                      </div>
+                      <div className="font-bold text-[var(--ax-text3)]">اكتمل السحب</div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={cancelBusy}
+                    onClick={() => handleCancelWithdrawal(w)}
+                    className="px-4 py-2 rounded-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs font-bold text-[var(--ax-text)] shrink-0 disabled:opacity-50"
+                  >
+                    {cancelBusy ? "جارٍ الإلغاء…" : "إلغاء السحب"}
+                  </button>
+                </div>
+              )}
+
+              {/* COMPLETED Notice + Help Links (Exact 1000146104.jpg) */}
+              {isCompleted && (
+                <div className="space-y-2 text-xs text-right px-1">
+                  <p className="text-[var(--ax-text3)] leading-relaxed">
+                    تم إرسال أصولك بنجاح من <strong className="text-[var(--ax-text2)]">AuraX</strong> إلى عنوان السحب الخاص بك. يرجى التحقق من المنصة المستلمة.
+                  </p>
+                  <div className="flex flex-col items-start gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        toast.info("قد تستغرق تأكيدات الشبكة بضع دقائق حتى تظهر في المنصة المستلمة.")
+                      }
+                      className="text-[#3B82F6] font-bold hover:underline"
+                    >
+                      لماذا لم تصل معاملتي؟
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/account")}
+                      className="text-[#3B82F6] font-bold hover:underline"
+                    >
+                      الإبلاغ عن الاحتيال
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Withdrawal Details Card */}
+              <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-4 text-xs">
+                {/* الشبكة */}
+                <div className="flex items-start justify-between gap-4">
+                  <span className="text-[var(--ax-text3)] font-semibold shrink-0">الشبكة</span>
+                  <div className="text-left">
+                    <div dir="ltr" className="font-extrabold mono text-sm text-[var(--ax-text)]">
+                      {nMeta.short}
+                    </div>
+                    <div dir="ltr" className="text-[11px] text-[var(--ax-text3)] mt-0.5">
+                      {nMeta.full}
+                    </div>
+                  </div>
+                </div>
+
+                {/* العنوان + حفظ */}
+                <div className="flex items-start justify-between gap-4">
+                  <span className="text-[var(--ax-text3)] font-semibold shrink-0">العنوان</span>
+                  <div className="text-left space-y-1.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyField(w.address, `wdr_addr_${w.id}`, "تم نسخ عنوان السحب")}
+                      className="flex items-start justify-end gap-1.5 hover:opacity-80"
+                    >
+                      <span dir="ltr" className="mono font-semibold text-[#3B82F6] break-all leading-relaxed">
+                        {w.address || "—"}
+                      </span>
+                      <Copy size={13} className="text-[var(--ax-text3)] shrink-0 mt-1" />
+                    </button>
+
+                    {!isAddrSaved ? (
+                      <div className="flex flex-col items-end gap-1.5">
+                        <span className="text-[11px] text-[#D97706]">
+                          لم يتم حفظ هذا العنوان في إدارة العناوين
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleSaveAddress(w.address)}
+                          className="px-4 py-1 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[11px] font-bold text-[var(--ax-text)]"
+                        >
+                          حفظ
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-[#0ECB81] font-bold">✓ تم حفظ العنوان</div>
+                    )}
+                  </div>
+                </div>
+
+                {/* رقم المعاملة TxID (Only when Completed) */}
+                {isCompleted && w.tx_hash && (
+                  <div className="flex items-start justify-between gap-4">
+                    <span className="text-[var(--ax-text3)] font-semibold shrink-0">رقم المعاملة TxID</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyField(w.tx_hash, `wdr_tx_${w.id}`, "تم نسخ رقم المعاملة TxID")}
+                      className="flex items-start gap-1.5 text-left min-w-0 hover:opacity-80"
+                    >
+                      <span dir="ltr" className="mono font-semibold text-[var(--ax-text)] break-all leading-relaxed">
+                        {w.tx_hash}
+                      </span>
+                      <Copy size={13} className="text-[var(--ax-text3)] shrink-0 mt-1" />
+                    </button>
+                  </div>
+                )}
+
+                {/* الرسوم */}
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-[var(--ax-text3)] font-semibold shrink-0">الرسوم</span>
+                  <span dir="ltr" className="mono font-semibold text-[var(--ax-text)]">
+                    {wFee} {w.currency}
+                  </span>
+                </div>
+
+                {/* الوقت (Device Local Time) */}
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-[var(--ax-text3)] font-semibold shrink-0">الوقت</span>
+                  <span dir="ltr" className="mono font-semibold text-[var(--ax-text)]">
+                    {formatDeviceDateFirst(w.created_at)}
+                  </span>
+                </div>
+
+                {/* الاستعلام عن البلوكتشين (When Completed) */}
+                {isCompleted && (
+                  <div className="flex items-center justify-between gap-4 pt-1 border-t border-[var(--ax-border)]/40">
+                    <span className="text-[var(--ax-text3)] font-semibold shrink-0">الاستعلام عن البلوكتشين</span>
+                    {explorerUrl ? (
+                      <a
+                        href={explorerUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 font-bold text-[var(--ax-text)] hover:text-[var(--ax-amber)]"
+                      >
+                        <span>مستكشف البلوكتشين</span>
+                        <Link2 size={14} />
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyField(w.tx_hash, `wdr_exp_${w.id}`, "تم نسخ رقم المعاملة")}
+                        className="inline-flex items-center gap-1.5 font-bold text-[var(--ax-text)] hover:text-[var(--ax-amber)]"
+                      >
+                        <span>مستكشف البلوكتشين</span>
+                        <Link2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Ease of Withdrawal Rating (1..7) */}
+              <div className="space-y-3 pt-1">
+                <div className="text-sm font-bold text-[var(--ax-text)]">
+                  يُرجى تقييم سهولة عملية السحب من AuraX
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-[var(--ax-text3)]">
+                  <span>صعبة</span>
+                  <span>سهلة</span>
+                </div>
+                <div className="grid grid-cols-7 gap-2">
+                  {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => {
+                        setReceiptRating(n);
+                        toast.success("شكراً لتقييمك تجربة AuraX");
+                      }}
+                      className={`h-10 rounded-xl text-sm font-extrabold mono transition ${
+                        receiptRating === n
+                          ? "btn-gold text-[#090D16]"
+                          : "bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text)] hover:border-[var(--ax-amber)]/60"
+                      }`}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Withdraw Again Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveWithdrawReceipt(null);
+                  setHistoryOpen(false);
+                  handleWithdrawClick(w.method === "bank_transfer" ? "bank" : "crypto");
+                }}
+                className="w-full h-12 rounded-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] text-sm font-extrabold text-[var(--ax-text)] transition"
+              >
+                قم بالسحب مرة أخرى
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ====================================================================== */}
       {/* MODAL 4: PROTECTION FUND INFO                                          */}
@@ -3749,9 +4651,16 @@ export default function Wallet() {
                   type="submit"
                   disabled={withdrawBusy}
                   data-testid="bank-withdraw-submit-btn"
-                  className="w-full py-2.5 rounded-xl btn-gold font-bold text-sm disabled:opacity-60"
+                  className="w-full py-2.5 rounded-xl btn-gold font-bold text-sm disabled:opacity-75 inline-flex items-center justify-center gap-2"
                 >
-                  {withdrawBusy ? "جارٍ التنفيذ…" : withdrawableDisplayEnabled ? "سحب الأرباح" : "سحب"}
+                  {withdrawBusy && <Loader2 size={16} className="animate-spin" />}
+                  <span>
+                    {withdrawBusy
+                      ? "جارٍ تنفيذ العملية..."
+                      : withdrawableDisplayEnabled
+                      ? "سحب الأرباح"
+                      : "سحب"}
+                  </span>
                 </button>
               </form>
             )}
@@ -3953,13 +4862,16 @@ export default function Wallet() {
                   type="submit"
                   disabled={withdrawBusy || (withdrawableDisplayEnabled && selectedWithdrawProfit <= 0)}
                   data-testid="crypto-withdraw-submit-btn"
-                  className="w-full py-2.5 rounded-xl btn-gold font-bold text-sm disabled:opacity-50"
+                  className="w-full py-2.5 rounded-xl btn-gold font-bold text-sm disabled:opacity-65 inline-flex items-center justify-center gap-2"
                 >
-                  {withdrawBusy
-                    ? "جارٍ التنفيذ…"
-                    : withdrawableDisplayEnabled
-                    ? `تأكيد سحب الأرباح إلى ${withdrawPlatform}`
-                    : "سحب"}
+                  {withdrawBusy && <Loader2 size={16} className="animate-spin" />}
+                  <span>
+                    {withdrawBusy
+                      ? "جارٍ تنفيذ العملية..."
+                      : withdrawableDisplayEnabled
+                      ? `تأكيد سحب الأرباح إلى ${withdrawPlatform}`
+                      : "سحب"}
+                  </span>
                 </button>
               </form>
             )}

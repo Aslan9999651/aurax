@@ -899,7 +899,7 @@ export default function Home() {
 
   const goTradeSymbol = (sym) => {
     const clean = String(sym || "BTC").toUpperCase();
-    navigate(marketMode === "futures" ? `/futures?symbol=${clean}` : `/spot?symbol=${clean}`);
+    navigate(`/chart?symbol=${clean}${marketMode === "futures" ? "&mode=futures" : ""}`);
   };
 
   // Quick services matching MEXC screenshot 2 (2 pages of 8 items)
@@ -1350,7 +1350,7 @@ export default function Home() {
               {/* Crypto BTC Sparkline */}
               <button
                 type="button"
-                onClick={() => navigate("/futures?symbol=BTC")}
+                onClick={() => navigate("/chart?symbol=BTC")}
                 className="flex flex-col items-start gap-1.5 min-w-0 flex-1"
               >
                 <div className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--ax-text3)]">
@@ -1402,7 +1402,7 @@ export default function Home() {
                   catEn: "Metals",
                   title: "GOLD(XAU)",
                   coin: goldCoin,
-                  target: `/spot?symbol=${goldCoin.symbol}`,
+                  target: `/chart?symbol=${goldCoin.symbol}`,
                 },
                 {
                   key: "crypto",
@@ -1410,7 +1410,7 @@ export default function Home() {
                   catEn: "Crypto",
                   title: zecCoin.symbol,
                   coin: zecCoin,
-                  target: `/spot?symbol=${zecCoin.symbol}`,
+                  target: `/chart?symbol=${zecCoin.symbol}`,
                 },
                 {
                   key: "stocks",
@@ -1418,7 +1418,7 @@ export default function Home() {
                   catEn: "Stocks",
                   title: stockCoin.symbol,
                   coin: stockCoin,
-                  target: `/spot?symbol=${stockCoin.symbol}`,
+                  target: `/chart?symbol=${stockCoin.symbol}`,
                 },
               ].map((col) => {
                 const chg = Number(col.coin?.change24h || 0);
@@ -1545,7 +1545,7 @@ export default function Home() {
                     <button
                       key={lst.id}
                       type="button"
-                      onClick={() => navigate(lst.target || `/spot?symbol=${lst.symbol}`)}
+                      onClick={() => navigate(`/chart?symbol=${String(lst.symbol || "BTC").toUpperCase()}`)}
                       className="w-full flex items-center justify-between gap-1.5 text-[11px] hover:opacity-85 transition"
                     >
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -1896,7 +1896,7 @@ export default function Home() {
                       <button
                         key={hl.id || idx}
                         type="button"
-                        onClick={() => navigate(hl.target || "/markets")}
+                        onClick={() => navigate(`/chart?symbol=${String(hl.pair || "BTC").toUpperCase()}`)}
                         className="w-full flex items-center justify-between gap-2.5 text-start hover:opacity-85 transition"
                       >
                         <div className="flex items-start gap-2 min-w-0 flex-1">
@@ -1948,7 +1948,7 @@ export default function Home() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          navigate(art.target || `/spot?symbol=${pairSym}`);
+                          navigate(`/chart?symbol=${String(pairSym || "BTC").toUpperCase()}`);
                         }}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] hover:border-[var(--ax-amber)]/60 transition"
                       >
@@ -2058,7 +2058,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => {
-                  const target = selectedArticle.target || `/spot?symbol=${selectedArticle.pair || "BTC"}`;
+                  const target = `/chart?symbol=${String(selectedArticle.pair || "BTC").toUpperCase()}`;
                   setSelectedArticle(null);
                   navigate(target);
                 }}

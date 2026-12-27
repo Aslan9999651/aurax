@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Eye,
@@ -26,15 +26,32 @@ import {
   Zap,
   Percent,
   Clock,
-  SlidersHorizontal,
   TrendingUp,
   TrendingDown,
   Lock,
+  Menu,
+  PieChart,
+  FileText,
+  Info,
+  Shield,
+  Sparkles,
+  Layers,
+  PiggyBank,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
 import { useCrypto } from "../context/CryptoContext";
 import { useThemeMode } from "../components/Layout";
+
+const WALLET_TABS = [
+  { id: "overview", label: "نظرة عامة" },
+  { id: "spot", label: "العقود الفورية" },
+  { id: "futures", label: "العقود الآجلة" },
+  { id: "fiat", label: "الفيات" },
+  { id: "savings", label: "مدخرات" },
+  { id: "cfd", label: "CFD" },
+  { id: "prediction", label: "سوق التوقعات" },
+];
 
 const POPULAR_SYMBOLS = ["USDT", "BTC", "ETH", "BNB", "SOL", "TRX", "XRP", "USDC"];
 const FALLBACK_NETWORKS = [
@@ -59,83 +76,170 @@ const EXTERNAL_PLATFORMS = [
   "محفظة خارجية أخرى",
 ];
 
+const KNOWN_LOGOS = {
+  USDT: "https://assets.coingecko.com/coins/images/325/small/Tether.png",
+  BTC: "https://assets.coingecko.com/coins/images/1/small/bitcoin.png",
+  ETH: "https://assets.coingecko.com/coins/images/279/small/ethereum.png",
+  SOL: "https://assets.coingecko.com/coins/images/4128/small/solana.png",
+  BNB: "https://assets.coingecko.com/coins/images/825/small/bnb-icon2_2x.png",
+  XRP: "https://assets.coingecko.com/coins/images/44/small/xrp-symbol-white-128.png",
+  USDC: "https://assets.coingecko.com/coins/images/6319/small/USD_Coin_icon.png",
+  DOGE: "https://assets.coingecko.com/coins/images/5/small/dogecoin.png",
+  AAVE: "https://assets.coingecko.com/coins/images/12645/small/aave-token-round.png",
+  TRX: "https://assets.coingecko.com/coins/images/1094/small/tron-logo.png",
+  XAUT: "https://assets.coingecko.com/coins/images/10481/small/Tether_Gold.png",
+  ZEC: "https://assets.coingecko.com/coins/images/486/small/circle-zcash-color.png",
+  KAS: "https://assets.coingecko.com/coins/images/25751/small/kaspa-icon-exchanges.png",
+  INJ: "https://assets.coingecko.com/coins/images/12882/small/Secondary_Symbol.png",
+};
+
+const SPOT_APR_BADGES = {
+  USDT: "حتى 13% APR",
+  BTC: "حتى 6% APR",
+  ETH: "حتى 7% APR",
+  SOL: "حتى 8% APR",
+  USDC: "حتى 6% APR",
+};
+
 const FIAT_CATALOG = [
+  {
+    symbol: "SAR",
+    name: "الريال السعودي",
+    badge: "ر.س",
+    bgClass: "bg-emerald-500/20 text-emerald-400 border-emerald-500/35",
+  },
   {
     symbol: "EUR",
     name: "Euro",
     badge: "€",
-    bgClass: "bg-amber-500/20 text-amber-400 border-amber-500/30",
+    bgClass: "bg-amber-500/20 text-amber-400 border-amber-500/35",
   },
   {
     symbol: "BRL",
     name: "Brazilian Real",
     badge: "R$",
-    bgClass: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
+    bgClass: "bg-green-500/20 text-green-400 border-green-500/35",
   },
   {
     symbol: "MXN",
     name: "Mexican Peso",
     badge: "$",
-    bgClass: "bg-sky-500/20 text-sky-400 border-sky-500/30",
+    bgClass: "bg-sky-500/20 text-sky-400 border-sky-500/35",
   },
   {
-    symbol: "SAR",
-    name: "Saudi Riyal",
-    badge: "ر.س",
-    bgClass: "bg-teal-500/20 text-teal-400 border-teal-500/30",
+    symbol: "COP",
+    name: "Colombian Peso",
+    badge: "$",
+    bgClass: "bg-yellow-500/20 text-yellow-400 border-yellow-500/35",
+  },
+  {
+    symbol: "ARS",
+    name: "Argentine Peso",
+    badge: "$",
+    bgClass: "bg-cyan-500/20 text-cyan-400 border-cyan-500/35",
   },
 ];
 
-const formatDisplayNum = (val, decimals = 2) => {
-  const num = Number(val);
-  if (!Number.isFinite(num)) return "0,00";
-  return num
-    .toLocaleString("en-US", {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    })
-    .replace(".", ",");
-};
+const SAVINGS_RECOMMENDED = [
+  { symbol: "USDC", label: "مرن", apr: "6.00%" },
+  { symbol: "USDT", label: "مرن", apr: "13.00%" },
+  { symbol: "BTC", label: "مرن", apr: "6.00%" },
+  { symbol: "ETH", label: "مرن", apr: "7.00%" },
+  { symbol: "SOL", label: "مرن", apr: "8.20%" },
+];
+
+const PROMO_SLIDES = [
+  { title: "اربح مكافآت تداول حصرية مع AuraX", step: "1/5", tag: "VIP" },
+  { title: "رسوم 0% على تداول BTC و ETH الفوري", step: "2/5", tag: "0%" },
+  { title: "مدخرات تلقائية بعائد يصل إلى 13% APR", step: "3/5", tag: "APR" },
+  { title: "حماية أصول متقدمة على مدار الساعة", step: "4/5", tag: "SAFE" },
+  { title: "تداول العقود الآجلة برافعة مرنة وسيولة فورية", step: "5/5", tag: "PRO" },
+];
 
 const formatCompactNum = (val, decimals = 2) => {
   const num = Number(val);
-  if (!Number.isFinite(num)) return "0";
-  if (Math.abs(num) === 0) return "0";
+  if (!Number.isFinite(num) || Math.abs(num) < 1e-9) return "0";
   return num.toLocaleString("en-US", {
     minimumFractionDigits: 0,
     maximumFractionDigits: decimals,
   });
 };
 
-const formatPct = (pct) => {
-  const num = Number(pct);
-  if (!Number.isFinite(num)) return "0.00%";
-  const sign = num > 0 ? "+" : "";
-  return `${sign}${num.toFixed(2)}%`;
+const formatFixedNum = (val, decimals = 2) => {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return "0.00";
+  return num.toLocaleString("en-US", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
 };
 
-const getPnlStyle = (pct) => {
+const formatSignedPct = (pct) => {
   const num = Number(pct);
-  if (!Number.isFinite(num) || Math.abs(num) < 0.0001) {
+  if (!Number.isFinite(num) || Math.abs(num) < 0.005) return "0.00%";
+  const sign = num > 0 ? "+" : "-";
+  return `${sign}${Math.abs(num).toFixed(2)}%`;
+};
+
+const formatSignedMoney = (val, unit = "USD") => {
+  const num = Number(val);
+  if (!Number.isFinite(num) || Math.abs(num) < 0.005) return `0.00 ${unit}`;
+  const sign = num > 0 ? "+" : "-";
+  return `${sign}${formatFixedNum(Math.abs(num), 2)} ${unit}`;
+};
+
+const getPnlColors = (val) => {
+  const n = Number(val);
+  if (!Number.isFinite(n) || Math.abs(n) < 0.0001) {
     return {
-      color: "var(--ax-text2)",
-      backgroundColor: "var(--ax-s2)",
-      direction: "neutral",
+      text: "var(--ax-text2)",
+      bg: "var(--ax-s2)",
+      dir: "neutral",
     };
   }
-  if (num > 0) {
+  if (n > 0) {
     return {
-      color: "#0ECB81",
-      backgroundColor: "rgba(14, 203, 129, 0.14)",
-      direction: "up",
+      text: "#0ECB81",
+      bg: "rgba(14, 203, 129, 0.14)",
+      dir: "up",
     };
   }
   return {
-    color: "#F6465D",
-    backgroundColor: "rgba(246, 70, 93, 0.14)",
-    direction: "down",
+    text: "#F6465D",
+    bg: "rgba(246, 70, 93, 0.14)",
+    dir: "down",
   };
 };
+
+function CoinIcon({ symbol, image, sizeClass = "w-8 h-8" }) {
+  const clean = String(symbol || "CO").toUpperCase();
+  const [failed, setFailed] = useState(false);
+  const src = image || KNOWN_LOGOS[clean] || `https://assets.coincap.io/assets/icons/${clean.toLowerCase()}@2x.png`;
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src, clean]);
+
+  if (!src || failed) {
+    return (
+      <div
+        className={`${sizeClass} rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-amber)] flex items-center justify-center font-heading font-extrabold text-[11px] mono shrink-0`}
+      >
+        {clean.slice(0, 2)}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={clean}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className={`${sizeClass} rounded-full object-cover bg-[var(--ax-s2)] border border-[var(--ax-border)] shrink-0`}
+    />
+  );
+}
 
 function itemHolder(obj) {
   return obj?.holder_name || obj?.owner || "";
@@ -262,7 +366,7 @@ function AssetsCurrencyToggle({ user, onCurrencyChanged }) {
       disabled={busy}
       onClick={handleToggle}
       data-testid="assets-currency-switch-btn"
-      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[var(--ax-amber)] text-[#1E2329] hover:opacity-95 flex items-center gap-1.5 disabled:opacity-60"
+      className="px-3 py-1.5 rounded-xl text-xs font-bold btn-gold text-[#1E2329] hover:opacity-95 flex items-center gap-1.5 disabled:opacity-60"
     >
       <ArrowLeftRight size={14} />
       {busy ? "جارٍ التبديل…" : `${currentCurrency} → ${nextCurrency}`}
@@ -271,29 +375,54 @@ function AssetsCurrencyToggle({ user, onCurrencyChanged }) {
 }
 
 export default function Wallet() {
+  const navigate = useNavigate();
   const { user, refresh, applyCurrencySwitch } = useAuth();
   const { markets = [], preferredCurrency, sarRate, isSar, fmtVal } = useCrypto();
   const { isDark, toggleTheme } = useThemeMode();
 
+  // Primary MEXC Wallet Tabs (strictly isolated views)
   const [walletTab, setWalletTab] = useState("overview");
+  const [overviewSubView, setOverviewSubView] = useState("account"); // "account" | "crypto"
+  const [promoIdx, setPromoIdx] = useState(0);
+
+  // Display preferences
   const [hideBalance, setHideBalance] = useState(false);
+  const [displayUnit, setDisplayUnit] = useState("USDT");
   const [assetSearchOpen, setAssetSearchOpen] = useState(false);
   const [assetSearch, setAssetSearch] = useState("");
-  const [displayUnit, setDisplayUnit] = useState("USDT");
   const [compactList, setCompactList] = useState(false);
   const [hideSmallAssets, setHideSmallAssets] = useState(false);
 
+  // Modals / Drawers
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [allocationOpen, setAllocationOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyTab, setHistoryTab] = useState("orders"); // "orders" | "withdrawals"
+  const [protectionOpen, setProtectionOpen] = useState(false);
+
+  // Live Backend Data
   const [data, setData] = useState(null);
   const [orders, setOrders] = useState([]);
+  const [positions, setPositions] = useState([]);
+  const [futuresTrades, setFuturesTrades] = useState([]);
   const [withdrawals, setWithdrawals] = useState([]);
   const [loading, setLoading] = useState(false);
 
+  // Transfer Modal
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferDirection, setTransferDirection] = useState("spot_to_futures");
   const [transferCoin, setTransferCoin] = useState("USDT");
   const [transferAmount, setTransferAmount] = useState("");
   const [transferBusy, setTransferBusy] = useState(false);
 
+  // Quick Convert Modal (real Spot market order)
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [convertSide, setConvertSide] = useState("buy"); // "buy" (USDT -> Coin) | "sell" (Coin -> USDT)
+  const [convertCoin, setConvertCoin] = useState("BTC");
+  const [convertInput, setConvertInput] = useState("");
+  const [convertBusy, setConvertBusy] = useState(false);
+
+  // Deposit Modal
   const [depositStep, setDepositStep] = useState(null);
   const [depositTab, setDepositTab] = useState("crypto");
   const [depositCfg, setDepositCfg] = useState(null);
@@ -304,6 +433,7 @@ export default function Wallet() {
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedBankField, setCopiedBankField] = useState(null);
 
+  // Withdraw Modal
   const [withdrawStep, setWithdrawStep] = useState(null);
   const [withdrawTab, setWithdrawTab] = useState("crypto");
   const [withdrawSearch, setWithdrawSearch] = useState("");
@@ -315,6 +445,7 @@ export default function Wallet() {
   const [withdrawAmt, setWithdrawAmt] = useState("");
   const [withdrawBusy, setWithdrawBusy] = useState(false);
 
+  // Bank Withdraw Fields
   const [bankName, setBankName] = useState("");
   const [bankHolderName, setBankHolderName] = useState("");
   const [bankAccountNumber, setBankAccountNumber] = useState("");
@@ -322,6 +453,7 @@ export default function Wallet() {
   const [bankPurpose, setBankPurpose] = useState("");
   const [bankAmount, setBankAmount] = useState("");
 
+  // Release Fee Modal
   const [feeCfg, setFeeCfg] = useState(null);
   const [feeNet, setFeeNet] = useState("TRC20");
   const [feeTxid, setFeeTxid] = useState("");
@@ -333,6 +465,14 @@ export default function Wallet() {
     setDisplayUnit(isSar ? "SAR" : "USDT");
   }, [isSar]);
 
+  // Rotate promo banner smoothly
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setPromoIdx((p) => (p + 1) % PROMO_SLIDES.length);
+    }, 5500);
+    return () => window.clearInterval(id);
+  }, []);
+
   const load = useCallback(
     async (showToast = false) => {
       setLoading(true);
@@ -340,18 +480,20 @@ export default function Wallet() {
         if (typeof refresh === "function") {
           await refresh();
         }
-        const [w, o, feeRes, depRes, wdrRes] = await Promise.all([
+        const [w, o, posRes, ftrdRes, feeRes, depRes, wdrRes] = await Promise.all([
           api.get("/wallet"),
-          api.get("/orders"),
+          api.get("/orders").catch(() => ({ data: [] })),
+          api.get("/positions").catch(() => ({ data: [] })),
+          api.get("/futures/trades").catch(() => ({ data: [] })),
           api.get("/verification/config").catch(() => null),
           api.get("/wallet/deposit-config").catch(() => null),
-          api.get("/withdrawals").catch(() => null),
+          api.get("/withdrawals").catch(() => ({ data: [] })),
         ]);
         setData(w.data);
-        setOrders(Array.isArray(o.data) ? o.data : []);
-        if (wdrRes?.data && Array.isArray(wdrRes.data)) {
-          setWithdrawals(wdrRes.data);
-        }
+        setOrders(Array.isArray(o?.data) ? o.data : []);
+        setPositions(Array.isArray(posRes?.data) ? posRes.data : []);
+        setFuturesTrades(Array.isArray(ftrdRes?.data) ? ftrdRes.data : []);
+        setWithdrawals(Array.isArray(wdrRes?.data) ? wdrRes.data : []);
         if (feeRes?.data) {
           setFeeCfg(feeRes.data);
           if (Array.isArray(feeRes.data?.networks) && feeRes.data.networks.length) {
@@ -362,32 +504,17 @@ export default function Wallet() {
           setDepositCfg(depRes.data);
         }
         if (showToast) {
-          toast.success("تم تحديث رصيد المحفظة");
+          toast.success("تم تحديث أرصدة المحفظة والأرباح الحية");
         }
       } catch (err) {
-        const msg = apiErr(err?.response?.data?.detail || err?.message);
         if (showToast) {
-          toast.error(msg || "تعذر جلب بيانات المحفظة");
-        }
-        const rawBalances = user?.balances || {};
-        const entries = Object.entries(rawBalances);
-        if (entries.length) {
-          const fallbackAssets = entries.map(([currency, amount]) => {
-            const num = Number(amount) || 0;
-            return {
-              currency: currency.toUpperCase(),
-              amount: num,
-              value_usdt: currency.toUpperCase() === "USDT" ? num : 0,
-            };
-          });
-          const totalUsdt = fallbackAssets.reduce((sum, a) => sum + Number(a.value_usdt || 0), 0);
-          setData({ total_usdt: totalUsdt, assets: fallbackAssets });
+          toast.error(apiErr(err?.response?.data?.detail || err?.message || "تعذر جلب بيانات المحفظة"));
         }
       } finally {
         setLoading(false);
       }
     },
-    [refresh, user?.balances]
+    [refresh]
   );
 
   useEffect(() => {
@@ -405,34 +532,23 @@ export default function Wallet() {
     [applyCurrencySwitch, refresh, load]
   );
 
-  const referralLink = useMemo(() => {
-    if (!user?.referral_code) return "";
-    return `${window.location.origin}/register?ref=${encodeURIComponent(user.referral_code)}`;
-  }, [user?.referral_code]);
-
-  const handleCopyReferral = async () => {
-    if (!referralLink) return;
-    try {
-      await navigator.clipboard.writeText(referralLink);
-      toast.success("تم نسخ رابط الإحالة الخاص بك");
-    } catch {
-      toast.info(referralLink);
-    }
-  };
+  const rate = Number(sarRate) > 0 ? Number(sarRate) : 3.75;
 
   const priceBySymbol = useMemo(() => {
-    const map = { USDT: 1, SAR: 1 / (Number(sarRate) > 0 ? Number(sarRate) : 3.75) };
+    const map = { USDT: 1, USDC: 1, SAR: 1 / rate };
     (markets || []).forEach((m) => {
       if (m.symbol) {
         const p = Number(m.live_price ?? m.current_price ?? m.price ?? 0);
-        map[m.symbol.toUpperCase()] = Number.isFinite(p) ? p : 0;
+        if (Number.isFinite(p) && p > 0) {
+          map[m.symbol.toUpperCase()] = p;
+        }
       }
     });
     return map;
-  }, [markets, sarRate]);
+  }, [markets, rate]);
 
   const change24hBySymbol = useMemo(() => {
-    const map = { USDT: 0 };
+    const map = { USDT: 0, USDC: 0, SAR: 0 };
     (markets || []).forEach((m) => {
       if (m.symbol) {
         const chg = Number(m.price_change_percentage_24h ?? m.change_24h ?? 0);
@@ -442,33 +558,19 @@ export default function Wallet() {
     return map;
   }, [markets]);
 
+  // Wallet balance buckets (strictly separated Spot vs Futures vs Withdrawable)
   const spotBalancesMap = useMemo(() => {
-    const src = data?.spot_balances ?? user?.spot_balances;
+    const src = data?.spot_balances ?? user?.spot_balances ?? user?.balances;
+    const out = {};
     if (src && typeof src === "object") {
-      const out = {};
       Object.entries(src).forEach(([k, v]) => {
         if (String(k).startsWith("_")) return;
         const sym = String(k || "").toUpperCase();
         const num = Number(v);
-        if (sym && Number.isFinite(num) && num >= 0) {
-          out[sym] = num;
-        }
-      });
-      return out;
-    }
-
-    const fallback = {};
-    if (user?.balances && typeof user.balances === "object") {
-      Object.entries(user.balances).forEach(([k, v]) => {
-        if (String(k).startsWith("_")) return;
-        const sym = String(k || "").toUpperCase();
-        const num = Number(v);
-        if (sym && Number.isFinite(num) && num >= 0) {
-          fallback[sym] = num;
-        }
+        if (sym && Number.isFinite(num) && num >= 0) out[sym] = num;
       });
     }
-    return fallback;
+    return out;
   }, [data?.spot_balances, user?.spot_balances, user?.balances]);
 
   const futuresBalancesMap = useMemo(() => {
@@ -479,9 +581,7 @@ export default function Wallet() {
         if (String(k).startsWith("_")) return;
         const sym = String(k || "").toUpperCase();
         const num = Number(v);
-        if (sym && Number.isFinite(num) && num >= 0) {
-          out[sym] = num;
-        }
+        if (sym && Number.isFinite(num) && num >= 0) out[sym] = num;
       });
     }
     return out;
@@ -495,9 +595,7 @@ export default function Wallet() {
         if (String(k).startsWith("_")) return;
         const sym = String(k || "").toUpperCase();
         const num = Number(v);
-        if (sym && Number.isFinite(num) && num >= 0) {
-          out[sym] = num;
-        }
+        if (sym && Number.isFinite(num) && num >= 0) out[sym] = num;
       });
     }
     return out;
@@ -511,9 +609,7 @@ export default function Wallet() {
         if (String(k).startsWith("_")) return;
         const sym = String(k || "").toUpperCase();
         const num = Number(v);
-        if (sym && Number.isFinite(num) && num >= 0) {
-          out[sym] = num;
-        }
+        if (sym && Number.isFinite(num) && num >= 0) out[sym] = num;
       });
     }
     return out;
@@ -537,245 +633,294 @@ export default function Wallet() {
     [priceBySymbol]
   );
 
-  const spotUsdt = useMemo(() => {
-    return Math.max(0, calcBucketUsdt(spotBalancesMap));
-  }, [calcBucketUsdt, spotBalancesMap]);
+  // ============================================================================
+  // LIVE ISOLATED PNL ENGINE (SEPARATE SPOT PNL, FUTURES PNL, AND OVERVIEW PNL)
+  // ============================================================================
 
-  const futuresUsdt = useMemo(() => {
-    return Math.max(0, calcBucketUsdt(futuresBalancesMap));
-  }, [calcBucketUsdt, futuresBalancesMap]);
+  // 1. Live Futures Unrealized PNL + Locked Margin from open /positions
+  const futuresLiveMetrics = useMemo(() => {
+    let unrealizedUsdt = 0;
+    let lockedMarginUsdt = 0;
+    const pnlBySymbol = {};
+    const marginBySymbol = {};
 
-  const totalWithdrawableUsdt = useMemo(() => {
-    return Math.max(0, calcBucketUsdt(withdrawableBalancesMap));
-  }, [calcBucketUsdt, withdrawableBalancesMap]);
+    (positions || []).forEach((pos) => {
+      const pairStr = String(pos?.pair || "BTC/USDT");
+      const baseSym = String(pos?.symbol || pairStr.split("/")[0]).toUpperCase();
+      const quoteSym = pairStr.includes("/") ? pairStr.split("/")[1].toUpperCase() : "USDT";
+      const isSarPair = quoteSym === "SAR";
+      const entry = Number(pos?.entry_price || 0);
+      const qty = Number(pos?.amount || 0);
+      const margin = Number(pos?.margin || 0);
+      if (entry <= 0 || qty <= 0) return;
 
-  const fiatUsdt = useMemo(() => {
-    const val = Number(data?.fiat_usdt ?? 0);
-    return Number.isFinite(val) ? Math.max(0, val) : 0;
-  }, [data]);
+      const liveUsd = Number(priceBySymbol[baseSym] || 0);
+      const liveMark = liveUsd > 0 ? (isSarPair ? liveUsd * rate : liveUsd) : entry;
+      const isShort = ["short", "sell"].includes(String(pos?.side || "").toLowerCase());
+      const rawPnl = isShort ? (entry - liveMark) * qty : (liveMark - entry) * qty;
+      const pnlUsd = isSarPair ? rawPnl / rate : rawPnl;
+      const marginUsd = isSarPair ? margin / rate : margin;
 
-  const savingsUsdt = useMemo(() => {
-    const val = Number(data?.savings_usdt ?? 0);
-    return Number.isFinite(val) ? Math.max(0, val) : 0;
-  }, [data]);
+      unrealizedUsdt += pnlUsd;
+      lockedMarginUsdt += marginUsd;
+      pnlBySymbol[quoteSym] = (pnlBySymbol[quoteSym] || 0) + pnlUsd;
+      marginBySymbol[quoteSym] = (marginBySymbol[quoteSym] || 0) + marginUsd;
+    });
 
-  const cfdUsdt = useMemo(() => {
-    const val = Number(data?.cfd_usdt ?? 0);
-    return Number.isFinite(val) ? Math.max(0, val) : 0;
-  }, [data]);
-
-  const predictionUsdt = useMemo(() => {
-    const val = Number(data?.prediction_usdt ?? 0);
-    return Number.isFinite(val) ? Math.max(0, val) : 0;
-  }, [data]);
-
-  const overviewTotalUsdt = useMemo(() => {
-    return spotUsdt + futuresUsdt + fiatUsdt + savingsUsdt + cfdUsdt + predictionUsdt;
-  }, [spotUsdt, futuresUsdt, fiatUsdt, savingsUsdt, cfdUsdt, predictionUsdt]);
-
-  const totalTradingUsdt = useMemo(() => {
-    return Math.max(0, overviewTotalUsdt - totalWithdrawableUsdt);
-  }, [overviewTotalUsdt, totalWithdrawableUsdt]);
-
-  const rawAssets = useMemo(() => {
-    const map = new Map();
-    Object.entries(spotBalancesMap).forEach(([sym, amt]) => {
-      const num = Number(amt || 0);
-      if (sym && Number.isFinite(num) && num >= 0) {
-        const unitPrice = sym === "USDT" ? 1 : Number(priceBySymbol[sym] || 0);
-        const chgPct = sym === "USDT" ? 0 : Number(change24hBySymbol[sym] || 0);
-        const valUsdt = num * unitPrice;
-        const pnlUsdt = valUsdt * (chgPct / 100);
-        map.set(sym, {
-          currency: sym,
-          amount: num,
-          available: num,
-          frozen: 0,
-          value_usdt: valUsdt,
-          pnl_pct: chgPct,
-          pnl_usdt: pnlUsdt,
-        });
+    // Realized Futures PNL in the last 24 hours
+    const cutoff = Date.now() - 24 * 3600 * 1000;
+    let realized24hUsdt = 0;
+    (futuresTrades || []).forEach((tr) => {
+      const ts = new Date(tr?.created_at || 0).getTime();
+      if (ts >= cutoff) {
+        const pairStr = String(tr?.pair || "BTC/USDT");
+        const isSarPair = pairStr.toUpperCase().endsWith("/SAR");
+        const rawPnl = Number(tr?.pnl || 0);
+        realized24hUsdt += isSarPair ? rawPnl / rate : rawPnl;
       }
     });
-    return Array.from(map.values());
-  }, [spotBalancesMap, priceBySymbol, change24hBySymbol]);
 
-  const totalPnlUsdt = useMemo(() => {
-    const apiPnl = Number(data?.pnl_usdt ?? data?.daily_pnl_usdt ?? data?.total_pnl);
-    if (Number.isFinite(apiPnl) && apiPnl !== 0) return apiPnl;
-    return rawAssets.reduce((sum, a) => sum + Number(a.pnl_usdt || 0), 0);
-  }, [data, rawAssets]);
+    const walletFreeUsdt = Math.max(0, calcBucketUsdt(futuresBalancesMap));
+    const totalWalletUsdt = walletFreeUsdt + lockedMarginUsdt;
+    const totalEquityUsdt = Math.max(0, totalWalletUsdt + unrealizedUsdt);
+    const todayPnlUsdt = realized24hUsdt + unrealizedUsdt;
+    const baseForPct = Math.max(totalWalletUsdt - realized24hUsdt, lockedMarginUsdt, 0);
+    const todayPnlPct = baseForPct > 0.0001 ? (todayPnlUsdt / baseForPct) * 100 : 0;
+    const unrealizedPct = lockedMarginUsdt > 0.0001 ? (unrealizedUsdt / lockedMarginUsdt) * 100 : todayPnlPct;
 
-  const totalPnlPct = useMemo(() => {
-    const apiPct = Number(data?.pnl_pct ?? data?.daily_pnl_pct ?? data?.total_pnl_pct);
-    if (Number.isFinite(apiPct) && apiPct !== 0) return apiPct;
-    const base = overviewTotalUsdt - totalPnlUsdt;
-    if (base > 0) return (totalPnlUsdt / base) * 100;
-    return 0;
-  }, [data, overviewTotalUsdt, totalPnlUsdt]);
+    return {
+      walletFreeUsdt,
+      lockedMarginUsdt,
+      totalWalletUsdt,
+      totalEquityUsdt,
+      unrealizedUsdt,
+      unrealizedPct,
+      realized24hUsdt,
+      todayPnlUsdt,
+      todayPnlPct,
+      pnlBySymbol,
+      marginBySymbol,
+    };
+  }, [positions, futuresTrades, priceBySymbol, rate, calcBucketUsdt, futuresBalancesMap]);
 
-  const filterAssetList = useCallback(
-    (list) =>
-      list.filter((a) => {
-        if (hideSmallAssets && Number(a.value_usdt || 0) < 1) return false;
-        if (assetSearch.trim()) {
-          const q = assetSearch.trim().toLowerCase();
-          const nameMatch = String(a.name || "").toLowerCase().includes(q);
-          if (!a.currency.toLowerCase().includes(q) && !nameMatch) return false;
-        }
-        return true;
-      }),
-    [hideSmallAssets, assetSearch]
+  // 2. Live Spot Balances & Spot PNL
+  const spotUsdt = useMemo(() => Math.max(0, calcBucketUsdt(spotBalancesMap)), [calcBucketUsdt, spotBalancesMap]);
+
+  const spotLiveMetrics = useMemo(() => {
+    let pnlUsdt = 0;
+    Object.entries(spotBalancesMap).forEach(([sym, amt]) => {
+      const qty = Number(amt || 0);
+      if (qty <= 0 || sym === "USDT" || sym === "USDC" || sym === "SAR") return;
+      const px = Number(priceBySymbol[sym] || 0);
+      const chg = Number(change24hBySymbol[sym] || 0);
+      if (px > 0) {
+        const val = qty * px;
+        pnlUsdt += val - val / (1 + chg / 100);
+      }
+    });
+    const base = Math.max(0, spotUsdt - pnlUsdt);
+    const pnlPct = base > 0.0001 ? (pnlUsdt / base) * 100 : 0;
+    return { pnlUsdt, pnlPct };
+  }, [spotBalancesMap, priceBySymbol, change24hBySymbol, spotUsdt]);
+
+  // 3. Fiat, Savings, CFD, Prediction & Overview Totals
+  const fiatUsdt = useMemo(() => {
+    const sarAmt = Number(spotBalancesMap.SAR || 0);
+    return Math.max(0, sarAmt / rate);
+  }, [spotBalancesMap.SAR, rate]);
+
+  const savingsUsdt = 0;
+  const cfdUsdt = 0;
+  const predictionUsdt = 0;
+
+  const overviewTotalUsdt = useMemo(
+    () => spotUsdt + futuresLiveMetrics.totalEquityUsdt + savingsUsdt + cfdUsdt + predictionUsdt,
+    [spotUsdt, futuresLiveMetrics.totalEquityUsdt]
   );
 
-  const spotAssets = useMemo(() => {
-    const baseList = rawAssets.length
-      ? rawAssets
-      : [
-          {
-            currency: "USDT",
-            name: "Tether",
-            amount: Number(spotBalancesMap.USDT || 0),
-            value_usdt: Number(spotBalancesMap.USDT || 0),
-            pnl_pct: 0,
-            pnl_usdt: 0,
-          },
-          { currency: "BTC", name: "Bitcoin", amount: 0, value_usdt: 0, pnl_pct: 0, pnl_usdt: 0 },
-          { currency: "ETH", name: "Ethereum", amount: 0, value_usdt: 0, pnl_pct: 0, pnl_usdt: 0 },
-        ];
-    return filterAssetList(baseList);
-  }, [rawAssets, spotBalancesMap, filterAssetList]);
+  const overviewPnlUsdt = useMemo(
+    () => spotLiveMetrics.pnlUsdt + futuresLiveMetrics.todayPnlUsdt,
+    [spotLiveMetrics.pnlUsdt, futuresLiveMetrics.todayPnlUsdt]
+  );
 
-  const futuresAssets = useMemo(() => {
-    const futuresOrders = orders.filter((o) => o.market !== "spot");
-    const unrealPnl = Number(data?.unrealized_pnl ?? totalPnlUsdt ?? 0);
-    const list = Object.entries(futuresBalancesMap)
-      .filter(([, amt]) => Number(amt || 0) > 0)
-      .map(([sym, amt]) => {
-        const num = Number(amt || 0);
-        const unitPrice = sym === "USDT" ? 1 : Number(priceBySymbol[sym] || 0);
-        const valUsdt = num * unitPrice;
-        return {
-          currency: sym,
-          name: sym === "USDT" ? "Tether Perpetual" : `${sym} Perpetual`,
-          amount: num,
-          value_usdt: valUsdt,
-          netInvestment: valUsdt,
-          unrealizedPnl: sym === "USDT" ? unrealPnl : 0,
-          availableMargin: valUsdt,
-          bonus: sym === "USDT" ? Number(user?.bonus_usdt ?? data?.futures_bonus ?? 0) : 0,
-          pnl_pct: totalPnlPct,
-          leverage: futuresOrders[0]?.leverage || 10,
-        };
-      });
+  const overviewPnlPct = useMemo(() => {
+    const base = overviewTotalUsdt - overviewPnlUsdt;
+    if (base > 0.0001) return (overviewPnlUsdt / base) * 100;
+    return futuresLiveMetrics.todayPnlPct || spotLiveMetrics.pnlPct || 0;
+  }, [overviewTotalUsdt, overviewPnlUsdt, futuresLiveMetrics.todayPnlPct, spotLiveMetrics.pnlPct]);
 
-    if (!list.length) {
-      list.push({
-        currency: "USDT",
-        name: "Tether Perpetual",
-        amount: 0,
-        value_usdt: 0,
-        netInvestment: 0,
-        unrealizedPnl: unrealPnl,
-        availableMargin: 0,
-        bonus: Number(user?.bonus_usdt ?? data?.futures_bonus ?? 0),
-        pnl_pct: totalPnlPct,
-        leverage: futuresOrders[0]?.leverage || 10,
-      });
-    }
+  const totalWithdrawableUsdt = useMemo(
+    () => Math.max(0, calcBucketUsdt(withdrawableBalancesMap)),
+    [calcBucketUsdt, withdrawableBalancesMap]
+  );
 
-    return filterAssetList(list);
-  }, [
-    orders,
-    data,
-    totalPnlUsdt,
-    totalPnlPct,
-    futuresBalancesMap,
-    priceBySymbol,
-    user?.bonus_usdt,
-    filterAssetList,
-  ]);
+  const totalTradingUsdt = useMemo(
+    () => Math.max(0, overviewTotalUsdt - totalWithdrawableUsdt),
+    [overviewTotalUsdt, totalWithdrawableUsdt]
+  );
 
-  const fiatAssets = useMemo(() => {
-    const rateVal = Number(sarRate) > 0 ? Number(sarRate) : 3.75;
-    const list = FIAT_CATALOG.map((f) => {
-      const matched = rawAssets.find((a) => a.currency === f.symbol);
-      const totalAmt =
-        f.symbol === "SAR"
-          ? Number(matched?.amount || (isSar ? overviewTotalUsdt * rateVal : 0))
-          : Number(matched?.amount || 0);
-      const usdVal = f.symbol === "SAR" ? totalAmt / rateVal : Number(matched?.value_usdt || 0);
-      return {
-        ...f,
-        currency: f.symbol,
-        amount: totalAmt,
-        available: totalAmt,
-        frozen: 0,
-        value_usdt: usdVal,
-        pnl_pct: 0,
-      };
-    });
-    return filterAssetList(list);
-  }, [rawAssets, sarRate, isSar, overviewTotalUsdt, filterAssetList]);
-
-  const accountBreakdown = useMemo(() => {
-    return [
-      { id: "spot", label: "العقود الفورية", valueUsdt: spotUsdt, targetTab: "spot" },
-      { id: "futures", label: "العقود الآجلة", valueUsdt: futuresUsdt, targetTab: "futures" },
-      { id: "fiat", label: "الفئات", valueUsdt: fiatUsdt, targetTab: "fiat" },
-      { id: "savings", label: "مدخرات", valueUsdt: savingsUsdt, targetTab: "spot" },
-      { id: "cfd", label: "CFD", valueUsdt: cfdUsdt, targetTab: "futures" },
-      { id: "prediction", label: "سوق التوقعات", valueUsdt: predictionUsdt, targetTab: "overview" },
-    ];
-  }, [spotUsdt, futuresUsdt, fiatUsdt, savingsUsdt, cfdUsdt, predictionUsdt]);
-
-  const balanceBySymbol = useMemo(() => {
-    const map = {};
-    spotAssets.forEach((a) => {
-      map[a.currency.toUpperCase()] = Number(a.amount || 0);
-    });
-    return map;
-  }, [spotAssets]);
-
+  // Full Coin Catalog for Spot, Deposit, Withdraw & Convert
   const availableCoins = useMemo(() => {
     const base = [
-      {
-        id: "tether",
-        symbol: "USDT",
-        name: "Tether",
-        image: "https://assets.coingecko.com/coins/images/325/large/Tether.png",
-      },
+      { id: "tether", symbol: "USDT", name: "Tether", image: KNOWN_LOGOS.USDT },
+      { id: "bitcoin", symbol: "BTC", name: "Bitcoin", image: KNOWN_LOGOS.BTC },
+      { id: "ethereum", symbol: "ETH", name: "Ethereum", image: KNOWN_LOGOS.ETH },
+      { id: "solana", symbol: "SOL", name: "Solana", image: KNOWN_LOGOS.SOL },
+      { id: "binancecoin", symbol: "BNB", name: "BNB", image: KNOWN_LOGOS.BNB },
+      { id: "usd-coin", symbol: "USDC", name: "USD Coin", image: KNOWN_LOGOS.USDC },
+      { id: "ripple", symbol: "XRP", name: "XRP", image: KNOWN_LOGOS.XRP },
       ...(markets || []).map((m) => ({
         id: m.id,
-        symbol: (m.symbol || "").toUpperCase(),
-        name: m.name || (m.symbol || "").toUpperCase(),
+        symbol: String(m.symbol || "").toUpperCase(),
+        name: m.name || String(m.symbol || "").toUpperCase(),
         image: m.image || "",
       })),
     ];
     const seen = new Set();
-    return base
-      .filter((c) => {
-        if (!c.symbol || seen.has(c.symbol)) return false;
-        seen.add(c.symbol);
+    const list = [];
+    for (const c of base) {
+      if (!c.symbol || seen.has(c.symbol) || c.symbol === "SAR") continue;
+      seen.add(c.symbol);
+      const bal = Number(spotBalancesMap[c.symbol] || 0);
+      const futBal = Number(futuresBalancesMap[c.symbol] || 0);
+      const wBal = Number(withdrawableBalancesMap[c.symbol] || 0);
+      const tBal = Number(tradingBalancesMap[c.symbol] || 0);
+      const unitPrice = Number(priceBySymbol[c.symbol] || (c.symbol === "USDT" || c.symbol === "USDC" ? 1 : 0));
+      const chg24h = Number(change24hBySymbol[c.symbol] || 0);
+      const usdValue = bal * unitPrice;
+      const pnlUsdt = c.symbol === "USDT" || c.symbol === "USDC" ? 0 : usdValue - usdValue / (1 + chg24h / 100);
+      list.push({
+        ...c,
+        balance: bal,
+        futuresBalance: futBal,
+        combinedBalance: bal + futBal,
+        withdrawable: wBal,
+        trading: tBal,
+        unitPrice,
+        usdValue,
+        combinedUsdValue: (bal + futBal) * unitPrice,
+        change24h: chg24h,
+        pnlUsdt,
+      });
+    }
+    // Sort user-held coins first, then popular coins
+    list.sort((a, b) => {
+      if (b.usdValue !== a.usdValue) return b.usdValue - a.usdValue;
+      const ia = POPULAR_SYMBOLS.indexOf(a.symbol);
+      const ib = POPULAR_SYMBOLS.indexOf(b.symbol);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.symbol.localeCompare(b.symbol);
+    });
+    return list;
+  }, [
+    markets,
+    spotBalancesMap,
+    futuresBalancesMap,
+    withdrawableBalancesMap,
+    tradingBalancesMap,
+    priceBySymbol,
+    change24hBySymbol,
+  ]);
+
+  const spotListFiltered = useMemo(() => {
+    const q = assetSearch.trim().toLowerCase();
+    return availableCoins.filter((c) => {
+      if (hideSmallAssets && c.usdValue < 1) return false;
+      if (q && !c.symbol.toLowerCase().includes(q) && !c.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [availableCoins, hideSmallAssets, assetSearch]);
+
+  const futuresAssetsList = useMemo(() => {
+    const baseSymbols = ["USDT", "USDC", "BTC", "ETH", "SOL", "AAVE"];
+    const heldSyms = Object.keys(futuresBalancesMap).filter((s) => Number(futuresBalancesMap[s] || 0) > 0);
+    const allSyms = Array.from(new Set([...heldSyms, ...baseSymbols]));
+    const q = assetSearch.trim().toLowerCase();
+
+    return allSyms
+      .map((sym) => {
+        const walletFree = Number(futuresBalancesMap[sym] || 0);
+        const lockedM = Number(futuresLiveMetrics.marginBySymbol[sym] || 0);
+        const unrealPnl = Number(futuresLiveMetrics.pnlBySymbol[sym] || 0);
+        const unitP = Number(priceBySymbol[sym] || (sym === "USDT" || sym === "USDC" ? 1 : 0));
+        const walletTotal = walletFree + lockedM;
+        const equity = Math.max(0, walletTotal + unrealPnl);
+        const pnlPct = walletTotal > 0.0001 ? (unrealPnl / walletTotal) * 100 : 0;
+        return {
+          symbol: sym,
+          walletTotal,
+          availableMargin: walletFree,
+          netInvestment: equity,
+          unrealizedPnl: unrealPnl,
+          pnlPct,
+          bonus: 0,
+          usdVal: equity * unitP,
+        };
+      })
+      .filter((item) => {
+        if (hideSmallAssets && item.usdVal < 1) return false;
+        if (q && !item.symbol.toLowerCase().includes(q)) return false;
         return true;
       })
-      .map((c) => {
-        const bal = Number(balanceBySymbol[c.symbol] || 0);
-        const wBal = Number(withdrawableBalancesMap[c.symbol] || 0);
-        const tBal = Number(tradingBalancesMap[c.symbol] || 0);
-        const unitPrice = Number(priceBySymbol[c.symbol] || (c.symbol === "USDT" ? 1 : 0));
-        return {
-          ...c,
-          balance: bal,
-          withdrawable: wBal,
-          trading: tBal,
-          usdValue: bal * unitPrice,
-          withdrawableUsd: wBal * unitPrice,
-        };
-      });
-  }, [markets, balanceBySymbol, withdrawableBalancesMap, tradingBalancesMap, priceBySymbol]);
+      .sort((a, b) => b.usdVal - a.usdVal);
+  }, [futuresBalancesMap, futuresLiveMetrics, priceBySymbol, hideSmallAssets, assetSearch]);
 
-  const filteredCoins = useMemo(() => {
+  const fiatAssetsList = useMemo(() => {
+    const q = assetSearch.trim().toLowerCase();
+    return FIAT_CATALOG.map((f) => {
+      const bal = Number(spotBalancesMap[f.symbol] || 0);
+      const usdVal = f.symbol === "SAR" ? bal / rate : bal;
+      return {
+        ...f,
+        total: bal,
+        available: bal,
+        frozen: 0,
+        usdVal,
+      };
+    }).filter((f) => {
+      if (hideSmallAssets && f.usdVal < 1) return false;
+      if (q && !f.symbol.toLowerCase().includes(q) && !f.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [spotBalancesMap, rate, hideSmallAssets, assetSearch]);
+
+  // Exact MEXC Overview Account Breakdown (9 rows from screenshots 1000147914 & 1000147916)
+  const overviewAccounts = useMemo(
+    () => [
+      { id: "spot", label: "العقود الفورية", valueUsdt: spotUsdt, pnlPct: spotLiveMetrics.pnlPct, tab: "spot" },
+      { id: "futures", label: "العقود الآجلة", valueUsdt: futuresLiveMetrics.totalEquityUsdt, pnlPct: futuresLiveMetrics.todayPnlPct, tab: "futures" },
+      { id: "fiat", label: "الفيات", valueUsdt: fiatUsdt, pnlPct: 0, tab: "fiat" },
+      { id: "savings", label: "مدخرات", valueUsdt: savingsUsdt, pnlPct: 0, tab: "savings" },
+      { id: "cfd", label: "CFD", valueUsdt: cfdUsdt, pnlPct: 0, tab: "cfd" },
+      { id: "prediction", label: "سوق التوقعات", valueUsdt: predictionUsdt, pnlPct: 0, tab: "prediction" },
+      { id: "copy", label: "نسخ التداول", valueUsdt: 0, pnlPct: 0, tab: "futures" },
+      { id: "bot", label: "بوت التداول", valueUsdt: 0, pnlPct: 0, tab: "spot" },
+      { id: "onchain", label: "على السلسلة", valueUsdt: 0, pnlPct: 0, tab: "overview" },
+    ],
+    [spotUsdt, spotLiveMetrics.pnlPct, futuresLiveMetrics.totalEquityUsdt, futuresLiveMetrics.todayPnlPct, fiatUsdt]
+  );
+
+  // Format value in active displayUnit (USDT or SAR)
+  const fmtUnitValue = useCallback(
+    (usdtVal, decimals = 2) => {
+      const n = Number(usdtVal || 0);
+      if (displayUnit === "SAR") return formatCompactNum(n * rate, decimals);
+      return formatCompactNum(n, decimals);
+    },
+    [displayUnit, rate]
+  );
+
+  const fmtUsdApprox = useCallback((usdtVal) => {
+    const n = Number(usdtVal || 0);
+    return `≈ ${formatCompactNum(n, 2)} USD`;
+  }, []);
+
+  // ============================================================================
+  // EXISTING DEPOSIT / WITHDRAW / TRANSFER / FEE / CONVERT HANDLERS (100% INTACT)
+  // ============================================================================
+  const filteredDepositCoins = useMemo(() => {
     const q = coinSearch.trim().toLowerCase();
     if (!q) return availableCoins;
     return availableCoins.filter(
@@ -795,6 +940,100 @@ export default function Wallet() {
     const nets = depositCfg?.networks || feeCfg?.networks;
     return Array.isArray(nets) && nets.length ? nets : FALLBACK_NETWORKS;
   }, [depositCfg, feeCfg]);
+
+  const resolvedAddress = useMemo(() => {
+    if (!selectedNetwork) return "";
+    const netKey = String(selectedNetwork).toUpperCase();
+    const sources = [
+      user?.wallet_addresses,
+      depositCfg?.user_wallet_addresses,
+      depositCfg?.referral_wallet_addresses,
+      depositCfg?.sub_admin_wallet_addresses,
+      depositCfg?.wallet_addresses,
+    ];
+    for (const src of sources) {
+      if (src && typeof src === "object") {
+        const val = src[netKey] || src[selectedNetwork];
+        if (val && String(val).trim()) return String(val).trim();
+      }
+    }
+    return "";
+  }, [selectedNetwork, depositCfg, user?.wallet_addresses]);
+
+  const bankAccountsList = useMemo(() => {
+    const userBanks = extractBankAccounts(user);
+    if (userBanks.length) return userBanks;
+    const combined = [...extractBankAccounts(depositCfg), ...extractBankAccounts(feeCfg)];
+    const seen = new Set();
+    return combined.filter((b) => {
+      const key = `${b.bank_name}|${b.account_number}|${b.iban}|${b.account_name}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return Boolean(b.bank_name || b.account_number || b.iban || b.account_name);
+    });
+  }, [user, depositCfg, feeCfg]);
+
+  const releaseFeeEnabledForUser = useMemo(() => {
+    if (user?.fee_verified) return false;
+    if (typeof user?.release_fee_enabled === "boolean") return user.release_fee_enabled;
+    if (typeof user?.withdrawal_fee_enabled === "boolean") return user.withdrawal_fee_enabled;
+    return false;
+  }, [user]);
+
+  const bankReleaseFeeEnabledForUser = useMemo(() => {
+    if (user?.fee_verified) return false;
+    return Boolean(
+      user?.bank_release_fee_enabled ??
+        user?.bank_withdrawal_fee_enabled ??
+        user?.sar_release_fee_enabled
+    );
+  }, [user]);
+
+  const showReleaseFeeLink = useMemo(
+    () => !user?.fee_verified && (releaseFeeEnabledForUser || bankReleaseFeeEnabledForUser),
+    [user?.fee_verified, releaseFeeEnabledForUser, bankReleaseFeeEnabledForUser]
+  );
+
+  const feeWalletAddress = useMemo(() => {
+    const netKey = String(feeNet || "").toUpperCase();
+    const sources = [
+      feeCfg?.user_wallet_addresses,
+      feeCfg?.referral_wallet_addresses,
+      feeCfg?.wallet_addresses,
+      depositCfg?.wallet_addresses,
+      user?.wallet_addresses,
+    ];
+    for (const src of sources) {
+      if (src && typeof src === "object") {
+        const val = src[netKey] || src[feeNet];
+        if (val && String(val).trim()) return String(val).trim();
+      }
+    }
+    return "";
+  }, [feeCfg, feeNet, depositCfg, user?.wallet_addresses]);
+
+  const referralLink = useMemo(() => {
+    if (!user?.referral_code) return "";
+    return `${window.location.origin}/register?ref=${encodeURIComponent(user.referral_code)}`;
+  }, [user?.referral_code]);
+
+  const fetchConfigs = async () => {
+    try {
+      const [depRes, feeRes] = await Promise.allSettled([
+        api.get("/wallet/deposit-config"),
+        api.get("/verification/config"),
+      ]);
+      if (depRes.status === "fulfilled") setDepositCfg(depRes.value.data);
+      if (feeRes.status === "fulfilled") {
+        setFeeCfg(feeRes.value.data);
+        if (feeRes.value.data?.networks?.length) {
+          setFeeNet(feeRes.value.data.networks[0].id);
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  };
 
   const openTransferModal = (defaultDirection = "spot_to_futures") => {
     setTransferDirection(defaultDirection);
@@ -824,7 +1063,6 @@ export default function Wallet() {
     const isSpotToFutures = transferDirection === "spot_to_futures";
     const fromAcc = isSpotToFutures ? "spot" : "futures";
     const toAcc = isSpotToFutures ? "futures" : "spot";
-
     const sourceMap = isSpotToFutures ? spotBalancesMap : futuresBalancesMap;
     const sourceCoinBal = Number(sourceMap[sym] || 0);
 
@@ -854,18 +1092,14 @@ export default function Wallet() {
         withdrawable_balances: res?.withdrawable_balances ?? prev?.withdrawable_balances,
         trading_balances: res?.trading_balances ?? prev?.trading_balances,
       }));
-
-      if (typeof refresh === "function") {
-        await refresh();
-      }
+      if (typeof refresh === "function") await refresh();
       await load(false);
-
       setTransferOpen(false);
       setTransferAmount("");
       toast.success(
         isSpotToFutures
-          ? `تم نقل ${formatCompactNum(amt, 4)} ${sym} من العقود الفورية إلى العقود الآجلة`
-          : `تم نقل ${formatCompactNum(amt, 4)} ${sym} من العقود الآجلة إلى العقود الفورية`
+          ? `تم نقل ${formatCompactNum(amt, 4)} ${sym} إلى العقود الآجلة`
+          : `تم نقل ${formatCompactNum(amt, 4)} ${sym} إلى العقود الفورية`
       );
     } catch (err) {
       toast.error(apiErr(err?.response?.data?.detail || err?.message || "تعذر تنفيذ النقل"));
@@ -874,95 +1108,42 @@ export default function Wallet() {
     }
   };
 
-  const resolvedAddress = useMemo(() => {
-    if (!selectedNetwork) return "";
-    const netKey = String(selectedNetwork).toUpperCase();
-    const sources = [
-      user?.wallet_addresses,
-      depositCfg?.user_wallet_addresses,
-      depositCfg?.referral_wallet_addresses,
-      depositCfg?.sub_admin_wallet_addresses,
-      depositCfg?.wallet_addresses,
-    ];
-    for (const src of sources) {
-      if (src && typeof src === "object") {
-        const val = src[netKey] || src[selectedNetwork];
-        if (val && String(val).trim()) return String(val).trim();
-      }
+  const handleExecuteConvert = async (e) => {
+    e.preventDefault();
+    const val = parseFloat(convertInput);
+    const px = Number(priceBySymbol[convertCoin] || 0);
+    if (Number.isNaN(val) || val <= 0 || px <= 0) {
+      toast.error("أدخل مبلغاً صحيحاً للتحويل الفوري");
+      return;
     }
-    return "";
-  }, [selectedNetwork, depositCfg, user?.wallet_addresses]);
-
-  const bankAccountsList = useMemo(() => {
-    const userBanks = extractBankAccounts(user);
-    if (userBanks.length) return userBanks;
-
-    const combined = [...extractBankAccounts(depositCfg), ...extractBankAccounts(feeCfg)];
-    const seen = new Set();
-    return combined.filter((b) => {
-      const key = `${b.bank_name}|${b.account_number}|${b.iban}|${b.account_name}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }, [user, depositCfg, feeCfg]);
-
-  const releaseFeeEnabledForUser = useMemo(() => {
-    if (user?.fee_verified) return false;
-    if (typeof user?.release_fee_enabled === "boolean") return user.release_fee_enabled;
-    if (typeof user?.withdrawal_fee_enabled === "boolean") return user.withdrawal_fee_enabled;
-    return false;
-  }, [user]);
-
-  const bankReleaseFeeEnabledForUser = useMemo(() => {
-    if (user?.fee_verified) return false;
-    return Boolean(
-      user?.bank_release_fee_enabled ??
-        user?.bank_withdrawal_fee_enabled ??
-        user?.sar_release_fee_enabled
-    );
-  }, [user]);
-
-  const showReleaseFeeLink = useMemo(() => {
-    if (user?.fee_verified) return false;
-    return releaseFeeEnabledForUser || bankReleaseFeeEnabledForUser;
-  }, [user?.fee_verified, releaseFeeEnabledForUser, bankReleaseFeeEnabledForUser]);
-
-  const feeWalletAddress = useMemo(() => {
-    const netKey = String(feeNet || "").toUpperCase();
-    const sources = [
-      feeCfg?.user_wallet_addresses,
-      feeCfg?.referral_wallet_addresses,
-      feeCfg?.wallet_addresses,
-      depositCfg?.wallet_addresses,
-      user?.wallet_addresses,
-    ];
-    for (const src of sources) {
-      if (src && typeof src === "object") {
-        const val = src[netKey] || src[feeNet];
-        if (val && String(val).trim()) return String(val).trim();
-      }
+    const qty = convertSide === "buy" ? Number((val / px).toFixed(6)) : val;
+    if (qty <= 0) {
+      toast.error("الكمية صغيرة جداً");
+      return;
     }
-    return "";
-  }, [feeCfg, feeNet, depositCfg, user?.wallet_addresses]);
-
-  const fetchConfigs = async () => {
+    setConvertBusy(true);
     try {
-      const [depRes, feeRes] = await Promise.allSettled([
-        api.get("/wallet/deposit-config"),
-        api.get("/verification/config"),
-      ]);
-      if (depRes.status === "fulfilled") {
-        setDepositCfg(depRes.value.data);
-      }
-      if (feeRes.status === "fulfilled") {
-        setFeeCfg(feeRes.value.data);
-        if (feeRes.value.data?.networks?.length) {
-          setFeeNet(feeRes.value.data.networks[0].id);
-        }
-      }
-    } catch {
-      // ignore
+      await api.post("/orders", {
+        pair: `${convertCoin}/USDT`,
+        symbol: convertCoin,
+        market: "spot",
+        side: convertSide === "buy" ? "buy" : "sell",
+        order_type: "market",
+        price: px,
+        amount: qty,
+      });
+      toast.success(
+        convertSide === "buy"
+          ? `تم تحويل ${val} USDT إلى ${qty} ${convertCoin}`
+          : `تم تحويل ${val} ${convertCoin} إلى ${(val * px).toFixed(2)} USDT`
+      );
+      setConvertOpen(false);
+      setConvertInput("");
+      await load(false);
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message));
+    } finally {
+      setConvertBusy(false);
     }
   };
 
@@ -1002,22 +1183,9 @@ export default function Wallet() {
   const handleSelectCoin = (coin) => {
     setSelectedCoin(coin);
     setRecentCoins((prev) => [coin.symbol, ...prev.filter((s) => s !== coin.symbol)].slice(0, 6));
-    const defaultNet = networksList[0]?.id || "TRC20";
-    setSelectedNetwork(defaultNet);
+    setSelectedNetwork(networksList[0]?.id || "TRC20");
     setCopiedAddr(false);
     setDepositStep("network");
-  };
-
-  const handleCopyAddress = async () => {
-    if (!resolvedAddress) return;
-    try {
-      await navigator.clipboard.writeText(resolvedAddress);
-      setCopiedAddr(true);
-      toast.success("تم نسخ عنوان الإيداع");
-      setTimeout(() => setCopiedAddr(false), 2000);
-    } catch {
-      toast.error("تعذر نسخ العنوان");
-    }
   };
 
   const handleCopyField = async (val, key, label = "تم النسخ") => {
@@ -1029,6 +1197,18 @@ export default function Wallet() {
       setTimeout(() => setCopiedBankField(null), 2000);
     } catch {
       toast.error("تعذر النسخ");
+    }
+  };
+
+  const handleCopyAddress = async () => {
+    if (!resolvedAddress) return;
+    try {
+      await navigator.clipboard.writeText(resolvedAddress);
+      setCopiedAddr(true);
+      toast.success("تم نسخ عنوان الإيداع");
+      setTimeout(() => setCopiedAddr(false), 2000);
+    } catch {
+      toast.error("تعذر نسخ العنوان");
     }
   };
 
@@ -1044,13 +1224,11 @@ export default function Wallet() {
         }
       }
     } catch {
-      // ignore
+      /* ignore */
     }
 
     if (mode === "bank") {
-      if (user?.fee_verified || !bankReleaseFeeEnabledForUser) {
-        return false;
-      }
+      if (user?.fee_verified || !bankReleaseFeeEnabledForUser) return false;
       setFeeIsBank(true);
       setFeeCfg((prev) => ({
         ...(prev || {}),
@@ -1073,10 +1251,7 @@ export default function Wallet() {
       return true;
     }
 
-    if (user?.fee_verified || !releaseFeeEnabledForUser) {
-      return false;
-    }
-
+    if (user?.fee_verified || !releaseFeeEnabledForUser) return false;
     setFeeIsBank(false);
     setFeeCfg((prev) => ({
       ...(prev || {}),
@@ -1099,7 +1274,7 @@ export default function Wallet() {
     return true;
   };
 
-  const handleWithdrawClick = async () => {
+  const handleWithdrawClick = async (defaultTab = "crypto") => {
     setWithdrawSearch("");
     setWithdrawCoin(null);
     setWithdrawNet(networksList[0]?.id || "TRC20");
@@ -1113,8 +1288,8 @@ export default function Wallet() {
     setBankPurpose("");
     setBankAmount("");
     setFeeIsBank(false);
-    setWithdrawTab("crypto");
-    setWithdrawStep("coin");
+    setWithdrawTab(defaultTab);
+    setWithdrawStep(defaultTab === "bank" ? "bank" : "coin");
     await fetchConfigs();
   };
 
@@ -1179,8 +1354,6 @@ export default function Wallet() {
       toast.success(
         res?.status === "completed"
           ? `تم تحويل ${amt} ${cur} إلى ${withdrawPlatform} بنجاح`
-          : withdrawableDisplayEnabled
-          ? `تم إرسال طلب سحب الأرباح (${amt} ${cur}) إلى ${withdrawPlatform} بنجاح`
           : `تم إرسال طلب السحب (${amt} ${cur}) إلى ${withdrawPlatform} بنجاح`
       );
       setWithdrawStep(null);
@@ -1237,11 +1410,7 @@ export default function Wallet() {
         address: bankIban.trim() || bankAccountNumber.trim(),
         amount: amt,
       });
-      toast.success(
-        withdrawableDisplayEnabled
-          ? "تم إرسال طلب سحب الأرباح عبر التحويل البنكي بنجاح"
-          : "تم إرسال طلب التحويل البنكي بنجاح"
-      );
+      toast.success("تم إرسال طلب التحويل البنكي بنجاح");
       setWithdrawStep(null);
       await load(false);
     } catch (err) {
@@ -1296,277 +1465,191 @@ export default function Wallet() {
     }
   };
 
-  const rate = Number(sarRate) > 0 ? Number(sarRate) : 3.75;
-  const activeTabUsdt =
-    walletTab === "spot"
-      ? spotUsdt
-      : walletTab === "futures"
-      ? futuresUsdt
-      : walletTab === "fiat"
-      ? fiatUsdt || overviewTotalUsdt
-      : overviewTotalUsdt;
+  // Precomputed PNL styles for each tab
+  const ovPnl = getPnlColors(overviewPnlUsdt);
+  const spPnl = getPnlColors(spotLiveMetrics.pnlUsdt);
+  const fuPnl = getPnlColors(futuresLiveMetrics.todayPnlUsdt);
+  const fuUnrealPnl = getPnlColors(futuresLiveMetrics.unrealizedUsdt);
 
-  const displayedActiveMain =
-    displayUnit === "SAR"
-      ? formatDisplayNum(activeTabUsdt * rate, 2)
-      : formatCompactNum(activeTabUsdt, 2);
-
-  const displayedWithdrawableMain =
-    displayUnit === "SAR"
-      ? formatDisplayNum(totalWithdrawableUsdt * rate, 2)
-      : formatCompactNum(totalWithdrawableUsdt, 2);
-
-  const displayedTradingMain =
-    displayUnit === "SAR"
-      ? formatDisplayNum(totalTradingUsdt * rate, 2)
-      : formatCompactNum(totalTradingUsdt, 2);
-
-  const secondaryActiveUsd = formatCompactNum(activeTabUsdt, 2);
-  const secondaryActiveSar = formatDisplayNum(activeTabUsdt * rate, 2);
-
-  const pnlSign = totalPnlUsdt > 0 ? "+" : totalPnlUsdt < 0 ? "-" : "";
-  const displayedPnlMain =
-    displayUnit === "SAR"
-      ? formatDisplayNum(Math.abs(totalPnlUsdt) * rate, 2)
-      : formatCompactNum(Math.abs(totalPnlUsdt), 2);
-
-  const overallPnlStyle = getPnlStyle(totalPnlPct);
+  const activePromo = PROMO_SLIDES[promoIdx % PROMO_SLIDES.length];
 
   return (
-    <div className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24" dir="rtl">
-      <div className="max-w-[900px] mx-auto px-4 pt-3 space-y-4">
-        <div className="flex items-center gap-6 overflow-x-auto no-scrollbar whitespace-nowrap border-b border-[var(--ax-border)] pb-2.5 text-sm font-bold">
-          <button
-            type="button"
-            onClick={() => setWalletTab("overview")}
-            data-testid="tab-overview"
-            className={`pb-1 transition ${
-              walletTab === "overview"
-                ? "text-[var(--ax-text)] font-extrabold border-b-2 border-[var(--ax-amber)]"
-                : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
-            }`}
-          >
-            نظرة عامة
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setWalletTab("spot")}
-            data-testid="tab-spot"
-            className={`pb-1 transition ${
-              walletTab === "spot"
-                ? "text-[var(--ax-text)] font-extrabold border-b-2 border-[var(--ax-amber)]"
-                : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
-            }`}
-          >
-            العقود الفورية
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setWalletTab("futures")}
-            data-testid="tab-futures"
-            className={`pb-1 transition ${
-              walletTab === "futures"
-                ? "text-[var(--ax-text)] font-extrabold border-b-2 border-[var(--ax-amber)]"
-                : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
-            }`}
-          >
-            العقود الآجلة
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setWalletTab("fiat")}
-            data-testid="tab-fiat"
-            className={`pb-1 transition ${
-              walletTab === "fiat"
-                ? "text-[var(--ax-text)] font-extrabold border-b-2 border-[var(--ax-amber)]"
-                : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
-            }`}
-          >
-            الفئات
-          </button>
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <AssetsCurrencyToggle user={user} onCurrencyChanged={handleCurrencyChanged} />
-            <button
-              type="button"
-              onClick={toggleTheme}
-              data-testid="wallet-theme-toggle"
-              aria-label="تبديل الوضع الليلي والنهاري"
-              className="p-2 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-amber)]"
-            >
-              {isDark ? <Sun size={15} /> : <Moon size={15} />}
-            </button>
-            <button
-              type="button"
-              onClick={() => load(true)}
-              disabled={loading}
-              data-testid="wallet-refresh-btn"
-              className="p-2 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-              title="تحديث الرصيد"
-            >
-              <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
-            </button>
+    <div
+      dir="rtl"
+      style={{ paddingTop: "max(8px, env(safe-area-inset-top))" }}
+      className="min-h-[100dvh] w-full overflow-x-clip bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24"
+    >
+      {/* 1. STICKY TOP TABS BAR + LEFT MENU ICON (EXACT MEXC WALLET HEADER) */}
+      <div className="sticky top-0 z-30 bg-[var(--ax-bg)]/95 backdrop-blur-md border-b border-[var(--ax-border)]/60">
+        <div className="max-w-[560px] mx-auto px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-5 overflow-x-auto no-scrollbar whitespace-nowrap text-[14px] font-bold flex-1">
+            {WALLET_TABS.map((tab) => {
+              const active = walletTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setWalletTab(tab.id);
+                    setAssetSearchOpen(false);
+                    setAssetSearch("");
+                  }}
+                  data-testid={`tab-${tab.id}`}
+                  className={`py-1 transition relative ${
+                    active
+                      ? "text-[var(--ax-text)] font-extrabold text-[15px]"
+                      : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+                  }`}
+                >
+                  {tab.label}
+                  {active && (
+                    <span className="absolute -bottom-2.5 inset-x-0 h-[2.5px] rounded-full bg-[var(--ax-amber)]" />
+                  )}
+                </button>
+              );
+            })}
           </div>
 
-          {showReleaseFeeLink && (
-            <Link
-              to="/verification-fees"
-              data-testid="wallet-verify-link"
-              className="px-3 py-1.5 rounded-xl bg-[var(--ax-amber)]/15 border border-[var(--ax-amber)]/40 text-xs font-extrabold text-[var(--ax-amber)] flex items-center gap-1"
-            >
-              <ShieldCheck size={14} /> رسوم التحرير
-            </Link>
-          )}
+          <button
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            aria-label="قائمة المحفظة"
+            className="p-1.5 text-[var(--ax-text)] hover:text-[var(--ax-amber)] shrink-0 transition"
+          >
+            <Menu size={20} />
+          </button>
         </div>
+      </div>
 
+      <div className="max-w-[560px] mx-auto px-3.5 pt-4 space-y-4">
+        {/* ==================================================================== */}
+        {/* TAB 1: نظرة عامة (OVERVIEW — EXACT MEXC 1000147914 & 1000147916)     */}
+        {/* ==================================================================== */}
         {walletTab === "overview" && (
           <div className="space-y-4">
-            <section className="space-y-2">
+            {/* Balance Header */}
+            <section className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <button
                   type="button"
-                  onClick={() =>
-                    toast.info(
-                      withdrawableDisplayEnabled
-                        ? `أرباح المحفظة القابلة للسحب: ${displayedWithdrawableMain} ${displayUnit}`
-                        : `أرباح المحفظة: ${pnlSign}${displayedPnlMain} ${displayUnit} (${formatPct(
-                            totalPnlPct
-                          )})`
-                    )
-                  }
-                  className="inline-flex items-center gap-1 text-xs font-bold text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-                >
-                  <Percent size={14} className="text-[var(--ax-amber)]" />
-                  <span>أرباح</span>
-                  <ChevronLeft size={14} />
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => setHideBalance((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ax-text2)]"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
                 >
                   <span>إجمالي الرصيد</span>
                   {hideBalance ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setWalletTab("savings")}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[var(--ax-text)] hover:text-[var(--ax-amber)] transition"
+                >
+                  <span className="w-5 h-5 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)]">
+                    <Percent size={11} />
+                  </span>
+                  <span>أرباح</span>
+                  <ChevronLeft size={14} className="text-[var(--ax-text3)]" />
+                </button>
               </div>
 
-              <div className="flex items-baseline justify-between gap-3">
+              <div className="flex items-baseline gap-2 pt-0.5">
+                <span dir="ltr" className="font-heading text-[36px] leading-none font-extrabold mono text-[var(--ax-text)]">
+                  {hideBalance ? "••••••" : fmtUnitValue(overviewTotalUsdt, 2)}
+                </span>
                 <button
                   type="button"
                   onClick={() => setDisplayUnit((u) => (u === "USDT" ? "SAR" : "USDT"))}
-                  className="inline-flex items-center gap-1 text-sm font-extrabold mono text-[var(--ax-text)]"
+                  className="inline-flex items-center gap-0.5 text-sm font-extrabold mono text-[var(--ax-text)]"
                 >
-                  <ChevronDown size={14} className="text-[var(--ax-text2)]" />
                   <span>{displayUnit}</span>
+                  <ChevronDown size={13} className="text-[var(--ax-text2)]" />
                 </button>
-
-                <div className="font-heading text-4xl font-extrabold mono tracking-tight text-[var(--ax-text)]">
-                  {hideBalance ? "••••••" : displayedActiveMain}
-                </div>
               </div>
 
-              <div className="flex items-center justify-between text-xs mono">
-                <span
-                  style={{ color: overallPnlStyle.color }}
-                  className="font-bold inline-flex items-center gap-1"
+              <div className="flex items-center justify-between gap-2 text-xs mono pt-0.5">
+                <span dir="ltr" className="text-[var(--ax-text3)] inline-flex items-center gap-1">
+                  <span>{hideBalance ? "••••" : fmtUsdApprox(overviewTotalUsdt)}</span>
+                  <ChevronDown size={11} />
+                </span>
+
+                {/* Live PNL Today (Green for Profit / Red for Loss) */}
+                <button
+                  type="button"
+                  onClick={() => setAllocationOpen(true)}
+                  style={{ color: ovPnl.text }}
+                  className="inline-flex items-center gap-1 font-bold"
                 >
-                  {overallPnlStyle.direction === "up" && <TrendingUp size={13} />}
-                  {overallPnlStyle.direction === "down" && <TrendingDown size={13} />}
-                  <span>
+                  <span className="font-sans text-[11px] text-[var(--ax-text3)]">PNL اليوم</span>
+                  <span dir="ltr">
                     {hideBalance
                       ? "••••"
-                      : `PNL ${pnlSign}${displayedPnlMain} ${displayUnit} (${formatPct(
-                          totalPnlPct
-                        )})`}
+                      : `${formatSignedMoney(overviewPnlUsdt, "USD")} (${formatSignedPct(overviewPnlPct)})`}
                   </span>
-                </span>
-
-                <span className="text-[var(--ax-text3)]">
-                  {hideBalance
-                    ? "••••••"
-                    : displayUnit === "SAR"
-                    ? `≈ ${secondaryActiveUsd} USD`
-                    : `≈ ${secondaryActiveUsd} USD · ${secondaryActiveSar} ر.س`}
-                </span>
+                  {ovPnl.dir === "up" && <TrendingUp size={12} />}
+                  {ovPnl.dir === "down" && <TrendingDown size={12} />}
+                </button>
               </div>
 
-              {/* Split Balance Cards: Only visible when enabled by Admin for this user */}
+              {/* Admin-Enabled Withdrawable Profit Window */}
               {withdrawableDisplayEnabled && (
-                <div className="grid grid-cols-2 gap-2.5 pt-2" data-testid="withdrawable-balance-window">
+                <div className="grid grid-cols-2 gap-2.5 pt-2.5" data-testid="withdrawable-balance-window">
                   <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 space-y-1">
                     <div className="flex items-center justify-between text-[11px] text-[var(--ax-text3)]">
                       <span className="font-bold">رصيد التداول</span>
-                      <Lock size={13} className="text-[var(--ax-amber)]" />
+                      <Lock size={12} className="text-[var(--ax-amber)]" />
                     </div>
-                    <div className="font-heading text-lg font-extrabold mono text-[var(--ax-text)]">
-                      {hideBalance ? "••••" : `${displayedTradingMain} ${displayUnit}`}
+                    <div dir="ltr" className="font-heading text-base font-extrabold mono text-[var(--ax-text)]">
+                      {hideBalance ? "••••" : `${fmtUnitValue(totalTradingUsdt, 2)} ${displayUnit}`}
                     </div>
-                    <div className="text-[10px] text-[var(--ax-text3)]">
-                      مخصص للتداول فقط (غير قابل للسحب)
-                    </div>
+                    <div className="text-[10px] text-[var(--ax-text3)]">للتداول فقط</div>
                   </div>
 
                   <div className="rounded-2xl bg-[var(--ax-s1)] border border-[#0ECB81]/35 p-3 space-y-1">
                     <div className="flex items-center justify-between text-[11px] text-[#0ECB81]">
                       <span className="font-bold">رصيد قابل للسحب</span>
-                      <TrendingUp size={13} />
+                      <TrendingUp size={12} />
                     </div>
-                    <div className="font-heading text-lg font-extrabold mono text-[#0ECB81]">
-                      {hideBalance ? "••••" : `${displayedWithdrawableMain} ${displayUnit}`}
+                    <div dir="ltr" className="font-heading text-base font-extrabold mono text-[#0ECB81]">
+                      {hideBalance ? "••••" : `${fmtUnitValue(totalWithdrawableUsdt, 2)} ${displayUnit}`}
                     </div>
-                    <div className="text-[10px] text-[var(--ax-text3)]">
-                      متاحة للسحب لأي محفظة أو منصة
-                    </div>
+                    <div className="text-[10px] text-[var(--ax-text3)]">أرباح متاحة للسحب</div>
                   </div>
                 </div>
               )}
 
-              <div className="grid grid-cols-4 gap-3 pt-2">
+              {/* 4 Square-Rounded Action Buttons: إيداع | سحب | نقل | تحويل */}
+              <div className="grid grid-cols-4 gap-3 pt-4">
                 <button
                   type="button"
                   onClick={() => openDepositPicker("crypto")}
                   data-testid="wallet-deposit-btn"
-                  className="flex flex-col items-center gap-1.5 group"
+                  className="flex flex-col items-center gap-2 group"
                 >
-                  <span className="w-12 h-12 rounded-2xl btn-gold flex items-center justify-center text-[#1E2329] shadow-sm group-hover:opacity-95 transition">
-                    <ArrowDown size={20} strokeWidth={2.5} />
+                  <span className="w-12 h-12 rounded-2xl btn-gold flex items-center justify-center text-[#090D16] shadow-sm group-hover:opacity-95 transition">
+                    <ArrowDown size={21} strokeWidth={2.5} />
                   </span>
                   <span className="text-xs font-bold text-[var(--ax-text)]">إيداع</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={handleWithdrawClick}
+                  onClick={() => handleWithdrawClick("crypto")}
                   data-testid="wallet-withdraw-btn"
-                  className="flex flex-col items-center gap-1.5 group"
+                  className="flex flex-col items-center gap-2 group"
                 >
-                  <span
-                    className={`w-12 h-12 rounded-2xl flex items-center justify-center transition ${
-                      withdrawableDisplayEnabled
-                        ? "bg-[#0ECB81]/15 border border-[#0ECB81]/40 text-[#0ECB81] group-hover:bg-[#0ECB81]/25"
-                        : "bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-text)] group-hover:bg-[var(--ax-s3)]"
-                    }`}
-                  >
+                  <span className="w-12 h-12 rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text)] group-hover:border-[var(--ax-amber)]/60 transition">
                     <ArrowUp size={20} strokeWidth={2.2} />
                   </span>
-                  <span className="text-xs font-bold text-[var(--ax-text)]">
-                    {withdrawableDisplayEnabled ? "سحب الأرباح" : "سحب"}
-                  </span>
+                  <span className="text-xs font-bold text-[var(--ax-text)]">سحب</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => openTransferModal("spot_to_futures")}
                   data-testid="overview-transfer-btn"
-                  className="flex flex-col items-center gap-1.5 group"
+                  className="flex flex-col items-center gap-2 group"
                 >
-                  <span className="w-12 h-12 rounded-2xl bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text)] group-hover:bg-[var(--ax-s3)] transition">
+                  <span className="w-12 h-12 rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text)] group-hover:border-[var(--ax-amber)]/60 transition">
                     <Repeat size={19} strokeWidth={2.2} />
                   </span>
                   <span className="text-xs font-bold text-[var(--ax-text)]">نقل</span>
@@ -1574,10 +1657,10 @@ export default function Wallet() {
 
                 <button
                   type="button"
-                  onClick={() => toast.info("مبادلة الأرصدة الصغيرة متاحة عبر التداول الفوري")}
-                  className="flex flex-col items-center gap-1.5 group"
+                  onClick={() => setConvertOpen(true)}
+                  className="flex flex-col items-center gap-2 group"
                 >
-                  <span className="w-12 h-12 rounded-2xl bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text)] group-hover:bg-[var(--ax-s3)] transition">
+                  <span className="w-12 h-12 rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text)] group-hover:border-[var(--ax-amber)]/60 transition">
                     <Zap size={19} strokeWidth={2.2} />
                   </span>
                   <span className="text-xs font-bold text-[var(--ax-text)]">تحويل</span>
@@ -1585,167 +1668,245 @@ export default function Wallet() {
               </div>
             </section>
 
-            <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-4 py-3 flex items-center justify-between gap-3">
-              <span className="text-xs mono text-[var(--ax-text3)]">4/5</span>
-              <div className="flex items-center gap-2.5">
-                <span className="text-xs sm:text-sm font-bold text-[var(--ax-text)]">
-                  {withdrawableDisplayEnabled
-                    ? "تداول برصيدك واسحب أرباحك لأي منصة رقمية"
-                    : "رسوم أقل على BTC & SOL"}
+            {/* Promo Banner Card (1/5) */}
+            <button
+              type="button"
+              onClick={() => setPromoIdx((p) => (p + 1) % PROMO_SLIDES.length)}
+              className="w-full rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-4 py-3.5 flex items-center justify-between gap-3 hover:border-[var(--ax-amber)]/40 transition"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-[var(--ax-amber)]/15 border border-[var(--ax-amber)]/30 text-[var(--ax-amber)] flex items-center justify-center font-extrabold text-[11px] mono shrink-0">
+                  {activePromo.tag}
                 </span>
-                <span className="w-9 h-9 rounded-xl bg-[var(--ax-amber)]/15 text-[var(--ax-amber)] flex items-center justify-center font-extrabold text-xs mono">
-                  0%
+                <span className="text-xs sm:text-[13px] font-bold text-[var(--ax-text)] truncate">
+                  {activePromo.title}
                 </span>
               </div>
-            </div>
+              <span className="text-[11px] mono text-[var(--ax-text3)] shrink-0">{activePromo.step}</span>
+            </button>
 
-            <section className="space-y-2.5">
+            {/* Account vs Crypto Sub-Tabs + Pie Chart Button */}
+            <section className="space-y-3 pt-1">
               <div className="flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => toast.info("سجل التحويلات والأرصدة محدّث")}
-                  className="p-1.5 rounded-xl text-[var(--ax-text2)] hover:text-[var(--ax-text)] hover:bg-[var(--ax-s1)]"
-                  aria-label="سجل المحفظة"
-                >
-                  <Clock size={17} />
-                </button>
-
-                <div className="flex items-center gap-4 text-sm font-extrabold">
+                <div className="flex items-center gap-5 text-sm font-extrabold">
                   <button
                     type="button"
-                    onClick={() => setWalletTab("spot")}
-                    className="text-[var(--ax-text3)] hover:text-[var(--ax-text)]"
+                    onClick={() => setOverviewSubView("account")}
+                    className={
+                      overviewSubView === "account"
+                        ? "text-[var(--ax-text)]"
+                        : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+                    }
                   >
-                    الكريبتو
+                    الحساب
                   </button>
-                  <span className="text-[var(--ax-text)]">الحساب</span>
+                  <button
+                    type="button"
+                    onClick={() => setOverviewSubView("crypto")}
+                    className={`inline-flex items-center gap-1 ${
+                      overviewSubView === "crypto"
+                        ? "text-[var(--ax-text)]"
+                        : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+                    }`}
+                  >
+                    <span>الكريبتو</span>
+                    <Info size={13} className="text-[var(--ax-text3)]" />
+                  </button>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setAllocationOpen(true)}
+                  aria-label="توزيع الأصول"
+                  className="p-1.5 rounded-xl text-[var(--ax-text3)] hover:text-[var(--ax-amber)] hover:bg-[var(--ax-s1)] transition"
+                >
+                  <PieChart size={18} />
+                </button>
               </div>
 
-              <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70">
-                {accountBreakdown.map((acc) => {
-                  const valStr =
-                    displayUnit === "SAR"
-                      ? `${formatDisplayNum(acc.valueUsdt * rate, 2)} SAR`
-                      : `${displayUnit} ${formatCompactNum(acc.valueUsdt, 2)}`;
+              {/* Sub-View A: 9 Account Breakdown Rows */}
+              {overviewSubView === "account" ? (
+                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/45">
+                  {overviewAccounts.map((acc) => {
+                    const accPnl = getPnlColors(acc.pnlPct);
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => setWalletTab(acc.tab)}
+                        className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/60 transition text-right"
+                      >
+                        <span className="font-heading text-[13.5px] font-bold text-[var(--ax-text)]">
+                          {acc.label}
+                        </span>
+                        <div className="text-left mono">
+                          <div dir="ltr" className="text-[13.5px] font-extrabold text-[var(--ax-text)]">
+                            {hideBalance ? "••••" : `${fmtUnitValue(acc.valueUsdt, 2)} ${displayUnit}`}
+                          </div>
+                          {acc.valueUsdt > 0 && Math.abs(acc.pnlPct) >= 0.01 && (
+                            <div dir="ltr" style={{ color: accPnl.text }} className="text-[10.5px] font-bold">
+                              {formatSignedPct(acc.pnlPct)}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                /* Sub-View B: Combined Crypto Holdings across Spot + Futures */
+                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/45">
+                  {availableCoins.slice(0, 12).map((c) => {
+                    const pCol = getPnlColors(c.change24h);
+                    return (
+                      <button
+                        key={c.symbol}
+                        type="button"
+                        onClick={() => navigate(`/chart?symbol=${c.symbol}`)}
+                        className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/60 transition"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <CoinIcon symbol={c.symbol} image={c.image} sizeClass="w-8 h-8" />
+                          <div className="text-right">
+                            <div className="text-sm font-extrabold mono text-[var(--ax-text)]">{c.symbol}</div>
+                            <div className="text-[11px] text-[var(--ax-text3)]">{c.name}</div>
+                          </div>
+                        </div>
 
-                  return (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      onClick={() => setWalletTab(acc.targetTab)}
-                      className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition text-right"
-                    >
-                      <span className="mono text-sm font-bold text-[var(--ax-text)]">
-                        {hideBalance ? "••••" : valStr}
-                      </span>
-                      <span className="font-heading text-sm font-bold text-[var(--ax-text)]">
-                        {acc.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                        <div className="text-left mono">
+                          <div dir="ltr" className="text-sm font-extrabold text-[var(--ax-text)]">
+                            {hideBalance ? "••••" : formatCompactNum(c.combinedBalance, 4)}
+                          </div>
+                          <div className="flex items-center justify-end gap-1.5 text-[11px]">
+                            <span dir="ltr" style={{ color: pCol.text }} className="font-bold">
+                              {formatSignedPct(c.change24h)}
+                            </span>
+                            <span dir="ltr" className="text-[var(--ax-text3)]">
+                              {hideBalance ? "••" : fmtUsdApprox(c.combinedUsdValue)}
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Protection Fund Footer (Exact MEXC 1000147916) */}
+              <button
+                type="button"
+                onClick={() => setProtectionOpen(true)}
+                className="w-full py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold text-[var(--ax-text3)] hover:text-[var(--ax-amber)] transition"
+              >
+                <Shield size={13} className="text-[var(--ax-amber)]" />
+                <span>صندوق الحماية بقيمة 100 مليون دولار</span>
+                <ChevronLeft size={13} />
+              </button>
             </section>
           </div>
         )}
 
+        {/* ==================================================================== */}
+        {/* TAB 2: العقود الفورية (SPOT — EXACT MEXC 1000147918 & 1000147920)    */}
+        {/* ==================================================================== */}
         {walletTab === "spot" && (
           <div className="space-y-4">
-            <section className="space-y-2">
+            <section className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-[var(--ax-text2)]">
-                  <button
-                    type="button"
-                    onClick={() => load(true)}
-                    className="p-1.5 rounded-xl hover:bg-[var(--ax-s1)]"
-                    aria-label="سجل الفوري"
-                  >
-                    <Clock size={17} />
-                  </button>
-                  <Link
-                    to="/spot"
-                    className="p-1.5 rounded-xl hover:bg-[var(--ax-s1)]"
-                    aria-label="إعدادات الفوري"
-                  >
-                    <SlidersHorizontal size={17} />
-                  </Link>
-                </div>
-
                 <button
                   type="button"
                   onClick={() => setHideBalance((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ax-text2)]"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ax-text2)]"
                 >
-                  <span>الرصيد المتاح للعقود الفورية</span>
+                  <span>قيمة الأسهم</span>
                   {hideBalance ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
-              </div>
 
-              <div className="flex items-baseline justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={() => setDisplayUnit((u) => (u === "USDT" ? "SAR" : "USDT"))}
-                  className="inline-flex items-center gap-1 text-sm font-extrabold mono text-[var(--ax-text)]"
-                >
-                  <ChevronDown size={14} className="text-[var(--ax-text2)]" />
-                  <span>{displayUnit}</span>
-                </button>
-
-                <div className="font-heading text-4xl font-extrabold mono tracking-tight text-[var(--ax-text)]">
-                  {hideBalance ? "••••••" : displayedActiveMain}
+                <div className="flex items-center gap-2.5 text-[var(--ax-text2)]">
+                  <button
+                    type="button"
+                    onClick={() => setAllocationOpen(true)}
+                    aria-label="تحليل التوزيع"
+                    className="p-1.5 rounded-xl hover:bg-[var(--ax-s1)] hover:text-[var(--ax-amber)]"
+                  >
+                    <PieChart size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHistoryTab("orders");
+                      setHistoryOpen(true);
+                    }}
+                    aria-label="سجل الفوري"
+                    className="p-1.5 rounded-xl hover:bg-[var(--ax-s1)] hover:text-[var(--ax-amber)]"
+                  >
+                    <Clock size={17} />
+                  </button>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between text-xs mono">
+              <div className="flex items-baseline gap-2 pt-0.5">
+                <span dir="ltr" className="font-heading text-[36px] leading-none font-extrabold mono text-[var(--ax-text)]">
+                  {hideBalance ? "••••••" : fmtUnitValue(spotUsdt, 2)}
+                </span>
                 <button
                   type="button"
-                  onClick={() =>
-                    toast.info(
-                      `PNL اليوم: ${pnlSign}${displayedPnlMain} ${displayUnit} (${formatPct(
-                        totalPnlPct
-                      )})`
-                    )
-                  }
-                  style={{ color: overallPnlStyle.color }}
-                  className="inline-flex items-center gap-1 font-bold"
+                  onClick={() => setDisplayUnit((u) => (u === "USDT" ? "SAR" : "USDT"))}
+                  className="inline-flex items-center gap-0.5 text-sm font-extrabold mono text-[var(--ax-text)]"
                 >
-                  <ChevronLeft size={14} />
-                  <span>
-                    {hideBalance
-                      ? "••••"
-                      : `${pnlSign}${displayedPnlMain} ${displayUnit} (${formatPct(totalPnlPct)})`}
-                  </span>
-                  <span className="font-sans text-[var(--ax-text2)]">PNL اليوم</span>
+                  <span>{displayUnit}</span>
+                  <ChevronDown size={13} />
                 </button>
-
-                <span className="text-[var(--ax-text3)]">
-                  {hideBalance
-                    ? "••••"
-                    : displayUnit === "SAR"
-                    ? `≈ ${secondaryActiveUsd} USD`
-                    : `≈ ${secondaryActiveUsd} USD · ${secondaryActiveSar} ر.س`}
-                </span>
               </div>
 
-              <div className="grid grid-cols-4 gap-3 pt-3">
+              <div dir="ltr" className="text-xs mono text-[var(--ax-text3)] inline-flex items-center gap-1">
+                <span>{hideBalance ? "••••" : fmtUsdApprox(spotUsdt)}</span>
+                <ChevronDown size={11} />
+              </div>
+
+              {/* Spot PNL Today — Green for Profit, Red for Loss */}
+              <div className="pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistoryTab("orders");
+                    setHistoryOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold"
+                >
+                  <span className="text-[var(--ax-text3)]">PNL اليوم</span>
+                  <span dir="ltr" style={{ color: spPnl.text }} className="mono font-extrabold">
+                    {hideBalance
+                      ? "••••"
+                      : `${formatSignedMoney(spotLiveMetrics.pnlUsdt, "USD")} (${formatSignedPct(
+                          spotLiveMetrics.pnlPct
+                        )})`}
+                  </span>
+                  {spPnl.dir === "up" && <TrendingUp size={13} color="#0ECB81" />}
+                  {spPnl.dir === "down" && <TrendingDown size={13} color="#F6465D" />}
+                  <ChevronLeft size={13} className="text-[var(--ax-text3)]" />
+                </button>
+              </div>
+
+              {/* 4 Action Buttons */}
+              <div className="grid grid-cols-4 gap-3 pt-4">
                 <button
                   type="button"
                   onClick={() => openDepositPicker("crypto")}
-                  className="flex flex-col items-center gap-1.5 group"
+                  className="flex flex-col items-center gap-2 group"
                 >
-                  <span className="w-12 h-12 rounded-2xl btn-gold flex items-center justify-center text-[#1E2329]">
-                    <ArrowDown size={20} strokeWidth={2.5} />
+                  <span className="w-12 h-12 rounded-2xl btn-gold flex items-center justify-center text-[#090D16]">
+                    <ArrowDown size={21} strokeWidth={2.5} />
                   </span>
                   <span className="text-xs font-bold text-[var(--ax-text)]">إيداع</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={handleWithdrawClick}
-                  className="flex flex-col items-center gap-1.5 group"
+                  onClick={() => handleWithdrawClick("crypto")}
+                  className="flex flex-col items-center gap-2 group"
                 >
-                  <span className="w-12 h-12 rounded-2xl bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text)]">
+                  <span className="w-12 h-12 rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text)]">
                     <ArrowUp size={20} strokeWidth={2.2} />
                   </span>
                   <span className="text-xs font-bold text-[var(--ax-text)]">سحب</span>
@@ -1755,20 +1916,20 @@ export default function Wallet() {
                   type="button"
                   onClick={() => openTransferModal("spot_to_futures")}
                   data-testid="spot-transfer-btn"
-                  className="flex flex-col items-center gap-1.5 group"
+                  className="flex flex-col items-center gap-2 group"
                 >
-                  <span className="w-12 h-12 rounded-2xl bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)]">
+                  <span className="w-12 h-12 rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text)]">
                     <Repeat size={19} strokeWidth={2.2} />
                   </span>
-                  <span className="text-xs font-bold text-[var(--ax-text)]">نقل للآجل</span>
+                  <span className="text-xs font-bold text-[var(--ax-text)]">نقل</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => toast.info("تحويل الأرصدة الصغيرة متاح عبر التداول الفوري")}
-                  className="flex flex-col items-center gap-1.5 group"
+                  onClick={() => setConvertOpen(true)}
+                  className="flex flex-col items-center gap-2 group"
                 >
-                  <span className="w-12 h-12 rounded-2xl bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text)]">
+                  <span className="w-12 h-12 rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text)]">
                     <Zap size={19} strokeWidth={2.2} />
                   </span>
                   <span className="text-xs font-bold text-[var(--ax-text)]">تحويل</span>
@@ -1776,152 +1937,141 @@ export default function Wallet() {
               </div>
             </section>
 
-            <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70">
+            {/* Dust Convert & Auto-Savings Card */}
+            <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/50">
               <button
                 type="button"
-                onClick={() => openTransferModal("spot_to_futures")}
-                className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold hover:bg-[var(--ax-s2)]/60 transition"
+                onClick={() => setConvertOpen(true)}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-xs font-bold hover:bg-[var(--ax-s2)]/50 transition"
               >
-                <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
                 <span className="inline-flex items-center gap-2 text-[var(--ax-text)]">
-                  <span>نقل رصيد من العقود الفورية إلى العقود الآجلة</span>
-                  <ArrowLeftRight size={15} className="text-[var(--ax-amber)]" />
+                  <Sparkles size={15} className="text-[var(--ax-amber)]" />
+                  <span>تحويل الأصول الصغيرة إلى USDT</span>
                 </span>
+                <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
               </button>
 
-              <div className="px-4 py-3 flex items-center justify-between gap-2 text-xs">
+              <div className="px-4 py-3.5 flex items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-2 font-bold text-[var(--ax-text)]">
+                  <PiggyBank size={15} className="text-[var(--ax-amber)]" />
+                  <span>
+                    المدخرات التلقائية، حتى <strong className="mono text-[var(--ax-amber)]">13%</strong> APR
+                  </span>
+                </span>
                 <button
                   type="button"
-                  onClick={() => toast.info("المدخرات التلقائية متاحة في حسابك")}
-                  className="px-3.5 py-1.5 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] font-bold text-[var(--ax-text)] hover:bg-[var(--ax-s3)]"
+                  onClick={() => setWalletTab("savings")}
+                  className="px-3.5 py-1.5 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] font-bold text-[var(--ax-text)] hover:border-[var(--ax-amber)]/60"
                 >
                   ابدأ
                 </button>
-                <span className="font-bold text-[var(--ax-text)]">
-                  المدخرات التلقائية، حتى <strong className="mono text-[var(--ax-amber)]">13%</strong> APR
-                </span>
               </div>
             </div>
 
-            <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-3">
+            {/* Spot Asset List */}
+            <section className="space-y-3">
               <div className="flex items-center justify-between">
+                <h2 className="font-heading text-base font-extrabold text-[var(--ax-text)]">قائمة الأصول</h2>
                 <button
                   type="button"
                   onClick={() => setAssetSearchOpen((v) => !v)}
-                  aria-label="بحث في الأصول الفورية"
-                  className="p-1.5 rounded-xl hover:bg-[var(--ax-s2)] text-[var(--ax-text2)]"
+                  aria-label="بحث في الأصول"
+                  className="p-1.5 rounded-xl text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
                 >
-                  <Search size={17} />
+                  <Search size={18} />
                 </button>
-                <h2 className="font-heading text-base font-extrabold text-[var(--ax-text)]">
-                  قائمة الأصول
-                </h2>
               </div>
 
-              <div className="flex items-center justify-end gap-4 text-xs font-bold text-[var(--ax-text2)]">
+              <div className="flex items-center gap-5 text-xs font-semibold text-[var(--ax-text2)]">
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <span>قائمة مبسطة</span>
-                  <input
-                    type="checkbox"
-                    checked={compactList}
-                    onChange={(e) => setCompactList(e.target.checked)}
-                    className="rounded border-[var(--ax-border)] accent-[var(--ax-amber)]"
-                  />
-                </label>
-
-                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <span>إخفاء الأرصدة الصغيرة</span>
                   <input
                     type="checkbox"
                     checked={hideSmallAssets}
                     onChange={(e) => setHideSmallAssets(e.target.checked)}
                     data-testid="toggle-zero"
-                    className="rounded border-[var(--ax-border)] accent-[var(--ax-amber)]"
+                    className="rounded accent-[var(--ax-amber)]"
                   />
+                  <span>إخفاء الأرصدة الصغيرة</span>
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={compactList}
+                    onChange={(e) => setCompactList(e.target.checked)}
+                    className="rounded accent-[var(--ax-amber)]"
+                  />
+                  <span>قائمة مبسطة</span>
                 </label>
               </div>
 
               {assetSearchOpen && (
                 <div className="relative">
-                  <Search
-                    size={15}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]"
-                  />
+                  <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
                   <input
                     value={assetSearch}
                     onChange={(e) => setAssetSearch(e.target.value)}
-                    placeholder="ابحث عن عملة في رصيدك..."
-                    className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-xs outline-none focus:border-[var(--ax-amber)]"
+                    placeholder="ابحث عن عملة..."
+                    className="w-full h-9 bg-[var(--ax-s1)] border border-[var(--ax-border)] focus:border-[var(--ax-amber)] rounded-xl pr-9 pl-3 text-xs outline-none"
                   />
                 </div>
               )}
 
-              <div className="divide-y divide-[var(--ax-border)]/60">
-                {spotAssets.map((a) => {
-                  const coinMeta = availableCoins.find((c) => c.symbol === a.currency);
-                  const valDisplay = isSar
-                    ? formatDisplayNum(Number(a.value_usdt || 0) * rate, 2)
-                    : formatCompactNum(Number(a.value_usdt || 0), 2);
-                  const pct = Number(a.pnl_pct || 0);
-                  const badgeStyle = getPnlStyle(pct);
-                  const coinProfit = Number(withdrawableBalancesMap[a.currency] || 0);
-
+              <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/45">
+                {spotListFiltered.map((c) => {
+                  const pCol = getPnlColors(c.change24h);
+                  const aprTag = SPOT_APR_BADGES[c.symbol];
                   return (
                     <div
-                      key={a.currency}
-                      data-testid={`asset-${a.currency}`}
+                      key={c.symbol}
+                      onClick={() => navigate(`/spot?symbol=${c.symbol}`)}
+                      data-testid={`asset-${c.symbol}`}
                       className={`${
                         compactList ? "py-2.5" : "py-3.5"
-                      } px-1 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/50 rounded-xl transition`}
+                      } px-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/50 cursor-pointer transition`}
                     >
-                      <div className="text-right">
-                        <div className="font-mono font-extrabold text-base text-[var(--ax-text)]">
-                          {hideBalance ? "••••" : formatCompactNum(a.amount, 2)}
-                        </div>
-                        <div className="font-mono text-xs text-[var(--ax-text3)]">
-                          {hideBalance ? "••••" : `≈ ${valDisplay} ${displayUnit}`}
-                        </div>
-                        {withdrawableDisplayEnabled && coinProfit > 0 && (
-                          <div className="font-mono text-[11px] text-[#0ECB81] font-bold mt-0.5">
-                            {hideBalance ? "••" : `قابل للسحب: ${formatCompactNum(coinProfit, 2)}`}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-3">
-                        <div className="text-right">
-                          <div className="font-heading font-extrabold text-sm text-[var(--ax-text)] mono">
-                            {a.currency}
+                      <div className="flex items-center gap-3 min-w-0">
+                        <CoinIcon symbol={c.symbol} image={c.image} sizeClass="w-8 h-8" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-extrabold mono text-[var(--ax-text)]">{c.symbol}</span>
+                            <span
+                              dir="ltr"
+                              style={{ color: pCol.text, backgroundColor: pCol.bg }}
+                              className="px-1.5 py-0.5 rounded text-[10px] font-extrabold mono"
+                            >
+                              {formatSignedPct(c.change24h)}
+                            </span>
                           </div>
                           {!compactList && (
-                            <div className="text-xs text-[var(--ax-text3)]">
-                              {coinMeta?.name || a.currency}
-                            </div>
+                            <>
+                              <div className="text-[11px] text-[var(--ax-text3)] truncate">{c.name}</div>
+                              {aprTag && (
+                                <span className="inline-flex items-center gap-0.5 mt-1 px-2 py-0.5 rounded bg-[var(--ax-amber)]/12 text-[var(--ax-amber)] text-[10px] font-bold">
+                                  <span>{aprTag}</span>
+                                  <ChevronLeft size={10} />
+                                </span>
+                              )}
+                            </>
                           )}
-                          <span
-                            style={{
-                              color: badgeStyle.color,
-                              backgroundColor: badgeStyle.backgroundColor,
-                            }}
-                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold mono px-2 py-0.5 rounded-md"
-                          >
-                            {badgeStyle.direction === "up" && <TrendingUp size={11} />}
-                            {badgeStyle.direction === "down" && <TrendingDown size={11} />}
-                            <span>
-                              {a.currency === "USDT" ? "PNL 0.00%" : `PNL ${formatPct(pct)}`}
-                            </span>
-                          </span>
                         </div>
+                      </div>
 
-                        {coinMeta?.image ? (
-                          <img
-                            src={coinMeta.image}
-                            alt={a.currency}
-                            className="w-8 h-8 rounded-full object-cover bg-[var(--ax-s2)] shrink-0"
-                          />
-                        ) : (
-                          <div className="w-8 h-8 rounded-full bg-[#0ECB81]/20 text-[#0ECB81] flex items-center justify-center font-heading font-extrabold text-xs shrink-0">
-                            {a.currency.slice(0, 2)}
+                      <div className="text-left mono shrink-0">
+                        <div dir="ltr" className="text-sm font-extrabold text-[var(--ax-text)]">
+                          {hideBalance ? "••••" : formatCompactNum(c.balance, 4)}
+                        </div>
+                        <div dir="ltr" className="text-[11px] text-[var(--ax-text3)]">
+                          {hideBalance ? "••••" : fmtUsdApprox(c.usdValue)}
+                        </div>
+                        {c.balance > 0 && Math.abs(c.pnlUsdt) >= 0.01 && (
+                          <div dir="ltr" style={{ color: pCol.text }} className="text-[10.5px] font-bold">
+                            {hideBalance ? "••" : formatSignedMoney(c.pnlUsdt, "$")}
+                          </div>
+                        )}
+                        {withdrawableDisplayEnabled && c.withdrawable > 0 && (
+                          <div className="text-[10px] text-[#0ECB81] font-bold mt-0.5">
+                            {hideBalance ? "••" : `قابل للسحب: ${formatCompactNum(c.withdrawable, 2)}`}
                           </div>
                         )}
                       </div>
@@ -1933,140 +2083,152 @@ export default function Wallet() {
           </div>
         )}
 
+        {/* ==================================================================== */}
+        {/* TAB 3: العقود الآجلة (FUTURES — EXACT MEXC 1000147922 & 1000147924)  */}
+        {/* ==================================================================== */}
         {walletTab === "futures" && (
           <div className="space-y-4">
-            <section className="space-y-2.5">
+            <section className="space-y-2">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-[var(--ax-text2)]">
-                  <button
-                    type="button"
-                    onClick={() => load(true)}
-                    className="p-1.5 rounded-xl hover:bg-[var(--ax-s1)]"
-                    aria-label="سجل العقود الآجلة"
-                  >
-                    <Clock size={17} />
-                  </button>
-                  <Link
-                    to="/futures"
-                    className="p-1.5 rounded-xl hover:bg-[var(--ax-s1)]"
-                    aria-label="إعدادات العقود الآجلة"
-                  >
-                    <SlidersHorizontal size={17} />
-                  </Link>
-                </div>
-
                 <button
                   type="button"
                   onClick={() => setHideBalance((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ax-text2)]"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ax-text2)]"
                 >
-                  <span>الرصيد المتاح للعقود الآجلة</span>
+                  <span>قيمة الأسهم</span>
                   {hideBalance ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
+
+                <div className="flex items-center gap-2.5 text-[var(--ax-text2)]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHistoryTab("orders");
+                      setHistoryOpen(true);
+                    }}
+                    aria-label="سجل العقود"
+                    className="p-1.5 rounded-xl hover:bg-[var(--ax-s1)] hover:text-[var(--ax-amber)]"
+                  >
+                    <FileText size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => load(true)}
+                    aria-label="تحديث"
+                    className="p-1.5 rounded-xl hover:bg-[var(--ax-s1)] hover:text-[var(--ax-amber)]"
+                  >
+                    <Clock size={17} />
+                  </button>
+                </div>
               </div>
 
-              <div className="flex items-baseline justify-between gap-3">
+              <div className="flex items-baseline gap-2 pt-0.5">
+                <span dir="ltr" className="font-heading text-[36px] leading-none font-extrabold mono text-[var(--ax-text)]">
+                  {hideBalance ? "••••••" : fmtUnitValue(futuresLiveMetrics.totalEquityUsdt, 2)}
+                </span>
                 <button
                   type="button"
                   onClick={() => setDisplayUnit((u) => (u === "USDT" ? "SAR" : "USDT"))}
-                  className="inline-flex items-center gap-1 text-sm font-extrabold mono text-[var(--ax-text)]"
+                  className="inline-flex items-center gap-0.5 text-sm font-extrabold mono text-[var(--ax-text)]"
                 >
-                  <ChevronDown size={14} className="text-[var(--ax-text2)]" />
                   <span>{displayUnit}</span>
+                  <ChevronDown size={13} />
                 </button>
-
-                <div className="font-heading text-4xl font-extrabold mono tracking-tight text-[var(--ax-text)]">
-                  {hideBalance ? "••••••" : displayedActiveMain}
-                </div>
               </div>
 
-              <div className="flex items-center justify-between text-xs mono">
-                <span
-                  style={{ color: overallPnlStyle.color }}
-                  className="inline-flex items-center gap-1 font-bold"
+              <div dir="ltr" className="text-xs mono text-[var(--ax-text3)] inline-flex items-center gap-1">
+                <span>{hideBalance ? "••••" : fmtUsdApprox(futuresLiveMetrics.totalEquityUsdt)}</span>
+                <ChevronDown size={11} />
+              </div>
+
+              {/* Live Futures PNL Today — Green for Profit, Red for Loss */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/futures")}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold"
                 >
-                  <ChevronLeft size={14} />
-                  <span>
+                  <span className="text-[var(--ax-text3)]">PNL اليوم</span>
+                  <span dir="ltr" style={{ color: fuPnl.text }} className="mono font-extrabold">
                     {hideBalance
                       ? "••••"
-                      : `${pnlSign}${displayedPnlMain} ${displayUnit} (${formatPct(totalPnlPct)})`}
+                      : `${formatSignedMoney(futuresLiveMetrics.todayPnlUsdt, "USD")} (${formatSignedPct(
+                          futuresLiveMetrics.todayPnlPct
+                        )})`}
                   </span>
-                  <span className="font-sans text-[var(--ax-text2)]">PNL اليوم</span>
-                </span>
-
-                <span className="text-[var(--ax-text3)]">
-                  {hideBalance
-                    ? "••••"
-                    : displayUnit === "SAR"
-                    ? `≈ ${secondaryActiveUsd} USD`
-                    : `≈ ${secondaryActiveUsd} USD · ${secondaryActiveSar} ر.س`}
-                </span>
+                  {fuPnl.dir === "up" && <TrendingUp size={13} color="#0ECB81" />}
+                  {fuPnl.dir === "down" && <TrendingDown size={13} color="#F6465D" />}
+                  <ChevronLeft size={13} className="text-[var(--ax-text3)]" />
+                </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
-                <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 flex items-center justify-between">
-                  <span className="mono font-bold text-[var(--ax-text)]">
-                    {hideBalance ? "••" : formatCompactNum(futuresUsdt, 2)}
-                  </span>
-                  <span className="text-[var(--ax-text2)] font-bold">رصيد المحفظة</span>
-                </div>
-
-                <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 flex items-center justify-between">
-                  <span
-                    style={{ color: overallPnlStyle.color }}
-                    className="mono font-bold inline-flex items-center gap-1"
+              {/* 2x2 Futures Summary Grid (Exact MEXC 1000147922) */}
+              <div className="grid grid-cols-2 gap-x-6 gap-y-3 pt-2.5 text-xs">
+                <div className="space-y-1">
+                  <div className="text-[11px] text-[var(--ax-text3)]">PNL الغير محقق</div>
+                  <div
+                    dir="ltr"
+                    style={{ color: fuUnrealPnl.text }}
+                    className="text-sm font-extrabold mono inline-flex items-center gap-1"
                   >
-                    {overallPnlStyle.direction === "up" && <TrendingUp size={12} />}
-                    {overallPnlStyle.direction === "down" && <TrendingDown size={12} />}
                     <span>
                       {hideBalance
-                        ? "••"
-                        : `${pnlSign}${formatCompactNum(Math.abs(totalPnlUsdt), 2)} (${formatPct(
-                            totalPnlPct
+                        ? "••••"
+                        : `${formatSignedMoney(futuresLiveMetrics.unrealizedUsdt, "")} (${formatSignedPct(
+                            futuresLiveMetrics.unrealizedPct
                           )})`}
                     </span>
-                  </span>
-                  <span className="text-[var(--ax-text2)] font-bold">PNL الغير محقق</span>
+                  </div>
                 </div>
 
-                <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 flex items-center justify-between">
-                  <span
-                    className={`mono font-bold ${
+                <div className="space-y-1">
+                  <div className="text-[11px] text-[var(--ax-text3)]">رصيد المحفظة</div>
+                  <div dir="ltr" className="text-sm font-extrabold mono text-[var(--ax-text)]">
+                    {hideBalance ? "••••" : formatCompactNum(futuresLiveMetrics.totalWalletUsdt, 2)}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="text-[11px] text-[var(--ax-text3)]">ما يعادل الهامش المتاح</div>
+                  <div dir="ltr" className="text-sm font-extrabold mono text-[var(--ax-text)]">
+                    {hideBalance ? "••••" : formatCompactNum(futuresLiveMetrics.walletFreeUsdt, 2)}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="text-[11px] text-[var(--ax-text3)]">
+                    {withdrawableDisplayEnabled ? "أرباح قابلة للسحب" : "بونص"}
+                  </div>
+                  <div
+                    dir="ltr"
+                    className={`text-sm font-extrabold mono ${
                       withdrawableDisplayEnabled ? "text-[#0ECB81]" : "text-[var(--ax-text)]"
                     }`}
                   >
                     {hideBalance
-                      ? "••"
+                      ? "••••"
                       : formatCompactNum(
-                          withdrawableDisplayEnabled ? totalWithdrawableUsdt : (user?.bonus_usdt ?? 0),
+                          withdrawableDisplayEnabled ? totalWithdrawableUsdt : Number(user?.bonus_usdt || 0),
                           2
                         )}
-                  </span>
-                  <span className="text-[var(--ax-text2)] font-bold">
-                    {withdrawableDisplayEnabled ? "رصيد قابل للسحب" : "بونص"}
-                  </span>
-                </div>
-
-                <div className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 flex items-center justify-between">
-                  <span className="mono font-bold text-[var(--ax-text)]">
-                    {hideBalance ? "••" : formatCompactNum(futuresUsdt, 2)}
-                  </span>
-                  <span className="text-[var(--ax-text2)] font-bold">ما يعادل الهامش المتاح</span>
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5 pt-2">
+              {/* 3 Rounded Pill Buttons: تداول | شراء كريبتو | نقل */}
+              <div className="grid grid-cols-3 gap-2.5 pt-3">
                 <Link
                   to="/futures"
-                  className="py-2.5 px-3 rounded-xl btn-gold font-heading font-extrabold text-xs sm:text-sm text-center"
+                  className="h-10 rounded-full btn-gold text-xs sm:text-sm font-extrabold flex items-center justify-center"
                 >
                   تداول
                 </Link>
+
                 {withdrawableDisplayEnabled ? (
                   <button
                     type="button"
-                    onClick={handleWithdrawClick}
-                    className="py-2.5 px-3 rounded-xl bg-[#0ECB81]/15 hover:bg-[#0ECB81]/25 border border-[#0ECB81]/40 text-[#0ECB81] font-heading font-bold text-xs sm:text-sm transition"
+                    onClick={() => handleWithdrawClick("crypto")}
+                    className="h-10 rounded-full bg-[#0ECB81]/15 border border-[#0ECB81]/40 text-[#0ECB81] text-xs sm:text-sm font-extrabold"
                   >
                     سحب الأرباح
                   </button>
@@ -2074,155 +2236,138 @@ export default function Wallet() {
                   <button
                     type="button"
                     onClick={() => openDepositPicker("crypto")}
-                    className="py-2.5 px-3 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[var(--ax-text)] font-heading font-bold text-xs sm:text-sm transition"
+                    className="h-10 rounded-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-text)] text-xs sm:text-sm font-bold"
                   >
                     شراء كريبتو
                   </button>
                 )}
+
                 <button
                   type="button"
                   onClick={() => openTransferModal("futures_to_spot")}
                   data-testid="futures-transfer-btn"
-                  className="py-2.5 px-3 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[var(--ax-amber)] font-heading font-bold text-xs sm:text-sm transition"
+                  className="h-10 rounded-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-text)] text-xs sm:text-sm font-bold"
                 >
-                  نقل للفوري
+                  نقل
                 </button>
               </div>
             </section>
 
-            <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-4 py-3 flex items-center justify-between gap-2 text-xs">
+            {/* Futures Earn Banner */}
+            <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-4 py-3.5 flex items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-2 font-bold text-[var(--ax-text)]">
+                <PiggyBank size={15} className="text-[var(--ax-amber)] shrink-0" />
+                <span>
+                  مدخرات العقود الآجلة مع ما يصل إلى{" "}
+                  <strong className="mono text-[var(--ax-amber)]">26.50%</strong> APR
+                </span>
+              </span>
               <button
                 type="button"
-                onClick={() => toast.info("مدخرات العقود الآجلة متاحة حتى 26.50% APR")}
-                className="px-3.5 py-1.5 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] font-bold text-[var(--ax-text)] hover:bg-[var(--ax-s3)]"
+                onClick={() => setWalletTab("savings")}
+                className="px-3.5 py-1.5 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] font-bold text-[var(--ax-text)] shrink-0"
               >
                 ابدأ
               </button>
-              <span className="font-bold text-[var(--ax-text)]">
-                مدخرات العقود الآجلة مع ما يصل إلى{" "}
-                <strong className="mono text-[var(--ax-amber)]">26.50%</strong> APR
-              </span>
             </div>
 
-            <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-3">
+            {/* Futures Assets List */}
+            <section className="space-y-3">
               <div className="flex items-center justify-between">
+                <h2 className="font-heading text-base font-extrabold text-[var(--ax-text)]">قائمة الأصول</h2>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setAssetSearchOpen((v) => !v)}
-                    aria-label="بحث في أصول العقود الآجلة"
-                    className="p-1.5 rounded-xl hover:bg-[var(--ax-s2)] text-[var(--ax-text2)]"
+                    onClick={() => toast.info("خصم رسوم العقود الآجلة مفعّل لحسابك")}
+                    className="px-3 py-1 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[11px] font-bold text-[var(--ax-text2)]"
                   >
-                    <Search size={17} />
+                    خصم رسوم VIP
                   </button>
                   <button
                     type="button"
-                    onClick={() => toast.info("خصم رسوم المنصة مفعّل")}
-                    className="px-3 py-1 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs font-bold text-[var(--ax-amber)]"
+                    onClick={() => setAssetSearchOpen((v) => !v)}
+                    aria-label="بحث في أصول العقود"
+                    className="p-1.5 text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
                   >
-                    خصم رسوم
+                    <Search size={18} />
                   </button>
                 </div>
-
-                <h2 className="font-heading text-base font-extrabold text-[var(--ax-text)]">
-                  قائمة الأصول
-                </h2>
               </div>
 
-              <div className="flex items-center justify-end">
-                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ax-text2)] cursor-pointer">
-                  <span>إخفاء الأرصدة الصغيرة</span>
-                  <input
-                    type="checkbox"
-                    checked={hideSmallAssets}
-                    onChange={(e) => setHideSmallAssets(e.target.checked)}
-                    className="rounded border-[var(--ax-border)] accent-[var(--ax-amber)]"
-                  />
-                </label>
-              </div>
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ax-text2)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hideSmallAssets}
+                  onChange={(e) => setHideSmallAssets(e.target.checked)}
+                  className="rounded accent-[var(--ax-amber)]"
+                />
+                <span>إخفاء الأرصدة الصغيرة</span>
+              </label>
 
               {assetSearchOpen && (
                 <div className="relative">
-                  <Search
-                    size={15}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]"
-                  />
+                  <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
                   <input
                     value={assetSearch}
                     onChange={(e) => setAssetSearch(e.target.value)}
-                    placeholder="ابحث عن أصل في العقود الآجلة..."
-                    className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-xs outline-none focus:border-[var(--ax-amber)]"
+                    placeholder="ابحث في أصول العقود الآجلة..."
+                    className="w-full h-9 bg-[var(--ax-s1)] border border-[var(--ax-border)] focus:border-[var(--ax-amber)] rounded-xl pr-9 pl-3 text-xs outline-none"
                   />
                 </div>
               )}
 
-              <div className="space-y-3">
-                {futuresAssets.map((a) => {
-                  const pct = Number(a.pnl_pct || 0);
-                  const badgeStyle = getPnlStyle(pct);
-
+              <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/50">
+                {futuresAssetsList.map((fa) => {
+                  const fCol = getPnlColors(fa.unrealizedPnl);
                   return (
-                    <div
-                      key={a.currency}
-                      className="rounded-2xl bg-[var(--ax-s2)]/70 border border-[var(--ax-border)] p-4 space-y-2.5 text-xs"
-                    >
+                    <div key={fa.symbol} className="p-4 space-y-3">
                       <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2.5">
+                          <CoinIcon symbol={fa.symbol} sizeClass="w-7 h-7" />
+                          <span className="text-sm font-extrabold mono text-[var(--ax-text)]">{fa.symbol}</span>
+                        </div>
                         <span
-                          style={{
-                            color: badgeStyle.color,
-                            backgroundColor: badgeStyle.backgroundColor,
-                          }}
-                          className="font-bold mono px-2.5 py-0.5 rounded inline-flex items-center gap-1"
+                          dir="ltr"
+                          style={{ color: fCol.text, backgroundColor: fCol.bg }}
+                          className="px-2 py-0.5 rounded-md text-[11px] font-extrabold mono inline-flex items-center gap-1"
                         >
-                          {badgeStyle.direction === "up" && <TrendingUp size={12} />}
-                          {badgeStyle.direction === "down" && <TrendingDown size={12} />}
-                          <span>PNL {formatPct(pct)}</span>
+                          {fCol.dir === "up" && <TrendingUp size={11} />}
+                          {fCol.dir === "down" && <TrendingDown size={11} />}
+                          <span>{formatSignedPct(fa.pnlPct)}</span>
                         </span>
-                        <div className="flex items-center gap-2">
-                          <span className="font-heading font-extrabold text-sm mono">
-                            {a.currency}
-                          </span>
-                          <span className="w-7 h-7 rounded-full bg-[var(--ax-amber)]/20 text-[var(--ax-amber)] flex items-center justify-center font-extrabold text-xs">
-                            {a.currency.slice(0, 1)}
-                          </span>
-                        </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2.5 pt-1">
-                        <div className="flex items-center justify-between bg-[var(--ax-s1)] rounded-xl px-3 py-2">
-                          <span className="mono font-bold">
-                            {hideBalance ? "••" : formatCompactNum(a.bonus ?? 0, 2)}
-                          </span>
-                          <span className="text-[var(--ax-text3)]">بونص</span>
+                      <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-xs">
+                        <div>
+                          <div className="text-[11px] text-[var(--ax-text3)]">صافي الاستثمار</div>
+                          <div dir="ltr" className="font-extrabold mono text-[var(--ax-text)] mt-0.5">
+                            {hideBalance ? "••" : formatCompactNum(fa.netInvestment, 4)}
+                          </div>
                         </div>
-                        <div className="flex items-center justify-between bg-[var(--ax-s1)] rounded-xl px-3 py-2">
-                          <span className="mono font-bold">
-                            {hideBalance ? "••" : formatCompactNum(a.netInvestment ?? 0, 2)}
-                          </span>
-                          <span className="text-[var(--ax-text3)]">صافي الاستثمار</span>
+                        <div>
+                          <div className="text-[11px] text-[var(--ax-text3)]">بونص</div>
+                          <div dir="ltr" className="font-extrabold mono text-[var(--ax-text)] mt-0.5">
+                            {hideBalance ? "••" : formatCompactNum(fa.bonus, 2)}
+                          </div>
                         </div>
-                        <div className="flex items-center justify-between bg-[var(--ax-s1)] rounded-xl px-3 py-2">
-                          <span className="mono font-bold">
-                            {hideBalance ? "••" : formatCompactNum(a.amount ?? 0, 2)}
-                          </span>
-                          <span className="text-[var(--ax-text3)]">رصيد المحفظة</span>
+                        <div>
+                          <div className="text-[11px] text-[var(--ax-text3)]">PNL غير المحققة</div>
+                          <div dir="ltr" style={{ color: fCol.text }} className="font-extrabold mono mt-0.5">
+                            {hideBalance ? "••" : formatSignedMoney(fa.unrealizedPnl, "")}
+                          </div>
                         </div>
-                        <div className="flex items-center justify-between bg-[var(--ax-s1)] rounded-xl px-3 py-2">
-                          <span
-                            style={{ color: badgeStyle.color }}
-                            className="mono font-bold"
-                          >
-                            {hideBalance ? "••" : `${formatCompactNum(a.unrealizedPnl ?? 0, 2)}`}
-                          </span>
-                          <span className="text-[var(--ax-text3)]">PNL غير المحققة</span>
+                        <div>
+                          <div className="text-[11px] text-[var(--ax-text3)]">رصيد المحفظة</div>
+                          <div dir="ltr" className="font-extrabold mono text-[var(--ax-text)] mt-0.5">
+                            {hideBalance ? "••" : formatCompactNum(fa.walletTotal, 4)}
+                          </div>
                         </div>
-                      </div>
-
-                      <div className="flex items-center justify-between bg-[var(--ax-s1)] rounded-xl px-3 py-2">
-                        <span className="mono font-bold">
-                          {hideBalance ? "••" : formatCompactNum(a.availableMargin ?? 0, 2)}
-                        </span>
-                        <span className="text-[var(--ax-text3)]">الهامش المتاح</span>
+                        <div>
+                          <div className="text-[11px] text-[var(--ax-text3)]">الهامش المتاح</div>
+                          <div dir="ltr" className="font-extrabold mono text-[var(--ax-text)] mt-0.5">
+                            {hideBalance ? "••" : formatCompactNum(fa.availableMargin, 4)}
+                          </div>
+                        </div>
                       </div>
                     </div>
                   );
@@ -2232,173 +2377,163 @@ export default function Wallet() {
           </div>
         )}
 
+        {/* ==================================================================== */}
+        {/* TAB 4: الفيات (FIAT — EXACT MEXC 1000147926 & 1000147928)            */}
+        {/* ==================================================================== */}
         {walletTab === "fiat" && (
           <div className="space-y-4">
-            <section className="space-y-2.5">
+            <section className="space-y-2">
               <div className="flex items-center justify-between">
                 <button
                   type="button"
-                  onClick={() => load(true)}
-                  className="p-1.5 rounded-xl hover:bg-[var(--ax-s1)] text-[var(--ax-text2)]"
-                  aria-label="سجل الفئات"
-                >
-                  <Clock size={17} />
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => setHideBalance((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ax-text2)]"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ax-text2)]"
                 >
                   <span>قيمة الأسهم</span>
                   {hideBalance ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistoryTab("withdrawals");
+                    setHistoryOpen(true);
+                  }}
+                  aria-label="سجل التحويلات البنكية"
+                  className="p-1.5 rounded-xl text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
+                >
+                  <FileText size={17} />
+                </button>
               </div>
 
-              <div className="flex items-baseline justify-between gap-3">
+              <div className="flex items-baseline gap-2 pt-0.5">
+                <span dir="ltr" className="font-heading text-[36px] leading-none font-extrabold mono text-[var(--ax-text)]">
+                  {hideBalance ? "••••••" : fmtUnitValue(fiatUsdt, 2)}
+                </span>
                 <button
                   type="button"
                   onClick={() => setDisplayUnit((u) => (u === "USDT" ? "SAR" : "USDT"))}
-                  className="inline-flex items-center gap-1 text-sm font-extrabold mono text-[var(--ax-text)]"
+                  className="inline-flex items-center gap-0.5 text-sm font-extrabold mono text-[var(--ax-text)]"
                 >
-                  <ChevronDown size={14} className="text-[var(--ax-text2)]" />
                   <span>{displayUnit}</span>
+                  <ChevronDown size={13} />
                 </button>
-
-                <div className="font-heading text-4xl font-extrabold mono tracking-tight text-[var(--ax-text)]">
-                  {hideBalance ? "••••••" : displayedActiveMain}
-                </div>
               </div>
 
-              <div className="text-xs mono text-[var(--ax-text3)] text-left">
-                {hideBalance
-                  ? "••••"
-                  : displayUnit === "SAR"
-                  ? `≈ ${secondaryActiveUsd} USD`
-                  : `≈ ${secondaryActiveUsd} USD · ${secondaryActiveSar} ر.س`}
+              <div dir="ltr" className="text-xs mono text-[var(--ax-text3)] inline-flex items-center gap-1">
+                <span>{hideBalance ? "••••" : fmtUsdApprox(fiatUsdt)}</span>
+                <ChevronDown size={11} />
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5 pt-2">
+              {/* 3 Pill Action Buttons: شراء كريبتو | بيع | نقل */}
+              <div className="grid grid-cols-3 gap-2.5 pt-3">
                 <button
                   type="button"
                   onClick={() => openDepositPicker("bank")}
-                  className="py-2.5 px-3 rounded-xl btn-gold font-heading font-extrabold text-xs sm:text-sm"
+                  className="h-10 rounded-full btn-gold text-xs sm:text-sm font-extrabold"
                 >
                   شراء كريبتو
                 </button>
                 <button
                   type="button"
-                  onClick={handleWithdrawClick}
-                  className="py-2.5 px-3 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[var(--ax-text)] font-heading font-bold text-xs sm:text-sm transition"
+                  onClick={() => handleWithdrawClick("bank")}
+                  className="h-10 rounded-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-text)] text-xs sm:text-sm font-bold"
                 >
-                  {withdrawableDisplayEnabled ? "سحب الأرباح" : "بيع"}
+                  بيع
                 </button>
                 <button
                   type="button"
                   onClick={() => openTransferModal("spot_to_futures")}
-                  className="py-2.5 px-3 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[var(--ax-text)] font-heading font-bold text-xs sm:text-sm transition"
+                  className="h-10 rounded-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-text)] text-xs sm:text-sm font-bold"
                 >
                   نقل
                 </button>
               </div>
             </section>
 
-            <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-3">
+            {/* Fiat Assets List */}
+            <section className="space-y-3">
               <div className="flex items-center justify-between">
+                <h2 className="font-heading text-base font-extrabold text-[var(--ax-text)]">قائمة الأصول</h2>
                 <button
                   type="button"
                   onClick={() => setAssetSearchOpen((v) => !v)}
-                  aria-label="بحث في الفئات"
-                  className="p-1.5 rounded-xl hover:bg-[var(--ax-s2)] text-[var(--ax-text2)]"
+                  className="p-1.5 text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
                 >
-                  <Search size={17} />
+                  <Search size={18} />
                 </button>
-                <h2 className="font-heading text-base font-extrabold text-[var(--ax-text)]">
-                  قائمة الأصول
-                </h2>
               </div>
 
-              <div className="flex items-center justify-end">
-                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ax-text2)] cursor-pointer">
-                  <span>إخفاء الأرصدة الصغيرة</span>
-                  <input
-                    type="checkbox"
-                    checked={hideSmallAssets}
-                    onChange={(e) => setHideSmallAssets(e.target.checked)}
-                    className="rounded border-[var(--ax-border)] accent-[var(--ax-amber)]"
-                  />
-                </label>
-              </div>
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ax-text2)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hideSmallAssets}
+                  onChange={(e) => setHideSmallAssets(e.target.checked)}
+                  className="rounded accent-[var(--ax-amber)]"
+                />
+                <span>إخفاء الأرصدة الصغيرة</span>
+              </label>
 
               {assetSearchOpen && (
                 <div className="relative">
-                  <Search
-                    size={15}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]"
-                  />
+                  <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
                   <input
                     value={assetSearch}
                     onChange={(e) => setAssetSearch(e.target.value)}
                     placeholder="ابحث عن عملة ورقية..."
-                    className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-xs outline-none focus:border-[var(--ax-amber)]"
+                    className="w-full h-9 bg-[var(--ax-s1)] border border-[var(--ax-border)] focus:border-[var(--ax-amber)] rounded-xl pr-9 pl-3 text-xs outline-none"
                   />
                 </div>
               )}
 
-              <div className="space-y-3">
-                {fiatAssets.map((f) => (
-                  <div
-                    key={f.symbol}
-                    className="rounded-2xl bg-[var(--ax-s2)]/70 border border-[var(--ax-border)] p-4 space-y-2.5 text-xs"
-                  >
+              <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/50">
+                {fiatAssetsList.map((f) => (
+                  <div key={f.symbol} className="p-4 space-y-3 text-xs">
                     <div className="flex items-center justify-between">
-                      <button
-                        type="button"
-                        onClick={() => openDepositPicker("bank")}
-                        className="px-4 py-1.5 rounded-xl bg-[var(--ax-s3)] hover:bg-[var(--ax-amber)] hover:text-[#1E2329] text-[var(--ax-text)] font-bold transition"
-                      >
-                        إيداع
-                      </button>
-
                       <div className="flex items-center gap-2.5">
-                        <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400 font-bold text-[11px]">
-                          الفئات
-                        </span>
-                        <span className="font-heading font-extrabold text-sm mono text-[var(--ax-text)]">
-                          {f.symbol}
-                        </span>
                         <span
                           className={`w-8 h-8 rounded-full border flex items-center justify-center font-extrabold text-xs ${f.bgClass}`}
                         >
                           {f.badge}
                         </span>
+                        <span className="text-sm font-extrabold mono text-[var(--ax-text)]">{f.symbol}</span>
+                        <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400 text-[10px] font-bold">
+                          الفيات
+                        </span>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => openDepositPicker("bank")}
+                        className="px-4 py-1.5 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-amber)] hover:text-[#090D16] border border-[var(--ax-border)] text-xs font-bold transition"
+                      >
+                        إيداع
+                      </button>
                     </div>
 
-                    <div className="flex items-center justify-between pt-1">
+                    <div className="flex items-start justify-between">
+                      <span className="text-[var(--ax-text3)] font-semibold">المجموع</span>
                       <div className="text-left mono">
-                        <div className="font-bold text-sm text-[var(--ax-text)]">
-                          {hideBalance ? "••" : formatCompactNum(f.amount, 2)}
+                        <div dir="ltr" className="text-sm font-extrabold text-[var(--ax-text)]">
+                          {hideBalance ? "••" : formatCompactNum(f.total, 2)}
                         </div>
-                        <div className="text-[11px] text-[var(--ax-text3)]">
-                          {hideBalance ? "••" : `≈ ${formatCompactNum(f.value_usdt, 2)} USD`}
+                        <div dir="ltr" className="text-[10.5px] text-[var(--ax-text3)]">
+                          {hideBalance ? "••" : fmtUsdApprox(f.usdVal)}
                         </div>
                       </div>
-                      <span className="text-[var(--ax-text3)] font-semibold">المجموع</span>
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <span className="mono font-bold text-[var(--ax-text)]">
+                      <span className="text-[var(--ax-text3)] font-semibold">متاح</span>
+                      <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
                         {hideBalance ? "••" : formatCompactNum(f.available, 2)}
                       </span>
-                      <span className="text-[var(--ax-text3)] font-semibold">متاح</span>
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <span className="mono font-bold text-[var(--ax-text)]">
+                      <span className="text-[var(--ax-text3)] font-semibold">مجمدة</span>
+                      <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
                         {hideBalance ? "••" : formatCompactNum(f.frozen, 2)}
                       </span>
-                      <span className="text-[var(--ax-text3)] font-semibold">مجمدة</span>
                     </div>
                   </div>
                 ))}
@@ -2407,73 +2542,475 @@ export default function Wallet() {
           </div>
         )}
 
-        {referralLink && (
-          <div className="panel p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-[var(--ax-text2)] font-bold flex items-center gap-1">
-                <Share2 size={14} className="text-[var(--ax-amber)]" /> رابط إحالتك
-              </span>
+        {/* ==================================================================== */}
+        {/* TAB 5: مدخرات (SAVINGS / EARN — EXACT MEXC 1000147930)               */}
+        {/* ==================================================================== */}
+        {walletTab === "savings" && (
+          <div className="space-y-4">
+            <section className="space-y-3">
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => setHideBalance((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ax-text2)]"
+                >
+                  <span>صافي الاستثمار</span>
+                  {hideBalance ? <EyeOff size={14} /> : <Eye size={14} />}
+                </button>
+
+                <div className="flex items-baseline gap-2 pt-0.5">
+                  <span dir="ltr" className="font-heading text-[36px] leading-none font-extrabold mono text-[var(--ax-text)]">
+                    {hideBalance ? "••••" : fmtUnitValue(savingsUsdt, 2)}
+                  </span>
+                  <span className="text-sm font-extrabold mono text-[var(--ax-text)]">{displayUnit}</span>
+                </div>
+
+                <div dir="ltr" className="text-xs mono text-[var(--ax-text3)]">
+                  {hideBalance ? "••••" : fmtUsdApprox(savingsUsdt)}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 pt-1 text-xs">
+                <div className="space-y-1">
+                  <div className="text-[11px] text-[var(--ax-text3)]">الفائدة المستحقة</div>
+                  <div className="inline-flex items-center gap-1 font-extrabold mono text-[#0ECB81]">
+                    <span dir="ltr">0.00 USD</span>
+                    <ChevronLeft size={12} />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <div className="text-[11px] text-[var(--ax-text3)]">فوائد الأمس</div>
+                  <div dir="ltr" className="font-extrabold mono text-[var(--ax-text)]">
+                    0.00 USD
+                  </div>
+                </div>
+              </div>
+
               <button
                 type="button"
-                onClick={handleCopyReferral}
-                className="text-[var(--ax-amber)] font-bold flex items-center gap-1"
+                onClick={() => openDepositPicker("crypto")}
+                className="w-full h-11 rounded-full btn-gold text-sm font-extrabold"
               >
-                <Copy size={12} /> نسخ
+                انتقل إلى المدخرات
+              </button>
+
+              {/* 4 Savings Shortcut Icons */}
+              <div className="grid grid-cols-4 gap-2 pt-2">
+                {[
+                  { label: "مدخرات AuraX", icon: PiggyBank },
+                  { label: "الاستثمار المزدوج", icon: Layers },
+                  { label: "قروض AuraX", icon: Coins },
+                  { label: "مدخرات العقود", icon: TrendingUp },
+                ].map((item) => {
+                  const Ic = item.icon;
+                  return (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => toast.info(`${item.label}: أودع رصيداً لتفعيل العائد اليومي`)}
+                      className="flex flex-col items-center gap-1.5 text-center"
+                    >
+                      <span className="w-11 h-11 rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)]">
+                        <Ic size={18} />
+                      </span>
+                      <span className="text-[11px] font-semibold text-[var(--ax-text2)] leading-tight">
+                        {item.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Auto-Savings Promo Card */}
+            <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 flex items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="text-xs font-extrabold text-[var(--ax-text)]">
+                  المدخرات التلقائية، حتى <span className="mono text-[var(--ax-amber)]">13% APR</span>
+                </div>
+                <div className="text-[11px] text-[var(--ax-text3)]">اربح من أصولك الخاملة يومياً</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => openDepositPicker("crypto", "USDT")}
+                className="px-4 py-1.5 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs font-bold text-[var(--ax-text)] shrink-0"
+              >
+                ابدأ
               </button>
             </div>
-            <div className="mono text-[11px] text-[var(--ax-text3)] break-all bg-[var(--ax-s2)] rounded-lg p-2">
-              {referralLink}
-            </div>
+
+            {/* Recommended Products */}
+            <section className="space-y-2.5">
+              <h3 className="font-heading text-sm font-extrabold text-[var(--ax-text)]">موصى به</h3>
+              <p className="text-xs text-[var(--ax-text3)]">
+                لا توجد محتفظات بعد. ابدأ الاستثمار الآن واستثمر في أصولك الخاملة.
+              </p>
+
+              <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 space-y-3">
+                <div className="flex items-center justify-between text-[11px] text-[var(--ax-text3)] pb-1 border-b border-[var(--ax-border)]/50">
+                  <span>الكريبتو</span>
+                  <span>نسبة APR التقديري</span>
+                </div>
+
+                <div className="divide-y divide-[var(--ax-border)]/45">
+                  {SAVINGS_RECOMMENDED.map((prod) => (
+                    <button
+                      key={prod.symbol}
+                      type="button"
+                      onClick={() => openDepositPicker("crypto", prod.symbol)}
+                      className="w-full py-3 flex items-center justify-between hover:opacity-85 transition"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <CoinIcon symbol={prod.symbol} sizeClass="w-8 h-8" />
+                        <div className="text-right">
+                          <div className="text-sm font-extrabold mono text-[var(--ax-text)]">{prod.symbol}</div>
+                          <div className="text-[11px] text-[var(--ax-text3)]">{prod.label}</div>
+                        </div>
+                      </div>
+                      <span dir="ltr" className="text-sm font-extrabold mono text-[#0ECB81]">
+                        حد أقصى {prod.apr}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
           </div>
         )}
 
-        {/* User Withdrawals History */}
-        {(withdrawableDisplayEnabled || withdrawals.length > 0) && (
-        <div className="panel overflow-hidden">
-          <div className="px-4 py-3 border-b border-[var(--ax-border)] flex items-center justify-between text-xs">
-            <span className="font-semibold">
-              {withdrawableDisplayEnabled ? "سجل سحب وتحويل الأرباح الخارجي" : "سجل عمليات السحب"}
-            </span>
-            <span className="mono text-[var(--ax-text3)]">{withdrawals.length}</span>
+        {/* ==================================================================== */}
+        {/* TABS 6 & 7: CFD & سوق التوقعات (ISOLATED CLEAN ACCOUNT VIEWS)        */}
+        {/* ==================================================================== */}
+        {(walletTab === "cfd" || walletTab === "prediction") && (
+          <div className="space-y-4">
+            <section className="space-y-2">
+              <div className="text-xs font-semibold text-[var(--ax-text2)]">
+                {walletTab === "cfd" ? "إجمالي أصول حساب CFD" : "إجمالي أصول سوق التوقعات"}
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span dir="ltr" className="font-heading text-[36px] leading-none font-extrabold mono text-[var(--ax-text)]">
+                  {hideBalance ? "••••" : "0"}
+                </span>
+                <span className="text-sm font-extrabold mono text-[var(--ax-text)]">{displayUnit}</span>
+              </div>
+              <div dir="ltr" className="text-xs mono text-[var(--ax-text3)]">
+                ≈ 0 USD
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-3">
+                <Link
+                  to={walletTab === "cfd" ? "/futures" : "/markets"}
+                  className="h-10 rounded-full btn-gold text-xs font-extrabold flex items-center justify-center"
+                >
+                  {walletTab === "cfd" ? "فتح سوق CFD" : "استعراض الأسواق"}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => openTransferModal("spot_to_futures")}
+                  className="h-10 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] text-xs font-bold text-[var(--ax-text)]"
+                >
+                  نقل رصيد
+                </button>
+              </div>
+            </section>
+
+            <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-6 text-center space-y-2">
+              <div className="text-sm font-extrabold text-[var(--ax-text)]">
+                {walletTab === "cfd" ? "لا توجد مراكز CFD مفتوحة حالياً" : "لا توجد مراكز توقعات نشطة حالياً"}
+              </div>
+              <p className="text-xs text-[var(--ax-text3)]">
+                يمكنك نقل الأرصدة من العقود الفورية في أي وقت والبدء بالتداول الفوري أو الآجل.
+              </p>
+            </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="text-[var(--ax-text3)] border-b border-[var(--ax-border)]">
-                  <th className="text-right font-medium px-4 py-2.5">العملة والمبلغ</th>
-                  <th className="text-right font-medium px-4 py-2.5">المنصة / الشبكة</th>
-                  <th className="text-right font-medium px-4 py-2.5">العنوان / TXID</th>
-                  <th className="text-right font-medium px-4 py-2.5">الحالة</th>
-                  <th className="text-left font-medium px-4 py-2.5">الوقت</th>
-                </tr>
-              </thead>
-              <tbody>
-                {withdrawals.map((w) => (
-                  <tr key={w.id} className="border-b border-[var(--ax-border)]">
-                    <td className="px-4 py-2.5 mono font-bold text-[var(--ax-text)]">
-                      {formatCompactNum(w.amount, 4)} {w.currency}
-                    </td>
-                    <td className="px-4 py-2.5 text-[var(--ax-text2)]">
-                      <div>{w.destination_platform || "محفظة خارجية"}</div>
-                      <div className="mono text-[10px] text-[var(--ax-amber)]">{w.network}</div>
-                    </td>
-                    <td className="px-4 py-2.5 mono text-[11px] max-w-[200px]">
-                      <div className="truncate text-[var(--ax-text2)]" title={w.address}>
-                        {w.address || "—"}
+        )}
+      </div>
+
+      {/* ====================================================================== */}
+      {/* DRAWER 1: WALLET MENU (☰ — CURRENCY SWITCH, THEME, FEES, REFERRAL)     */}
+      {/* ====================================================================== */}
+      {menuOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+          onClick={() => setMenuOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 space-y-4"
+            dir="rtl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-heading text-base font-extrabold">إعدادات وأدوات المحفظة</h2>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                className="p-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-text2)]"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <AssetsCurrencyToggle user={user} onCurrencyChanged={handleCurrencyChanged} />
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="px-3 py-1.5 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                {isDark ? <Sun size={14} className="text-[var(--ax-amber)]" /> : <Moon size={14} className="text-[var(--ax-amber)]" />}
+                <span>{isDark ? "الوضع النهاري" : "الوضع الليلي"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  load(true);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
+                <span>تحديث الأرصدة</span>
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setHistoryTab("orders");
+                  setHistoryOpen(true);
+                }}
+                className="w-full p-3 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-between text-xs font-bold"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Clock size={15} className="text-[var(--ax-amber)]" />
+                  <span>سجل الأوامر والسحوبات ({orders.length + withdrawals.length})</span>
+                </span>
+                <ChevronLeft size={14} />
+              </button>
+
+              {showReleaseFeeLink && (
+                <Link
+                  to="/verification-fees"
+                  onClick={() => setMenuOpen(false)}
+                  data-testid="wallet-verify-link"
+                  className="w-full p-3 rounded-xl bg-[var(--ax-amber)]/12 border border-[var(--ax-amber)]/35 flex items-center justify-between text-xs font-extrabold text-[var(--ax-amber)]"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <ShieldCheck size={15} />
+                    <span>صفحة رسوم التحرير والتحقق</span>
+                  </span>
+                  <ChevronLeft size={14} />
+                </Link>
+              )}
+
+              {referralLink && (
+                <div className="p-3 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="inline-flex items-center gap-1.5 text-[var(--ax-text2)]">
+                      <Share2 size={13} className="text-[var(--ax-amber)]" />
+                      <span>رابط إحالتك</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyField(referralLink, "ref_link", "تم نسخ رابط الإحالة")}
+                      className="text-[var(--ax-amber)] inline-flex items-center gap-1"
+                    >
+                      <Copy size={12} /> نسخ
+                    </button>
+                  </div>
+                  <div dir="ltr" className="mono text-[10.5px] text-[var(--ax-text3)] break-all">
+                    {referralLink}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================== */}
+      {/* MODAL 2: ASSET ALLOCATION PIE CHART + PNL BREAKDOWN                    */}
+      {/* ====================================================================== */}
+      {allocationOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+          onClick={() => setAllocationOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 space-y-4"
+            dir="rtl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-heading text-base font-extrabold">توزيع الأصول وتحليل PNL</h3>
+              <button
+                type="button"
+                onClick={() => setAllocationOpen(false)}
+                className="p-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-text2)]"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <div className="p-3 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] space-y-1">
+                <div className="text-[var(--ax-text3)]">PNL العقود الفورية</div>
+                <div dir="ltr" style={{ color: spPnl.text }} className="font-extrabold mono text-sm">
+                  {formatSignedMoney(spotLiveMetrics.pnlUsdt, "$")} ({formatSignedPct(spotLiveMetrics.pnlPct)})
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] space-y-1">
+                <div className="text-[var(--ax-text3)]">PNL العقود الآجلة</div>
+                <div dir="ltr" style={{ color: fuPnl.text }} className="font-extrabold mono text-sm">
+                  {formatSignedMoney(futuresLiveMetrics.todayPnlUsdt, "$")} ({formatSignedPct(futuresLiveMetrics.todayPnlPct)})
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              {[
+                { label: "العقود الفورية", val: spotUsdt, color: "#F5B900" },
+                { label: "العقود الآجلة", val: futuresLiveMetrics.totalEquityUsdt, color: "#0ECB81" },
+                { label: "الفيات", val: fiatUsdt, color: "#38BDF8" },
+              ].map((item) => {
+                const pct = overviewTotalUsdt > 0 ? Math.min(100, (item.val / overviewTotalUsdt) * 100) : 0;
+                return (
+                  <div key={item.label} className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[var(--ax-text)]">{item.label}</span>
+                      <span dir="ltr" className="mono text-[var(--ax-text2)]">
+                        {fmtUnitValue(item.val, 2)} {displayUnit} ({pct.toFixed(1)}%)
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[var(--ax-s2)] overflow-hidden">
+                      <div style={{ width: `${pct}%`, backgroundColor: item.color }} className="h-full rounded-full" />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================== */}
+      {/* MODAL 3: ORDERS & WITHDRAWALS HISTORY MODAL                            */}
+      {/* ====================================================================== */}
+      {historyOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+          onClick={() => setHistoryOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[84dvh] rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 flex flex-col gap-3"
+            dir="rtl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-heading text-base font-extrabold">سجل الأوامر والسحوبات</h3>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                className="p-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-text2)]"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setHistoryTab("orders")}
+                className={`py-2 rounded-lg transition ${
+                  historyTab === "orders" ? "btn-gold text-[#090D16]" : "text-[var(--ax-text2)]"
+                }`}
+              >
+                سجل الأوامر ({orders.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setHistoryTab("withdrawals")}
+                className={`py-2 rounded-lg transition ${
+                  historyTab === "withdrawals" ? "btn-gold text-[#090D16]" : "text-[var(--ax-text2)]"
+                }`}
+              >
+                سجل السحوبات ({withdrawals.length})
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-[var(--ax-border)]/50 text-xs">
+              {historyTab === "orders" ? (
+                orders.length ? (
+                  orders.map((o) => {
+                    const baseSym = String(o.pair || "").split(/[/_-]/)[0].toUpperCase();
+                    const livePx = Number(priceBySymbol[baseSym] || 0);
+                    const orderPx = Number(o.price || 0);
+                    const isShort = ["sell", "short"].includes(String(o.side || "").toLowerCase());
+                    const calcPct =
+                      orderPx > 0 && livePx > 0
+                        ? isShort
+                          ? ((orderPx - livePx) / orderPx) * 100
+                          : ((livePx - orderPx) / orderPx) * 100
+                        : 0;
+                    const pCol = getPnlColors(calcPct);
+                    return (
+                      <div key={o.id} className="py-3 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-extrabold mono text-[var(--ax-text)]">
+                            {o.pair}{" "}
+                            <span style={{ color: isShort ? "#F6465D" : "#0ECB81" }}>
+                              ({{ buy: "شراء", sell: "بيع", long: "Long", short: "Short" }[o.side] || o.side})
+                            </span>
+                          </div>
+                          <div className="text-[10.5px] text-[var(--ax-text3)] mono mt-0.5">
+                            {o.market === "spot" ? "فوري" : `آجل ${o.leverage}x`} • {new Date(o.created_at).toLocaleString("en-GB")}
+                          </div>
+                        </div>
+                        <div className="text-left mono">
+                          <div className="font-bold text-[var(--ax-text)]">
+                            {o.amount} @ {fmtVal(o.price)}
+                          </div>
+                          <span
+                            dir="ltr"
+                            style={{ color: pCol.text, backgroundColor: pCol.bg }}
+                            className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10.5px] font-extrabold"
+                          >
+                            {formatSignedPct(calcPct)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="py-10 text-center text-[var(--ax-text3)]">لا توجد أوامر بعد</div>
+                )
+              ) : withdrawals.length ? (
+                withdrawals.map((w) => (
+                  <div key={w.id} className="py-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-extrabold mono text-[var(--ax-text)]">
+                        {formatCompactNum(w.amount, 4)} {w.currency}
+                      </div>
+                      <div className="text-[10.5px] text-[var(--ax-text3)] truncate">
+                        {w.destination_platform || "محفظة خارجية"} • {w.network}
                       </div>
                       {w.tx_hash && (
                         <button
                           type="button"
                           onClick={() => handleCopyField(w.tx_hash, `tx_${w.id}`, "تم نسخ TXID")}
-                          className="text-[10px] text-[#0ECB81] flex items-center gap-1 mt-0.5"
+                          className="text-[10px] text-[#0ECB81] inline-flex items-center gap-1 mt-0.5 mono"
                         >
-                          <Copy size={10} /> TXID: {w.tx_hash.slice(0, 14)}…
+                          <Copy size={10} /> TXID: {w.tx_hash.slice(0, 12)}…
                         </button>
                       )}
-                    </td>
-                    <td className="px-4 py-2.5">
+                    </div>
+                    <div className="text-left shrink-0">
                       <span
-                        className={`px-2 py-0.5 rounded font-bold text-[11px] ${
+                        className={`px-2 py-0.5 rounded font-bold text-[10.5px] ${
                           w.status === "completed"
                             ? "bg-[#0ECB81]/15 text-[#0ECB81]"
                             : w.status === "rejected"
@@ -2481,117 +3018,169 @@ export default function Wallet() {
                             : "bg-[var(--ax-amber)]/15 text-[var(--ax-amber)]"
                         }`}
                       >
-                        {{
-                          pending: "قيد المراجعة",
-                          completed: "مكتمل",
-                          rejected: "مرفوض (مسترجع)",
-                        }[w.status] || w.status}
+                        {{ pending: "قيد المراجعة", completed: "مكتمل", rejected: "مرفوض" }[w.status] || w.status}
                       </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-left mono text-[var(--ax-text3)] whitespace-nowrap">
-                      {new Date(w.created_at).toLocaleString("en-GB")}
-                    </td>
-                  </tr>
-                ))}
-                {!withdrawals.length && (
-                  <tr>
-                    <td colSpan="5" className="text-center py-5 text-[var(--ax-text3)]">
-                      {withdrawableDisplayEnabled ? "لا توجد عمليات سحب أرباح بعد" : "لا توجد عمليات سحب بعد"}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                      <div className="text-[10px] mono text-[var(--ax-text3)] mt-1">
+                        {new Date(w.created_at).toLocaleDateString("en-GB")}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="py-10 text-center text-[var(--ax-text3)]">لا توجد عمليات سحب بعد</div>
+              )}
+            </div>
           </div>
         </div>
-        )}
+      )}
 
-        <div className="panel overflow-hidden">
-          <div className="px-4 py-3 border-b border-[var(--ax-border)] font-semibold text-xs">
-            سجل الأوامر
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="text-[var(--ax-text3)] border-b border-[var(--ax-border)]">
-                  <th className="text-right font-medium px-4 py-2.5">الزوج</th>
-                  <th className="text-right font-medium px-4 py-2.5">النوع</th>
-                  <th className="text-right font-medium px-4 py-2.5">الجهة</th>
-                  <th className="text-left font-medium px-4 py-2.5">السعر ({preferredCurrency})</th>
-                  <th className="text-left font-medium px-4 py-2.5">الكمية</th>
-                  <th className="text-left font-medium px-4 py-2.5">نسبة الربح/الخسارة</th>
-                  <th className="text-left font-medium px-4 py-2.5">الوقت</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders.map((o) => {
-                  const baseSym = String(o.pair || "")
-                    .split(/[/_-]/)[0]
-                    .toUpperCase();
-                  const livePx = Number(priceBySymbol[baseSym] || 0);
-                  const orderPx = Number(o.price || 0);
-                  const explicitOrderPct = Number(o.pnl_pct ?? o.roe_pct ?? o.profit_pct);
-                  let calcPct = 0;
-                  if (Number.isFinite(explicitOrderPct) && o.pnl_pct !== undefined) {
-                    calcPct = explicitOrderPct;
-                  } else if (orderPx > 0 && livePx > 0) {
-                    const isShortSide = ["sell", "short"].includes(
-                      String(o.side || "").toLowerCase()
-                    );
-                    calcPct = isShortSide
-                      ? ((orderPx - livePx) / orderPx) * 100
-                      : ((livePx - orderPx) / orderPx) * 100;
-                  }
-                  const rowPnlStyle = getPnlStyle(calcPct);
-                  const isBuyOrLong = ["buy", "long"].includes(o.side);
-
-                  return (
-                    <tr key={o.id} className="border-b border-[var(--ax-border)]">
-                      <td className="px-4 py-2.5 font-heading font-semibold">{o.pair}</td>
-                      <td className="px-4 py-2.5 text-[var(--ax-text2)]">
-                        {o.market === "spot" ? "فوري" : `آجل ${o.leverage}x`}
-                      </td>
-                      <td
-                        style={{ color: isBuyOrLong ? "#0ECB81" : "#F6465D" }}
-                        className="px-4 py-2.5 font-bold"
-                      >
-                        {{ buy: "شراء", sell: "بيع", long: "Long", short: "Short" }[o.side] ||
-                          o.side}
-                      </td>
-                      <td className="px-4 py-2.5 text-left mono">{fmtVal(o.price)}</td>
-                      <td className="px-4 py-2.5 text-left mono">{o.amount}</td>
-                      <td className="px-4 py-2.5 text-left mono">
-                        <span
-                          style={{
-                            color: rowPnlStyle.color,
-                            backgroundColor: rowPnlStyle.backgroundColor,
-                          }}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-bold"
-                        >
-                          {rowPnlStyle.direction === "up" && <TrendingUp size={11} />}
-                          {rowPnlStyle.direction === "down" && <TrendingDown size={11} />}
-                          <span>{formatPct(calcPct)}</span>
-                        </span>
-                      </td>
-                      <td className="px-4 py-2.5 text-left mono text-[var(--ax-text3)]">
-                        {new Date(o.created_at).toLocaleString("en-GB")}
-                      </td>
-                    </tr>
-                  );
-                })}
-                {!orders.length && (
-                  <tr>
-                    <td colSpan="7" className="text-center py-6 text-[var(--ax-text3)]">
-                      لا توجد أوامر بعد
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+      {/* ====================================================================== */}
+      {/* MODAL 4: PROTECTION FUND INFO                                          */}
+      {/* ====================================================================== */}
+      {protectionOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setProtectionOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 space-y-3 text-center"
+            dir="rtl"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[var(--ax-amber)]/15 text-[var(--ax-amber)] flex items-center justify-center mx-auto">
+              <Shield size={24} />
+            </div>
+            <h3 className="font-heading text-base font-extrabold">صندوق الحماية بقيمة 100 مليون دولار</h3>
+            <p className="text-xs text-[var(--ax-text2)] leading-relaxed">
+              تُحفظ أصول المستخدمين باحتياطيات مفصولة ومراقبة أمنية فورية لحماية العقود الفورية والآجلة والسحوبات على مدار الساعة.
+            </p>
+            <button
+              type="button"
+              onClick={() => setProtectionOpen(false)}
+              className="w-full h-10 rounded-xl btn-gold text-xs font-extrabold"
+            >
+              حسناً
+            </button>
           </div>
         </div>
-      </div>
+      )}
 
+      {/* ====================================================================== */}
+      {/* MODAL 5: INSTANT CONVERT MODAL (تحويل فوري)                            */}
+      {/* ====================================================================== */}
+      {convertOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          onClick={() => setConvertOpen(false)}
+        >
+          <div className="absolute inset-0 bg-black/70" />
+          <form
+            onSubmit={handleExecuteConvert}
+            className="relative w-full max-w-md rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            dir="rtl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-heading text-lg font-extrabold">تحويل فوري بدون رسوم</h2>
+              <button
+                type="button"
+                onClick={() => setConvertOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-[var(--ax-s2)] text-[var(--ax-text2)]"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs font-extrabold">
+              <button
+                type="button"
+                onClick={() => {
+                  setConvertSide("buy");
+                  setConvertInput("");
+                }}
+                className={`py-2 rounded-lg ${convertSide === "buy" ? "btn-gold text-[#090D16]" : "text-[var(--ax-text2)]"}`}
+              >
+                من USDT إلى عملة
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConvertSide("sell");
+                  setConvertInput("");
+                }}
+                className={`py-2 rounded-lg ${convertSide === "sell" ? "btn-gold text-[#090D16]" : "text-[var(--ax-text2)]"}`}
+              >
+                من عملة إلى USDT
+              </button>
+            </div>
+
+            <label className="block">
+              <span className="text-xs text-[var(--ax-text3)]">العملة</span>
+              <select
+                value={convertCoin}
+                onChange={(e) => setConvertCoin(e.target.value)}
+                className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-amber)]"
+              >
+                {availableCoins
+                  .filter((c) => c.symbol !== "USDT")
+                  .slice(0, 25)
+                  .map((c) => (
+                    <option key={c.symbol} value={c.symbol}>
+                      {c.symbol} — {c.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+
+            <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] px-3.5 py-2.5 flex items-center justify-between text-xs">
+              <span className="text-[var(--ax-text3)]">الرصيد المتاح (فوري)</span>
+              <span dir="ltr" className="mono font-bold text-[var(--ax-amber)]">
+                {convertSide === "buy"
+                  ? `${formatCompactNum(spotBalancesMap.USDT || 0, 4)} USDT`
+                  : `${formatCompactNum(spotBalancesMap[convertCoin] || 0, 6)} ${convertCoin}`}
+              </span>
+            </div>
+
+            <label className="block">
+              <span className="text-xs text-[var(--ax-text3)]">
+                {convertSide === "buy" ? "المبلغ بـ USDT" : `الكمية بـ ${convertCoin}`}
+              </span>
+              <input
+                type="number"
+                step="any"
+                min="0"
+                value={convertInput}
+                onChange={(e) => setConvertInput(e.target.value)}
+                placeholder="0.00"
+                className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
+              />
+            </label>
+
+            {Number(convertInput) > 0 && Number(priceBySymbol[convertCoin] || 0) > 0 && (
+              <div className="rounded-xl bg-[var(--ax-s2)] px-3.5 py-2 flex items-center justify-between text-xs mono">
+                <span className="text-[var(--ax-text3)]">ستحصل على (تقريباً)</span>
+                <span dir="ltr" className="font-extrabold text-[#0ECB81]">
+                  {convertSide === "buy"
+                    ? `${(Number(convertInput) / Number(priceBySymbol[convertCoin])).toFixed(6)} ${convertCoin}`
+                    : `${(Number(convertInput) * Number(priceBySymbol[convertCoin])).toFixed(2)} USDT`}
+                </span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={convertBusy}
+              className="w-full py-2.5 rounded-xl btn-gold font-bold text-sm disabled:opacity-60"
+            >
+              {convertBusy ? "جارٍ التحويل…" : "تأكيد التحويل"}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* ====================================================================== */}
+      {/* MODAL 6: TRANSFER BETWEEN SPOT & FUTURES                               */}
+      {/* ====================================================================== */}
       {transferOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -2650,7 +3239,7 @@ export default function Wallet() {
 
             <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] px-3.5 py-2.5 flex items-center justify-between text-xs">
               <span className="text-[var(--ax-text3)]">الرصيد المتاح للنقل</span>
-              <span className="mono font-bold text-[var(--ax-amber)]">
+              <span dir="ltr" className="mono font-bold text-[var(--ax-amber)]">
                 {formatCompactNum(
                   transferDirection === "spot_to_futures"
                     ? Number(spotBalancesMap[transferCoin] || 0)
@@ -2712,6 +3301,9 @@ export default function Wallet() {
         </div>
       )}
 
+      {/* ====================================================================== */}
+      {/* MODAL 7: DEPOSIT MODAL (CRYPTO + BANK — 100% PRESERVED)                */}
+      {/* ====================================================================== */}
       {depositStep && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -2789,19 +3381,11 @@ export default function Wallet() {
                           <button
                             type="button"
                             onClick={() =>
-                              handleCopyField(
-                                bank.account_number,
-                                `${bank.id}_acc`,
-                                "تم نسخ رقم الحساب"
-                              )
+                              handleCopyField(bank.account_number, `${bank.id}_acc`, "تم نسخ رقم الحساب")
                             }
                             className="px-2.5 py-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center gap-1"
                           >
-                            {copiedBankField === `${bank.id}_acc` ? (
-                              <Check size={13} />
-                            ) : (
-                              <Copy size={13} />
-                            )}
+                            {copiedBankField === `${bank.id}_acc` ? <Check size={13} /> : <Copy size={13} />}
                             نسخ
                           </button>
                         </div>
@@ -2815,16 +3399,10 @@ export default function Wallet() {
                           </div>
                           <button
                             type="button"
-                            onClick={() =>
-                              handleCopyField(bank.iban, `${bank.id}_iban`, "تم نسخ الآيبان")
-                            }
+                            onClick={() => handleCopyField(bank.iban, `${bank.id}_iban`, "تم نسخ الآيبان")}
                             className="px-2.5 py-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center gap-1 shrink-0"
                           >
-                            {copiedBankField === `${bank.id}_iban` ? (
-                              <Check size={13} />
-                            ) : (
-                              <Copy size={13} />
-                            )}
+                            {copiedBankField === `${bank.id}_iban` ? <Check size={13} /> : <Copy size={13} />}
                             نسخ
                           </button>
                         </div>
@@ -2838,9 +3416,7 @@ export default function Wallet() {
                       )}
 
                       {bank.instructions && (
-                        <p className="text-xs text-[var(--ax-text2)] leading-relaxed">
-                          {bank.instructions}
-                        </p>
+                        <p className="text-xs text-[var(--ax-text2)] leading-relaxed">{bank.instructions}</p>
                       )}
                     </div>
                   ))
@@ -2862,19 +3438,12 @@ export default function Wallet() {
 
             {depositStep === "coin" && (
               <>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="font-heading text-base font-extrabold">اختيار الكريبتو</h3>
-                </div>
-
                 <div className="relative mb-4">
-                  <Search
-                    size={16}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]"
-                  />
+                  <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
                   <input
                     value={coinSearch}
                     onChange={(e) => setCoinSearch(e.target.value)}
-                    placeholder="بحث"
+                    placeholder="بحث عن العملة"
                     className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2.5 pr-9 pl-3 text-sm outline-none focus:border-[var(--ax-amber)]"
                   />
                 </div>
@@ -2905,7 +3474,7 @@ export default function Wallet() {
 
                 <div className="text-xs text-[var(--ax-text3)] mb-2">الشائع</div>
                 <div className="divide-y divide-[var(--ax-border)]">
-                  {filteredCoins.map((coin) => (
+                  {filteredDepositCoins.map((coin) => (
                     <button
                       key={coin.symbol}
                       type="button"
@@ -2913,17 +3482,7 @@ export default function Wallet() {
                       className="w-full flex items-center justify-between py-3 px-2 hover:bg-[var(--ax-s2)] rounded-xl transition-colors text-right"
                     >
                       <div className="flex items-center gap-3">
-                        {coin.image ? (
-                          <img
-                            src={coin.image}
-                            alt={coin.symbol}
-                            className="w-8 h-8 rounded-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-8 h-8 rounded-full bg-[var(--ax-s3)] flex items-center justify-center text-xs font-bold mono text-[var(--ax-amber)]">
-                            {coin.symbol.slice(0, 2)}
-                          </div>
-                        )}
+                        <CoinIcon symbol={coin.symbol} image={coin.image} sizeClass="w-8 h-8" />
                         <div>
                           <div className="font-heading font-bold text-sm">{coin.symbol}</div>
                           <div className="text-xs text-[var(--ax-text3)]">{coin.name}</div>
@@ -2936,11 +3495,6 @@ export default function Wallet() {
                       )}
                     </button>
                   ))}
-                  {!filteredCoins.length && (
-                    <div className="text-center py-6 text-sm text-[var(--ax-text3)]">
-                      لا توجد نتائج مطابقة
-                    </div>
-                  )}
                 </div>
               </>
             )}
@@ -2955,9 +3509,7 @@ export default function Wallet() {
                   >
                     <ArrowRight size={16} /> تغيير العملة
                   </button>
-                  <div className="font-heading font-extrabold text-base">
-                    إيداع {selectedCoin.symbol}
-                  </div>
+                  <div className="font-heading font-extrabold text-base">إيداع {selectedCoin.symbol}</div>
                   <span className="w-10" />
                 </div>
 
@@ -2983,9 +3535,7 @@ export default function Wallet() {
                           <div className="font-semibold text-sm">{net.name}</div>
                           <div className="text-[11px] text-[var(--ax-text3)] mono">{net.id}</div>
                         </div>
-                        <span className="text-xs font-semibold">
-                          {active ? "محددة" : "اختيار"}
-                        </span>
+                        <span className="text-xs font-semibold">{active ? "محددة" : "اختيار"}</span>
                       </button>
                     );
                   })}
@@ -3014,9 +3564,7 @@ export default function Wallet() {
                   >
                     <ArrowRight size={16} /> تغيير الشبكة
                   </button>
-                  <div className="font-heading font-extrabold text-base">
-                    عنوان الإيداع ({selectedCoin.symbol})
-                  </div>
+                  <div className="font-heading font-extrabold text-base">عنوان الإيداع ({selectedCoin.symbol})</div>
                   <span className="w-10" />
                 </div>
 
@@ -3036,7 +3584,7 @@ export default function Wallet() {
                       <button
                         type="button"
                         onClick={handleCopyAddress}
-                        className="shrink-0 px-3 py-1.5 rounded-lg bg-[var(--ax-s3)] hover:bg-[var(--ax-s2)] text-[var(--ax-amber)] text-xs font-semibold flex items-center gap-1"
+                        className="shrink-0 px-3 py-1.5 rounded-lg bg-[var(--ax-s3)] text-[var(--ax-amber)] text-xs font-semibold flex items-center gap-1"
                       >
                         {copiedAddr ? <Check size={14} /> : <Copy size={14} />}
                         {copiedAddr ? "تم النسخ" : "نسخ"}
@@ -3048,10 +3596,6 @@ export default function Wallet() {
                     </div>
                   )}
                 </div>
-
-                <p className="text-xs text-[var(--ax-text3)] leading-relaxed mb-4">
-                  أرسل عملة {selectedCoin.symbol} عبر شبكة {selectedNetwork} فقط إلى هذا العنوان لتجنب فقدان الأصول.
-                </p>
 
                 <button
                   type="button"
@@ -3066,6 +3610,9 @@ export default function Wallet() {
         </div>
       )}
 
+      {/* ====================================================================== */}
+      {/* MODAL 8: WITHDRAW MODAL (CRYPTO + BANK + RELEASE FEE — 100% PRESERVED) */}
+      {/* ====================================================================== */}
       {withdrawStep && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -3129,15 +3676,11 @@ export default function Wallet() {
 
             {withdrawStep === "bank" && (
               <form onSubmit={handleBankWithdrawSubmit} className="space-y-3">
-                <div className="flex items-center justify-between mb-1">
-                  <h3 className="font-heading text-base font-extrabold">بيانات التحويل البنكي</h3>
-                </div>
-
                 {withdrawableDisplayEnabled && (
                   <div className="rounded-xl bg-[var(--ax-s2)] border border-[#0ECB81]/35 px-3.5 py-2.5 flex items-center justify-between text-xs">
                     <span className="text-[var(--ax-text3)]">الرصيد القابل للسحب</span>
-                    <span className="mono font-bold text-[#0ECB81]">
-                      {displayedWithdrawableMain} {displayUnit}
+                    <span dir="ltr" className="mono font-bold text-[#0ECB81]">
+                      {fmtUnitValue(totalWithdrawableUsdt, 2)} {displayUnit}
                     </span>
                   </div>
                 )}
@@ -3215,31 +3758,12 @@ export default function Wallet() {
 
             {withdrawStep === "coin" && (
               <>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="font-heading text-base font-extrabold">
-                    {withdrawableDisplayEnabled ? "اختيار عملة سحب الأرباح" : "اختيار الكريبتو"}
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFeeIsBank(false);
-                      setWithdrawStep(null);
-                    }}
-                    className="text-xs font-semibold text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
-                  >
-                    إلغاء
-                  </button>
-                </div>
-
                 <div className="relative mb-4">
-                  <Search
-                    size={16}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]"
-                  />
+                  <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
                   <input
                     value={withdrawSearch}
                     onChange={(e) => setWithdrawSearch(e.target.value)}
-                    placeholder="البحث عن التوكن/عنوان العقد"
+                    placeholder="البحث عن التوكن"
                     className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2.5 pr-9 pl-3 text-sm outline-none focus:border-[var(--ax-amber)]"
                   />
                 </div>
@@ -3251,7 +3775,6 @@ export default function Wallet() {
                       type="button"
                       onClick={() => setWithdrawRecent([])}
                       className="p-1 hover:text-[var(--ax-text)]"
-                      title="مسح السجل"
                     >
                       <Trash2 size={13} />
                     </button>
@@ -3263,10 +3786,10 @@ export default function Wallet() {
                         symbol: sym,
                         name: sym,
                         image: "",
-                        balance: Number(balanceBySymbol[sym] || 0),
+                        balance: Number(spotBalancesMap[sym] || 0),
                         withdrawable: Number(withdrawableBalancesMap[sym] || 0),
                         trading: Number(tradingBalancesMap[sym] || 0),
-                        usdValue: Number(balanceBySymbol[sym] || 0),
+                        usdValue: Number(spotBalancesMap[sym] || 0),
                       };
                       return (
                         <button
@@ -3282,9 +3805,6 @@ export default function Wallet() {
                   </div>
                 </div>
 
-                <div className="text-xs text-[var(--ax-text3)] mb-2">
-                  {withdrawableDisplayEnabled ? "الكريبتو (القابل للسحب)" : "الكريبتو"}
-                </div>
                 <div className="divide-y divide-[var(--ax-border)]">
                   {filteredWithdrawCoins.map((coin) => (
                     <button
@@ -3294,17 +3814,7 @@ export default function Wallet() {
                       className="w-full flex items-center justify-between py-3 px-2 hover:bg-[var(--ax-s2)] rounded-xl transition-colors"
                     >
                       <div className="flex items-center gap-3 text-right">
-                        {coin.image ? (
-                          <img
-                            src={coin.image}
-                            alt={coin.symbol}
-                            className="w-8 h-8 rounded-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-8 h-8 rounded-full bg-[var(--ax-s3)] flex items-center justify-center text-xs font-bold mono text-[var(--ax-amber)]">
-                            {coin.symbol.slice(0, 2)}
-                          </div>
-                        )}
+                        <CoinIcon symbol={coin.symbol} image={coin.image} sizeClass="w-8 h-8" />
                         <div>
                           <div className="font-heading font-bold text-sm">{coin.symbol}</div>
                           <div className="text-xs text-[var(--ax-text3)]">{coin.name}</div>
@@ -3313,7 +3823,7 @@ export default function Wallet() {
 
                       {withdrawableDisplayEnabled ? (
                         <div className="text-left mono">
-                          <div className="text-sm font-bold text-[#0ECB81]">
+                          <div dir="ltr" className="text-sm font-bold text-[#0ECB81]">
                             {formatCompactNum(coin.withdrawable, 4)}
                           </div>
                           <div className="text-[11px] text-[var(--ax-text3)]">
@@ -3322,19 +3832,14 @@ export default function Wallet() {
                         </div>
                       ) : (
                         <div className="text-left mono">
-                          <div className="text-sm font-semibold">{coin.balance}</div>
-                          <div className="text-xs text-[var(--ax-text3)]">
+                          <div dir="ltr" className="text-sm font-semibold">{formatCompactNum(coin.balance, 4)}</div>
+                          <div dir="ltr" className="text-xs text-[var(--ax-text3)]">
                             ≈ {fmtVal(coin.usdValue)}
                           </div>
                         </div>
                       )}
                     </button>
                   ))}
-                  {!filteredWithdrawCoins.length && (
-                    <div className="text-center py-6 text-sm text-[var(--ax-text3)]">
-                      لا توجد نتائج مطابقة
-                    </div>
-                  )}
                 </div>
               </>
             )}
@@ -3358,37 +3863,27 @@ export default function Wallet() {
                 </div>
 
                 {withdrawableDisplayEnabled ? (
-                  <>
-                    <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3 space-y-1.5 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#0ECB81] font-bold">الرصيد القابل للسحب</span>
-                        <span className="mono font-extrabold text-[#0ECB81]">
-                          {formatCompactNum(selectedWithdrawProfit, 6)} {withdrawCoin.symbol}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-[var(--ax-text3)]">
-                        <span className="flex items-center gap-1">
-                          <Lock size={11} /> رصيد التداول (غير قابل للسحب)
-                        </span>
-                        <span className="mono">
-                          {formatCompactNum(selectedWithdrawTrading, 4)} {withdrawCoin.symbol}
-                        </span>
-                      </div>
+                  <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#0ECB81] font-bold">الرصيد القابل للسحب</span>
+                      <span dir="ltr" className="mono font-extrabold text-[#0ECB81]">
+                        {formatCompactNum(selectedWithdrawProfit, 6)} {withdrawCoin.symbol}
+                      </span>
                     </div>
-
-                    {selectedWithdrawProfit <= 0 && (
-                      <div className="rounded-xl bg-[var(--ax-amber)]/10 border border-[var(--ax-amber)]/35 p-3 text-xs text-[var(--ax-amber)] leading-relaxed">
-                        لا توجد أرباح قابلة للسحب لعملة {withdrawCoin.symbol} حالياً. تداول برصيدك في الفوري أو العقود الآجلة، وستُضاف أرباحك تلقائياً هنا للسحب لأي محفظة أو منصة.
-                      </div>
-                    )}
-                  </>
+                    <div className="flex items-center justify-between text-[var(--ax-text3)]">
+                      <span className="flex items-center gap-1">
+                        <Lock size={11} /> رصيد التداول (غير قابل للسحب)
+                      </span>
+                      <span dir="ltr" className="mono">
+                        {formatCompactNum(selectedWithdrawTrading, 4)} {withdrawCoin.symbol}
+                      </span>
+                    </div>
+                  </div>
                 ) : (
                   <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] px-3.5 py-2.5 flex items-center justify-between text-xs">
-                    <span className="text-[var(--ax-text3)]">
-                      الرصيد المتاح ({withdrawCoin.symbol})
-                    </span>
-                    <span className="mono font-bold text-[var(--ax-amber)]">
-                      {withdrawCoin.balance}
+                    <span className="text-[var(--ax-text3)]">الرصيد المتاح ({withdrawCoin.symbol})</span>
+                    <span dir="ltr" className="mono font-bold text-[var(--ax-amber)]">
+                      {formatCompactNum(withdrawCoin.balance, 6)}
                     </span>
                   </div>
                 )}
@@ -3439,9 +3934,7 @@ export default function Wallet() {
                     {withdrawableDisplayEnabled && (
                       <button
                         type="button"
-                        onClick={() =>
-                          setWithdrawAmt(String(Number(selectedWithdrawProfit.toFixed(6))))
-                        }
+                        onClick={() => setWithdrawAmt(String(Number(selectedWithdrawProfit.toFixed(6))))}
                         className="text-[#0ECB81] font-bold"
                       >
                         سحب كامل الأرباح
@@ -3496,13 +3989,11 @@ export default function Wallet() {
 
                 <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-4">
                   <div className="text-xs text-[var(--ax-text3)]">مبلغ رسوم التحرير المطلوب</div>
-                  <div className="font-heading text-2xl font-extrabold mono text-[var(--ax-amber)] mt-1">
+                  <div dir="ltr" className="font-heading text-2xl font-extrabold mono text-[var(--ax-amber)] mt-1">
                     {feeCfg?.currency || (feeIsBank ? "SAR" : "USDT")} {feeCfg?.fee_amount ?? 0}
                   </div>
                   {feeCfg?.message && (
-                    <p className="text-xs text-[var(--ax-text2)] leading-relaxed mt-2">
-                      {feeCfg.message}
-                    </p>
+                    <p className="text-xs text-[var(--ax-text2)] leading-relaxed mt-2">{feeCfg.message}</p>
                   )}
                 </div>
 
@@ -3517,14 +4008,12 @@ export default function Wallet() {
                           <div className="font-heading font-extrabold text-sm text-[var(--ax-amber)] flex items-center gap-1.5">
                             <Landmark size={15} /> {bank.bank_name}
                           </div>
-
                           {bank.account_name && (
                             <div className="flex items-center justify-between bg-[var(--ax-s1)] rounded-lg p-2 text-xs">
                               <span className="text-[var(--ax-text3)]">اسم المستفيد</span>
                               <span className="font-bold">{bank.account_name}</span>
                             </div>
                           )}
-
                           {bank.account_number && (
                             <div className="flex items-center justify-between gap-2 bg-[var(--ax-s1)] rounded-lg p-2 text-xs">
                               <div>
@@ -3534,57 +4023,29 @@ export default function Wallet() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  handleCopyField(
-                                    bank.account_number,
-                                    `fee_${bank.id}_acc`,
-                                    "تم نسخ رقم الحساب"
-                                  )
+                                  handleCopyField(bank.account_number, `fee_${bank.id}_acc`, "تم نسخ رقم الحساب")
                                 }
                                 className="px-2.5 py-1 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center gap-1"
                               >
-                                {copiedBankField === `fee_${bank.id}_acc` ? (
-                                  <Check size={13} />
-                                ) : (
-                                  <Copy size={13} />
-                                )}
+                                {copiedBankField === `fee_${bank.id}_acc` ? <Check size={13} /> : <Copy size={13} />}
                                 نسخ
                               </button>
                             </div>
                           )}
-
                           {bank.iban && (
                             <div className="flex items-center justify-between gap-2 bg-[var(--ax-s1)] rounded-lg p-2 text-xs">
                               <div>
-                                <span className="text-[var(--ax-text3)] block">
-                                  رقم الآيبان (IBAN)
-                                </span>
+                                <span className="text-[var(--ax-text3)] block">رقم الآيبان (IBAN)</span>
                                 <span className="font-bold mono break-all">{bank.iban}</span>
                               </div>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  handleCopyField(
-                                    bank.iban,
-                                    `fee_${bank.id}_iban`,
-                                    "تم نسخ الآيبان"
-                                  )
-                                }
+                                onClick={() => handleCopyField(bank.iban, `fee_${bank.id}_iban`, "تم نسخ الآيبان")}
                                 className="px-2.5 py-1 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center gap-1 shrink-0"
                               >
-                                {copiedBankField === `fee_${bank.id}_iban` ? (
-                                  <Check size={13} />
-                                ) : (
-                                  <Copy size={13} />
-                                )}
+                                {copiedBankField === `fee_${bank.id}_iban` ? <Check size={13} /> : <Copy size={13} />}
                                 نسخ
                               </button>
-                            </div>
-                          )}
-
-                          {bank.purpose && (
-                            <div className="bg-[var(--ax-s1)] rounded-lg p-2 text-xs">
-                              <span className="text-[var(--ax-text3)]">الغرض: </span>
-                              <span className="font-semibold">{bank.purpose}</span>
                             </div>
                           )}
                         </div>
@@ -3616,9 +4077,7 @@ export default function Wallet() {
                     </label>
 
                     <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3">
-                      <div className="text-xs text-[var(--ax-text3)] mb-1">
-                        عنوان تحويل رسوم التحرير
-                      </div>
+                      <div className="text-xs text-[var(--ax-text3)] mb-1">عنوان تحويل رسوم التحرير</div>
                       {feeWalletAddress ? (
                         <div className="flex items-center justify-between gap-2">
                           <span className="mono text-xs break-all select-all">{feeWalletAddress}</span>
@@ -3632,24 +4091,18 @@ export default function Wallet() {
                           </button>
                         </div>
                       ) : (
-                        <div className="text-xs text-[var(--ax-amber)]">
-                          لم يتم ضبط عنوان لهذه الشبكة
-                        </div>
+                        <div className="text-xs text-[var(--ax-amber)]">لم يتم ضبط عنوان لهذه الشبكة</div>
                       )}
                     </div>
                   </>
                 )}
 
                 <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">
-                    رقم عملية التحويل / المرجع (TXID)
-                  </span>
+                  <span className="text-xs text-[var(--ax-text3)]">رقم عملية التحويل / المرجع (TXID)</span>
                   <input
                     value={feeTxid}
                     onChange={(e) => setFeeTxid(e.target.value)}
-                    placeholder={
-                      feeIsBank ? "أدخل رقم المرجع أو إيصال التحويل" : "أدخل TXID بعد التحويل"
-                    }
+                    placeholder={feeIsBank ? "أدخل رقم المرجع أو إيصال التحويل" : "أدخل TXID بعد التحويل"}
                     className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
                   />
                 </label>

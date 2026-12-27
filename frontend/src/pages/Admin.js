@@ -31,9 +31,9 @@ import api, { apiErr } from "../lib/api";
 import { fmtPrice } from "../context/CryptoContext";
 
 const DEFAULT_NETWORKS = [
+  { id: "BEP20", name: "BNB Smart Chain (BEP20)" },
   { id: "TRC20", name: "Tron (TRC20)" },
   { id: "ERC20", name: "Ethereum (ERC20)" },
-  { id: "BEP20", name: "BNB Smart Chain (BEP20)" },
   { id: "SOL", name: "Solana" },
   { id: "BTC", name: "Bitcoin" },
   { id: "POLYGON", name: "Polygon" },
@@ -55,7 +55,7 @@ const DEFAULT_SAUDI_BANKS = [
 const ALL_TABS = [
   { id: "overview", label: "نظرة عامة", icon: LayoutDashboard, superOnly: false, subAdminOnly: false },
   { id: "users", label: "المستخدمون", icon: Users, superOnly: false, subAdminOnly: false },
-  { id: "withdrawals", label: "طلبات السحب", icon: Send, superOnly: true, subAdminOnly: false },
+  { id: "withdrawals", label: "طلبات السحب", icon: Send, superOnly: false, subAdminOnly: false },
   { id: "my_wallets", label: "عناوين إحالتي", icon: Wallet, superOnly: false, subAdminOnly: true, modeOnly: "crypto" },
   { id: "my_sar_bank", label: "بنك إحالتي (SAR)", icon: Landmark, superOnly: false, subAdminOnly: true, modeOnly: "sar" },
   { id: "settings", label: "الإعدادات العامة", icon: Settings, superOnly: true, subAdminOnly: false },
@@ -126,9 +126,9 @@ export default function Admin() {
           api.get("/admin/stats"),
           api.get("/admin/users"),
           api.get("/admin/fee-submissions"),
+          api.get("/admin/withdrawals").catch(() => ({ data: [] })),
         ];
         if (isSuperAdmin) {
-          reqs.push(api.get("/admin/withdrawals").catch(() => ({ data: [] })));
           reqs.push(api.get("/admin/settings"));
           reqs.push(api.get("/admin/logs"));
         }
@@ -140,7 +140,7 @@ export default function Admin() {
         setStats(statsData);
         setUsers(nextUsers);
         setFees(Array.isArray(res[2]?.data) ? res[2].data : []);
-        setWithdrawals(isSuperAdmin && Array.isArray(res[3]?.data) ? res[3].data : []);
+        setWithdrawals(Array.isArray(res[3]?.data) ? res[3].data : []);
         setSettings(isSuperAdmin ? (res[4]?.data || null) : (statsData?.settings || null));
         setLogs(isSuperAdmin && Array.isArray(res[5]?.data) ? res[5].data : []);
 
@@ -406,24 +406,18 @@ export default function Admin() {
                   ? "إدارة التحويلات البنكية السعودية ورسوم وأرصدة SAR وتفعيل التبديل للمستخدمين"
                   : "تحكّم كامل بجميع المستخدمين وأرصدة التداول وطلبات سحب الأرباح في منصة AuraX"
                 : isSarMode
-                ? "إدارة حسابات البنوك السعودية ورسوم وأرصدة SAR للمستخدمين المسجلين عبر إحالتك فقط"
-                : "إدارة المستخدمين المسجلين عبر رابط إحالتك فقط"}
+                ? "إدارة حسابات البنوك السعودية ورسوم وأرصدة SAR وطلبات السحب للمستخدمين المسجلين عبر إحالتك فقط"
+                : "إدارة المستخدمين وطلبات السحب والإيداع للمسجلين عبر رابط إحالتك فقط"}
             </p>
           </div>
         </div>
 
         {tab === "overview" && stats && (
-          <div
-            className={`grid sm:grid-cols-2 ${
-              isSuperAdmin ? "lg:grid-cols-5" : "lg:grid-cols-4"
-            } gap-4`}
-          >
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
             {[
               ["إجمالي المستخدمين", stats.total_users],
               ["حسابات مفعّلة", stats.verified_users],
-              ...(isSuperAdmin
-                ? [["طلبات سحب أرباح معلّقة", stats.pending_withdrawals ?? pendingWithdrawalsCount]]
-                : []),
+              ["طلبات سحب معلّقة", stats.pending_withdrawals ?? pendingWithdrawalsCount],
               ["طلبات رسوم معلّقة", stats.pending_fees],
               [
                 isSarMode ? "إجمالي أرصدة SAR" : "إجمالي الأوامر",
@@ -593,7 +587,7 @@ export default function Admin() {
           </>
         )}
 
-        {tab === "withdrawals" && isSuperAdmin && (
+        {tab === "withdrawals" && (
           <WithdrawalsPanel
             withdrawals={withdrawals}
             isSuperAdmin={isSuperAdmin}
@@ -790,9 +784,9 @@ function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, onReload 
         <div className="flex items-center gap-1.5 flex-wrap">
           {[
             ["all", `الكل (${withdrawals.length})`],
-            ["pending", `قيد المراجعة (${withdrawals.filter((w) => w.status === "pending").length})`],
-            ["completed", "مكتملة"],
-            ["rejected", "مرفوضة"],
+            ["pending", `قيد المعالجة (${withdrawals.filter((w) => w.status === "pending").length})`],
+            ["completed", "مكتمل"],
+            ["rejected", "مرفوض"],
           ].map(([id, label]) => (
             <button
               key={id}
@@ -841,14 +835,17 @@ function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, onReload 
                     className={`px-2.5 py-1 rounded-lg font-bold ${
                       w.status === "completed"
                         ? "bg-[var(--ax-green)]/15 text-green"
-                        : w.status === "rejected"
+                        : w.status === "rejected" || w.status === "cancelled"
                         ? "bg-[var(--ax-red)]/15 text-red"
                         : "bg-[var(--ax-amber)]/15 text-[var(--ax-amber)]"
                     }`}
                   >
-                    {{ pending: "قيد المراجعة", completed: "تم التحويل", rejected: "مرفوض ومسترجع" }[
-                      w.status
-                    ] || w.status}
+                    {{
+                      pending: "قيد المعالجة",
+                      completed: "مكتمل",
+                      rejected: "مرفوض ومسترجع",
+                      cancelled: "ملغي بواسطة المستخدم",
+                    }[w.status] || w.status}
                   </span>
                 </div>
               </div>
@@ -903,7 +900,7 @@ function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, onReload 
                   <input
                     value={txInputs[w.id] || ""}
                     onChange={(e) => setTxInputs({ ...txInputs, [w.id]: e.target.value })}
-                    placeholder="أدخل رقم عملية البلوكشين TXID (اختياري)..."
+                    placeholder="اتركه فارغاً لتوليد TxID عشوائي تلقائياً أو أدخله يدوياً..."
                     className="flex-1 min-w-[200px] bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-xs mono outline-none focus:border-[var(--ax-cyan)]"
                   />
                   <button
@@ -913,12 +910,12 @@ function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, onReload 
                       handleProcess(
                         w,
                         { status: "completed", tx_hash: txInputs[w.id] || "" },
-                        "تم تأكيد تحويل الأرباح للمستخدم"
+                        "تم تفعيل السحب كـ مكتمل وإرسال الإيصال للمستخدم"
                       )
                     }
                     className="px-3.5 py-2 rounded-xl bg-[var(--ax-green)] text-[#041016] font-extrabold disabled:opacity-60"
                   >
-                    تأكيد الإرسال
+                    {busyId === w.id ? "جارٍ التنفيذ…" : "تفعيل كمكتمل ✓"}
                   </button>
                   {isSuperAdmin && mexcConfigured && !isBank && (
                     <button
@@ -943,7 +940,7 @@ function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, onReload 
                       handleProcess(
                         w,
                         { status: "rejected", admin_note: "تم الرفض وإعادة الرصيد" },
-                        "تم رفض الطلب وإرجاع الأرباح لحساب المستخدم"
+                        "تم رفض الطلب وإرجاع الرصيد لحساب المستخدم"
                       )
                     }
                     className="px-3.5 py-2 rounded-xl bg-[var(--ax-red)] text-white font-extrabold disabled:opacity-60"
@@ -1492,6 +1489,7 @@ function UserDrawer({
 
   const [addCur, setAddCur] = useState(adminMode === "sar" ? "SAR" : "USDT");
   const [addAmt, setAddAmt] = useState("");
+  const [addNet, setAddNet] = useState("BEP20");
   const [addBalanceType, setAddBalanceType] = useState("trading");
   const [addBalanceWallet, setAddBalanceWallet] = useState("spot");
   const [setProfitAmt, setSetProfitAmt] = useState("");
@@ -1580,16 +1578,18 @@ function UserDrawer({
           add_balance_amount: amt,
           add_balance_type: addBalanceType,
           add_balance_wallet: addBalanceWallet,
+          add_balance_network: addNet,
         }
       : {
           add_balance_currency: curCode,
           add_balance_amount: amt,
+          add_balance_network: addNet,
         };
     const typeLabel =
-      addBalanceType === "withdrawable" ? "أرباح قابلة للسحب" : "رصيد تداول (غير قابل للسحب)";
+      addBalanceType === "withdrawable" ? "أرباح قابلة للسحب" : "رصيد تداول";
     const noteMsg = isSuperAdmin
-      ? `تم إضافة ${amt} ${curCode} كـ ${typeLabel}`
-      : `تم إضافة رصيد ${curCode}`;
+      ? `تم إيداع ${amt} ${curCode} (${typeLabel}) وإصدار إيصال الإيداع للمستخدم`
+      : `تم إيداع ${amt} ${curCode} وإصدار إيصال الإيداع للمستخدم`;
     const updated = await patch(payload, noteMsg, { balances: nextBalances });
     if (updated && onClose) {
       onClose();
@@ -2025,6 +2025,22 @@ function UserDrawer({
                   </Field>
                 </div>
               )}
+
+              <div className="mb-2.5">
+                <Field label="شبكة إيصال الإيداع (تظهر في سجل وتفاصيل الإيداع)">
+                  <select
+                    value={addNet}
+                    onChange={(e) => setAddNet(e.target.value)}
+                    className={inputCls}
+                  >
+                    {networksList.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
 
               <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
                 <Field label="العملة">

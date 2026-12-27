@@ -631,6 +631,7 @@ export default function Home() {
   // Live sockets & polling lifecycle
   useEffect(() => {
     mountedRef.current = true;
+    const flashTimers = flashClearTimersRef.current;
     refreshAll();
 
     const fastTickTimer = window.setInterval(syncMexcFastTickers, 4000);
@@ -715,7 +716,7 @@ export default function Home() {
       if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
       if (reconnectBinanceRef.current) window.clearTimeout(reconnectBinanceRef.current);
       if (reconnectBackendRef.current) window.clearTimeout(reconnectBackendRef.current);
-      Object.values(flashClearTimersRef.current).forEach((id) => window.clearTimeout(id));
+      Object.values(flashTimers).forEach((id) => window.clearTimeout(id));
       if (binanceWsRef.current) {
         binanceWsRef.current.onclose = null;
         binanceWsRef.current.close();

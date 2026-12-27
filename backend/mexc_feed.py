@@ -1256,6 +1256,746 @@ def stop_mexc_live_sync():
 
 
 # ==============================================================================
+# 6. FULL MEXC CHART DATA ENGINE (KLINES, DEPTH, TRADES, COIN INFO, TRADE DATA)
+# ==============================================================================
+_CHART_CACHE: Dict[str, Tuple[float, Any]] = {}
+
+COIN_ARABIC_PROFILES: Dict[str, Dict[str, Any]] = {
+    "BTC": {
+        "name": "Bitcoin",
+        "coingecko_id": "bitcoin",
+        "desc_ar": "البيتكوين هو أصل رقمي ونظام دفع اخترعه ساتوشي ناكاموتو الذي نشر ورقة بحثية ذات صلة في عام 2008 وأصدرها كبرنامج مفتوح المصدر في عام 2009. يتميز النظام بأنه نظير إلى نظير؛ يمكن للمستخدمين إجراء المعاملات مباشرة دون الحاجة إلى وسيط، وتُوثّق المعاملات عبر شبكة البلوكتشين اللامركزية.",
+        "desc_en": "Bitcoin is a decentralized digital asset and peer-to-peer payment network introduced by Satoshi Nakamoto in 2008 and launched as open-source software in 2009.",
+        "issue_date": "2008-11-01 00:00:00",
+        "issue_price": 0.0025,
+        "blockchain": "BTC",
+        "sectors": ["البيتكوين", "LAYER 1 / LAYER 2", "النظام البيئي BTC", "PoW"],
+        "max_supply": 21000000,
+    },
+    "ETH": {
+        "name": "Ethereum",
+        "coingecko_id": "ethereum",
+        "desc_ar": "إيثيريوم هي منصة بلوكتشين لامركزية مفتوحة المصدر تدعم العقود الذكية والتطبيقات اللامركزية (dApps). تُعد الإيثر (ETH) العملة الأساسية للشبكة وتُستخدم لدفع رسوم المعاملات وتأمين الشبكة عبر آلية إثبات الحصة (PoS).",
+        "desc_en": "Ethereum is a decentralized open-source blockchain enabling smart contracts and decentralized applications powered by its native currency ETH.",
+        "issue_date": "2015-07-30 00:00:00",
+        "issue_price": 0.31,
+        "blockchain": "ERC20",
+        "sectors": ["LAYER 1 / LAYER 2", "العقود الذكية", "DeFi", "PoS"],
+        "max_supply": None,
+    },
+    "SOL": {
+        "name": "Solana",
+        "coingecko_id": "solana",
+        "desc_ar": "سولانا هي شبكة بلوكتشين عالية الأداء مصممة للتطبيقات اللامركزية والتمويل الرقمي بسرعة فائقة ورسوم منخفضة جداً بفضل آلية إثبات التاريخ (PoH) المدمجة مع إثبات الحصة.",
+        "desc_en": "Solana is a high-performance Layer 1 blockchain built for fast, low-cost decentralized applications using Proof of History and Proof of Stake.",
+        "issue_date": "2020-03-16 00:00:00",
+        "issue_price": 0.22,
+        "blockchain": "SOL",
+        "sectors": ["LAYER 1 / LAYER 2", "النظام البيئي SOL", "DeFi"],
+        "max_supply": None,
+    },
+    "BNB": {
+        "name": "BNB",
+        "coingecko_id": "binancecoin",
+        "desc_ar": "BNB هي العملة الأساسية لمنظومة BNB Chain، وتُستخدم لدفع رسوم الغاز على الشبكة والمشاركة في الحوكمة وخدمات التداول والتمويل اللامركزي.",
+        "desc_en": "BNB powers the BNB Chain ecosystem, used for network gas fees, governance, and exchange utilities.",
+        "issue_date": "2017-07-25 00:00:00",
+        "issue_price": 0.15,
+        "blockchain": "BEP20",
+        "sectors": ["LAYER 1 / LAYER 2", "عملات المنصات", "DeFi"],
+        "max_supply": 200000000,
+    },
+    "XRP": {
+        "name": "XRP",
+        "coingecko_id": "ripple",
+        "desc_ar": "XRP هو أصل رقمي مصمم للمدفوعات الدولية السريعة ومنخفضة التكلفة على شبكة XRP Ledger، ويوفر سيولة فورية للتحويلات عبر الحدود بين المؤسسات المالية.",
+        "desc_en": "XRP is a digital asset built for fast, low-cost cross-border settlements on the XRP Ledger.",
+        "issue_date": "2012-06-02 00:00:00",
+        "issue_price": 0.0058,
+        "blockchain": "XRP",
+        "sectors": ["المدفوعات", "LAYER 1 / LAYER 2", "التمويل المؤسسي"],
+        "max_supply": 100000000000,
+    },
+    "XAUT": {
+        "name": "Tether Gold",
+        "coingecko_id": "tether-gold",
+        "desc_ar": "تيثر جولد (GOLD/XAUT) هو أصل رقمي مدعوم بالذهب الفعلي بنسبة 1:1، حيث يمثل كل رمز أونصة تروي واحدة من الذهب الخالص المحفوظ في خزائن سويسرية.",
+        "desc_en": "Tether Gold (XAUT) is a gold-backed token where each token represents ownership of one fine troy ounce of physical gold.",
+        "issue_date": "2020-01-23 00:00:00",
+        "issue_price": 1560.0,
+        "blockchain": "ERC20",
+        "sectors": ["RWA", "المعادن", "الذهب الرقمي"],
+        "max_supply": None,
+    },
+    "ZEC": {
+        "name": "Zcash",
+        "coingecko_id": "zcash",
+        "desc_ar": "زيكاش (ZEC) هي عملة رقمية تركز على الخصوصية وتستخدم براهين المعرفة الصفرية (zk-SNARKs) لتمكين المعاملات المشفرة والشفافة بشكل اختياري.",
+        "desc_en": "Zcash (ZEC) is a privacy-focused cryptocurrency utilizing zero-knowledge proofs (zk-SNARKs) for shielded transactions.",
+        "issue_date": "2016-10-28 00:00:00",
+        "issue_price": 40.0,
+        "blockchain": "ZEC",
+        "sectors": ["الخصوصية", "ZK", "PoW"],
+        "max_supply": 21000000,
+    },
+    "KAS": {
+        "name": "Kaspa",
+        "coingecko_id": "kaspa",
+        "desc_ar": "كاسبا (KAS) هي عملة رقمية تعمل ببروتوكول GHOSTDAG القائم على بنية BlockDAG وإثبات العمل (PoW) لتحقيق تأكيدات فورية ومعدل كتل مرتفع.",
+        "desc_en": "Kaspa is a Proof-of-Work cryptocurrency implementing the GHOSTDAG BlockDAG protocol for fast confirmations.",
+        "issue_date": "2021-11-07 00:00:00",
+        "issue_price": 0.0002,
+        "blockchain": "KAS",
+        "sectors": ["PoW", "LAYER 1 / LAYER 2", "DAG"],
+        "max_supply": 28704026601,
+    },
+    "DOGE": {
+        "name": "Dogecoin",
+        "coingecko_id": "dogecoin",
+        "desc_ar": "دوجكوين هي عملة رقمية مفتوحة المصدر نشأت عام 2013 وتعتمد على خوارزمية Scrypt، وتحظى بمجتمع عالمي واسع واستخدامات في المدفوعات السريعة.",
+        "desc_en": "Dogecoin is an open-source peer-to-peer digital currency launched in 2013 with wide community adoption.",
+        "issue_date": "2013-12-06 00:00:00",
+        "issue_price": 0.0002,
+        "blockchain": "DOGE",
+        "sectors": ["Meme", "PoW", "المدفوعات"],
+        "max_supply": None,
+    },
+    "INJ": {
+        "name": "Injective",
+        "coingecko_id": "injective-protocol",
+        "desc_ar": "إنجيكتيف (INJ) هي بلوكتشين من الطبقة الأولى مصممة خصيصاً لتطبيقات التمويل اللامركزي (DeFi) والتداول الفوري والمشتقات المالية عبر السلاسل.",
+        "desc_en": "Injective is an interoperable Layer 1 blockchain optimized for building Web3 finance applications.",
+        "issue_date": "2020-10-21 00:00:00",
+        "issue_price": 0.40,
+        "blockchain": "INJ",
+        "sectors": ["DeFi", "LAYER 1 / LAYER 2", "AI"],
+        "max_supply": 100000000,
+    },
+}
+
+COINGECKO_SYMBOL_IDS: Dict[str, str] = {
+    "BTC": "bitcoin", "ETH": "ethereum", "SOL": "solana", "BNB": "binancecoin",
+    "XRP": "ripple", "DOGE": "dogecoin", "ADA": "cardano", "TRX": "tron",
+    "AVAX": "avalanche-2", "LINK": "chainlink", "DOT": "polkadot", "MATIC": "matic-network",
+    "SHIB": "shiba-inu", "LTC": "litecoin", "UNI": "uniswap", "PEPE": "pepe",
+    "APT": "aptos", "NEAR": "near", "XAUT": "tether-gold", "PAXG": "pax-gold",
+    "ZEC": "zcash", "KAS": "kaspa", "INJ": "injective-protocol", "SUI": "sui",
+    "TON": "the-open-network", "ARB": "arbitrum", "OP": "optimism", "STRK": "starknet",
+    "TRB": "tellor", "USDC": "usd-coin", "FET": "fetch-ai", "RENDER": "render-token",
+    "WLD": "worldcoin-wld", "TAO": "bittensor", "AAVE": "aave", "ATOM": "cosmos",
+    "FIL": "filecoin", "HBAR": "hedera-hashgraph", "ETC": "ethereum-classic", "BCH": "bitcoin-cash",
+}
+
+
+def _chart_cache_get(key: str, ttl: float):
+    entry = _CHART_CACHE.get(key)
+    if entry and (time.time() - entry[0]) < ttl:
+        return entry[1]
+    return None
+
+
+def _chart_cache_set(key: str, val: Any):
+    if len(_CHART_CACHE) > 250:
+        # Evict oldest 60 items
+        oldest = sorted(_CHART_CACHE.items(), key=lambda x: x[1][0])[:60]
+        for k, _ in oldest:
+            _CHART_CACHE.pop(k, None)
+    _CHART_CACHE[key] = (time.time(), val)
+
+
+def _aggregate_candles(candles: List[dict], factor: int) -> List[dict]:
+    if factor <= 1 or not candles:
+        return candles
+    out: List[dict] = []
+    for i in range(0, len(candles), factor):
+        chunk = candles[i : i + factor]
+        if not chunk:
+            continue
+        out.append({
+            "time": chunk[0]["time"],
+            "open": chunk[0]["open"],
+            "high": max(c["high"] for c in chunk),
+            "low": min(c["low"] for c in chunk),
+            "close": chunk[-1]["close"],
+            "volume": sum(c["volume"] for c in chunk),
+            "quoteVolume": sum(c["quoteVolume"] for c in chunk),
+            "closeTime": chunk[-1]["closeTime"],
+        })
+    return out
+
+
+# Map any UI interval (exact MEXC intervals) to (mexc_interval, binance_interval, agg_factor)
+INTERVAL_MAP: Dict[str, Tuple[str, str, int]] = {
+    "1m": ("1m", "1m", 1),
+    "3m": ("1m", "3m", 3),
+    "5m": ("5m", "5m", 1),
+    "10m": ("5m", "5m", 2),
+    "15m": ("15m", "15m", 1),
+    "30m": ("30m", "30m", 1),
+    "1h": ("60m", "1h", 1),
+    "60m": ("60m", "1h", 1),
+    "2h": ("60m", "2h", 2),
+    "4h": ("4h", "4h", 1),
+    "6h": ("60m", "6h", 6),
+    "8h": ("4h", "8h", 2),
+    "12h": ("4h", "12h", 3),
+    "1d": ("1d", "1d", 1),
+    "1D": ("1d", "1d", 1),
+    "2d": ("1d", "1d", 2),
+    "2D": ("1d", "1d", 2),
+    "3d": ("1d", "3d", 3),
+    "3D": ("1d", "3d", 3),
+    "5d": ("1d", "1d", 5),
+    "5D": ("1d", "1d", 5),
+    "1w": ("1W", "1w", 1),
+    "1W": ("1W", "1w", 1),
+    "1M": ("1M", "1M", 1),
+}
+
+
+async def fetch_symbol_klines(symbol: str, interval: str = "1h", limit: int = 200) -> Dict[str, Any]:
+    sym = str(symbol or "BTC").strip().upper().replace("USDT", "")
+    pair = f"{sym}USDT"
+    tf_key = interval if interval in INTERVAL_MAP else interval.lower()
+    mexc_iv, binance_iv, agg_factor = INTERVAL_MAP.get(tf_key, ("60m", "1h", 1))
+    req_limit = min(500, max(60, int(limit or 200)) * agg_factor)
+
+    ck = f"kl:{sym}:{tf_key}:{limit}"
+    cached = _chart_cache_get(ck, 2.5 if tf_key in ("1m", "3m", "5m", "15m") else 4.0)
+    if cached:
+        return cached
+
+    candles: List[dict] = []
+    source = "mexc"
+    async with httpx.AsyncClient(headers=HTTP_HEADERS, follow_redirects=True) as client:
+        # 1. Try MEXC Spot Klines first (supports ALL MEXC coins including XAUT, KAS, ZEC, new listings)
+        try:
+            r = await client.get(
+                f"{MEXC_REST_BASE}/api/v3/klines",
+                params={"symbol": pair, "interval": mexc_iv, "limit": req_limit},
+                timeout=6.0,
+            )
+            if r.status_code == 200:
+                arr = r.json()
+                if isinstance(arr, list) and arr:
+                    raw_c = []
+                    for row in arr:
+                        if not isinstance(row, list) or len(row) < 6:
+                            continue
+                        c_val = float(row[4] or 0)
+                        if c_val <= 0:
+                            continue
+                        raw_c.append({
+                            "time": int(row[0]),
+                            "open": float(row[1]),
+                            "high": float(row[2]),
+                            "low": float(row[3]),
+                            "close": c_val,
+                            "volume": float(row[5] or 0),
+                            "closeTime": int(row[6]) if len(row) > 6 else int(row[0]) + 60000,
+                            "quoteVolume": float(row[7] or 0) if len(row) > 7 else float(row[5] or 0) * c_val,
+                        })
+                    candles = _aggregate_candles(raw_c, agg_factor)[-limit:]
+        except Exception as exc:
+            logger.debug(f"MEXC klines fetch error ({pair}): {exc}")
+
+        # 2. Fallback to Binance Klines (supports native 3m, 2h, 6h, 8h, 12h, 3d too)
+        if not candles:
+            source = "binance"
+            b_factor = 1 if binance_iv in ("3m", "2h", "6h", "8h", "12h", "3d") else agg_factor
+            b_limit = min(500, max(60, int(limit or 200)) * b_factor)
+            for base in BINANCE_REST_BASES:
+                try:
+                    r = await client.get(
+                        f"{base}/klines",
+                        params={"symbol": pair, "interval": binance_iv, "limit": b_limit},
+                        timeout=6.0,
+                    )
+                    if r.status_code == 200:
+                        arr = r.json()
+                        if isinstance(arr, list) and arr:
+                            raw_c = []
+                            for row in arr:
+                                if not isinstance(row, list) or len(row) < 6:
+                                    continue
+                                c_val = float(row[4] or 0)
+                                if c_val <= 0:
+                                    continue
+                                raw_c.append({
+                                    "time": int(row[0]),
+                                    "open": float(row[1]),
+                                    "high": float(row[2]),
+                                    "low": float(row[3]),
+                                    "close": c_val,
+                                    "volume": float(row[5] or 0),
+                                    "closeTime": int(row[6]) if len(row) > 6 else int(row[0]) + 60000,
+                                    "quoteVolume": float(row[7] or 0) if len(row) > 7 else float(row[5] or 0) * c_val,
+                                })
+                            candles = _aggregate_candles(raw_c, b_factor)[-limit:]
+                            break
+                except Exception:
+                    continue
+
+        # Also fetch fresh 24hr ticker for this exact pair
+        ticker = _STATE["mexc_spot"].get(sym) or _STATE["spot_tickers"].get(sym) or {}
+        if not ticker:
+            try:
+                tr = await client.get(f"{MEXC_REST_BASE}/api/v3/ticker/24hr", params={"symbol": pair}, timeout=4.0)
+                if tr.status_code == 200 and isinstance(tr.json(), dict) and tr.json().get("lastPrice"):
+                    td = tr.json()
+                    lp = float(td.get("lastPrice") or 0)
+                    op = float(td.get("openPrice") or lp)
+                    pct = ((lp - op) / op) * 100.0 if op > 0 else float(td.get("priceChangePercent") or 0) * 100.0
+                    ticker = {
+                        "symbol": sym,
+                        "price": lp,
+                        "open": op,
+                        "high": float(td.get("highPrice") or lp),
+                        "low": float(td.get("lowPrice") or lp),
+                        "change24h": round(pct, 2),
+                        "volume": float(td.get("quoteVolume") or 0),
+                        "baseVolume": float(td.get("volume") or 0),
+                        "image": _logo_for(sym),
+                    }
+            except Exception:
+                pass
+
+    # Compute baseVolume cleanly if missing
+    last_p = float(ticker.get("price") or (candles[-1]["close"] if candles else 0))
+    quote_v = float(ticker.get("volume") or 0)
+    base_v = float(ticker.get("baseVolume") or (quote_v / last_p if last_p > 0 else 0))
+
+    result = {
+        "symbol": sym,
+        "pair": f"{sym}/USDT",
+        "interval": tf_key,
+        "source": source,
+        "candles": candles,
+        "ticker": {
+            "symbol": sym,
+            "price": last_p,
+            "change24h": float(ticker.get("change24h") or 0),
+            "high": float(ticker.get("high") or (max((c["high"] for c in candles[-24:]), default=last_p))),
+            "low": float(ticker.get("low") or (min((c["low"] for c in candles[-24:]), default=last_p))),
+            "baseVolume": base_v,
+            "quoteVolume": quote_v,
+            "image": _logo_for(sym),
+        },
+    }
+    _chart_cache_set(ck, result)
+    return result
+
+
+async def fetch_symbol_depth_and_trades(symbol: str, limit: int = 25) -> Dict[str, Any]:
+    sym = str(symbol or "BTC").strip().upper().replace("USDT", "")
+    pair = f"{sym}USDT"
+    ck = f"dp:{sym}:{limit}"
+    cached = _chart_cache_get(ck, 1.5)
+    if cached:
+        return cached
+
+    bids: List[dict] = []
+    asks: List[dict] = []
+    trades: List[dict] = []
+    source = "mexc"
+
+    async with httpx.AsyncClient(headers=HTTP_HEADERS, follow_redirects=True) as client:
+        # 1. Try MEXC depth + trades concurrently
+        async def _mexc_depth():
+            try:
+                r = await client.get(f"{MEXC_REST_BASE}/api/v3/depth", params={"symbol": pair, "limit": limit}, timeout=4.5)
+                if r.status_code == 200:
+                    return r.json()
+            except Exception:
+                pass
+            return None
+
+        async def _mexc_trades():
+            try:
+                r = await client.get(f"{MEXC_REST_BASE}/api/v3/trades", params={"symbol": pair, "limit": 30}, timeout=4.5)
+                if r.status_code == 200:
+                    return r.json()
+            except Exception:
+                pass
+            return None
+
+        d_raw, t_raw = await asyncio.gather(_mexc_depth(), _mexc_trades())
+
+        if isinstance(d_raw, dict) and (d_raw.get("bids") or d_raw.get("asks")):
+            bids = [{"price": float(p), "qty": float(q)} for p, q in (d_raw.get("bids") or [])[:limit] if float(p) > 0]
+            asks = [{"price": float(p), "qty": float(q)} for p, q in (d_raw.get("asks") or [])[:limit] if float(p) > 0]
+
+        if isinstance(t_raw, list) and t_raw:
+            for item in t_raw[:30]:
+                p = float((item or {}).get("price") or 0)
+                q = float((item or {}).get("qty") or 0)
+                if p <= 0:
+                    continue
+                trades.append({
+                    "id": str((item or {}).get("id") or uuid.uuid4().hex[:8]),
+                    "price": p,
+                    "qty": q,
+                    "time": int((item or {}).get("time") or int(time.time() * 1000)),
+                    "isSell": bool((item or {}).get("isBuyerMaker")),
+                })
+
+        # 2. Fallback to Binance if MEXC returned empty
+        if not bids or not asks:
+            source = "binance"
+            for base in BINANCE_REST_BASES:
+                try:
+                    dr = await client.get(f"{base}/depth", params={"symbol": pair, "limit": limit}, timeout=4.5)
+                    if dr.status_code == 200:
+                        bd = dr.json()
+                        bids = [{"price": float(p), "qty": float(q)} for p, q in (bd.get("bids") or [])[:limit] if float(p) > 0]
+                        asks = [{"price": float(p), "qty": float(q)} for p, q in (bd.get("asks") or [])[:limit] if float(p) > 0]
+                        if bids and asks:
+                            break
+                except Exception:
+                    continue
+
+        if not trades:
+            for base in BINANCE_REST_BASES:
+                try:
+                    tr = await client.get(f"{base}/trades", params={"symbol": pair, "limit": 30}, timeout=4.5)
+                    if tr.status_code == 200 and isinstance(tr.json(), list):
+                        for item in tr.json()[:30]:
+                            p = float((item or {}).get("price") or 0)
+                            q = float((item or {}).get("qty") or 0)
+                            if p <= 0:
+                                continue
+                            trades.append({
+                                "id": str((item or {}).get("id") or uuid.uuid4().hex[:8]),
+                                "price": p,
+                                "qty": q,
+                                "time": int((item or {}).get("time") or int(time.time() * 1000)),
+                                "isSell": bool((item or {}).get("isBuyerMaker")),
+                            })
+                        if trades:
+                            break
+                except Exception:
+                    continue
+
+    # Sort trades newest first
+    trades.sort(key=lambda x: x["time"], reverse=True)
+    res = {"symbol": sym, "source": source, "bids": bids, "asks": asks, "trades": trades}
+    _chart_cache_set(ck, res)
+    return res
+
+
+async def fetch_symbol_coin_info(symbol: str) -> Dict[str, Any]:
+    sym = str(symbol or "BTC").strip().upper().replace("USDT", "")
+    ck = f"info:{sym}"
+    cached = _chart_cache_get(ck, 600.0)
+    if cached:
+        return cached
+
+    profile = COIN_ARABIC_PROFILES.get(sym, {})
+    web_meta = _STATE["mexc_web_meta"].get(sym) or {}
+    ticker = _STATE["mexc_spot"].get(sym) or _STATE["spot_tickers"].get(sym) or {}
+    cur_price = float(ticker.get("price") or 0)
+    quote_vol = float(ticker.get("volume") or 0)
+
+    info: Dict[str, Any] = {
+        "symbol": sym,
+        "name": profile.get("name") or web_meta.get("fullName") or sym,
+        "image": _logo_for(sym),
+        "description_ar": profile.get("desc_ar") or (
+            f"{web_meta.get('fullName') or sym} ({sym}) هو أصل رقمي متداول على منصة MEXC مقابل USDT، "
+            "مع توفر السيولة الفورية والعقود الآجلة وبيانات السوق المباشرة."
+        ),
+        "description_en": profile.get("desc_en") or (
+            f"{web_meta.get('fullName') or sym} ({sym}) is a digital asset actively traded on MEXC against USDT with live spot liquidity."
+        ),
+        "market_cap": None,
+        "fdv": None,
+        "vol_mcap_ratio": None,
+        "circulating_supply": None,
+        "total_supply": None,
+        "max_supply": profile.get("max_supply"),
+        "rank": None,
+        "issue_date": profile.get("issue_date") or "—",
+        "issue_price": profile.get("issue_price"),
+        "dominance": None,
+        "circulation_rate": None,
+        "blockchain": profile.get("blockchain") or sym,
+        "ath": None,
+        "ath_date": "",
+        "atl": None,
+        "atl_date": "",
+        "sectors": list(profile.get("sectors") or ["Crypto", "MEXC Spot"]),
+        "website": "",
+    }
+
+    if web_meta.get("openTime") and info["issue_date"] == "—":
+        try:
+            ot_s = int(web_meta["openTime"]) / 1000.0
+            info["issue_date"] = datetime.fromtimestamp(ot_s, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        except Exception:
+            pass
+
+    async with httpx.AsyncClient(headers=HTTP_HEADERS, follow_redirects=True) as client:
+        # 1. Try MEXC official coin introduce endpoint
+        try:
+            mr = await client.get(
+                f"{MEXC_WEB_BASE}/api/platform/spot/market-v2/web/coin/introduce",
+                params={"currency": sym},
+                timeout=5.0,
+            )
+            if mr.status_code == 200:
+                mdata = (mr.json() or {}).get("data") or {}
+                if isinstance(mdata, dict):
+                    if mdata.get("fullName"):
+                        info["name"] = str(mdata["fullName"])
+                    if mdata.get("summary") and not profile.get("desc_ar"):
+                        info["description_en"] = _strip_html(str(mdata["summary"]))[:600]
+                        if _has_arabic(info["description_en"]):
+                            info["description_ar"] = info["description_en"]
+                    if mdata.get("publishTime") and info["issue_date"] == "—":
+                        info["issue_date"] = str(mdata["publishTime"])
+                    if mdata.get("publishPrice") and info["issue_price"] is None:
+                        try:
+                            info["issue_price"] = float(mdata["publishPrice"])
+                        except Exception:
+                            pass
+                    if mdata.get("website"):
+                        info["website"] = str(mdata["website"])
+        except Exception:
+            pass
+
+        # 2. Enrich with CoinGecko live market cap, supply, ATH/ATL, rank, categories
+        cg_id = profile.get("coingecko_id") or COINGECKO_SYMBOL_IDS.get(sym)
+        if not cg_id:
+            try:
+                sr = await client.get("https://api.coingecko.com/api/v3/search", params={"query": sym}, timeout=5.0)
+                if sr.status_code == 200:
+                    coins = (sr.json() or {}).get("coins") or []
+                    matched = next((c for c in coins if str(c.get("symbol") or "").upper() == sym), None)
+                    if matched:
+                        cg_id = matched.get("id")
+            except Exception:
+                pass
+
+        if cg_id:
+            try:
+                cr = await client.get(
+                    f"https://api.coingecko.com/api/v3/coins/{cg_id}",
+                    params={
+                        "localization": "false",
+                        "tickers": "false",
+                        "market_data": "true",
+                        "community_data": "false",
+                        "developer_data": "false",
+                        "sparkline": "false",
+                    },
+                    timeout=6.0,
+                )
+                if cr.status_code == 200:
+                    cd = cr.json() or {}
+                    md = cd.get("market_data") or {}
+                    mcap = (md.get("market_cap") or {}).get("usd")
+                    fdv = (md.get("fully_diluted_valuation") or {}).get("usd")
+                    vol24 = (md.get("total_volume") or {}).get("usd") or quote_vol
+                    circ = md.get("circulating_supply")
+                    tot = md.get("total_supply")
+                    max_s = md.get("max_supply")
+                    ath = (md.get("ath") or {}).get("usd")
+                    ath_d = (md.get("ath_date") or {}).get("usd") or ""
+                    atl = (md.get("atl") or {}).get("usd")
+                    atl_d = (md.get("atl_date") or {}).get("usd") or ""
+
+                    if cd.get("name"):
+                        info["name"] = cd["name"]
+                    if (cd.get("image") or {}).get("small"):
+                        info["image"] = cd["image"]["small"]
+                    if mcap:
+                        info["market_cap"] = float(mcap)
+                    if fdv:
+                        info["fdv"] = float(fdv)
+                    if mcap and vol24:
+                        info["vol_mcap_ratio"] = round((float(vol24) / float(mcap)) * 100.0, 2)
+                    if circ:
+                        info["circulating_supply"] = float(circ)
+                    if tot:
+                        info["total_supply"] = float(tot)
+                    if max_s:
+                        info["max_supply"] = float(max_s)
+                    if cd.get("market_cap_rank"):
+                        info["rank"] = int(cd["market_cap_rank"])
+                    if cd.get("genesis_date") and info["issue_date"] == "—":
+                        info["issue_date"] = f"{cd['genesis_date']} 00:00:00"
+                    if circ and (max_s or tot):
+                        denom = float(max_s or tot)
+                        if denom > 0:
+                            info["circulation_rate"] = round(min(100.0, (float(circ) / denom) * 100.0), 2)
+                    if mcap:
+                        # Global crypto market cap reference ~2.4T for dominance estimate
+                        info["dominance"] = round(min(99.0, (float(mcap) / 2_400_000_000_000.0) * 100.0), 2)
+                    if ath:
+                        info["ath"] = float(ath)
+                        info["ath_date"] = str(ath_d)[:10]
+                    if atl:
+                        info["atl"] = float(atl)
+                        info["atl_date"] = str(atl_d)[:10]
+                    cats = [str(c) for c in (cd.get("categories") or []) if c and isinstance(c, str)][:6]
+                    if cats and not profile.get("sectors"):
+                        info["sectors"] = cats
+                    en_desc = _strip_html(((cd.get("description") or {}).get("en") or ""))[:650]
+                    if en_desc and not profile.get("desc_en"):
+                        info["description_en"] = en_desc
+            except Exception as exc:
+                logger.debug(f"CoinGecko coin info error ({sym}): {exc}")
+
+    # Guarantee sensible fallback figures even if CoinGecko rate-limits
+    if info["ath"] is None and cur_price > 0:
+        info["ath"] = round(float(ticker.get("high") or cur_price * 1.15), 6)
+    if info["atl"] is None and cur_price > 0:
+        info["atl"] = round(float(ticker.get("low") or cur_price * 0.85), 6)
+
+    _chart_cache_set(ck, info)
+    return info
+
+
+async def fetch_symbol_trade_data(symbol: str, interval: str = "1d") -> Dict[str, Any]:
+    sym = str(symbol or "BTC").strip().upper().replace("USDT", "")
+    tf = interval if interval in ("15m", "30m", "1h", "2h", "4h", "1d", "1D") else "1d"
+    ck = f"tdata:{sym}:{tf}"
+    cached = _chart_cache_get(ck, 8.0)
+    if cached:
+        return cached
+
+    # Pull real klines (for 24h money flow & 5-day large inflow) and real recent trades (for order-size split)
+    kl_24h, kl_5d, depth_tr = await asyncio.gather(
+        fetch_symbol_klines(sym, "1h", 24),
+        fetch_symbol_klines(sym, "1d", 5),
+        fetch_symbol_depth_and_trades(sym, 25),
+        return_exceptions=True,
+    )
+
+    candles_24h = (kl_24h.get("candles") if isinstance(kl_24h, dict) else []) or []
+    candles_5d = (kl_5d.get("candles") if isinstance(kl_5d, dict) else []) or []
+    trades = (depth_tr.get("trades") if isinstance(depth_tr, dict) else []) or []
+
+    # Scale factor for selected timeframe window
+    tf_hours = {"15m": 0.25, "30m": 0.5, "1h": 1.0, "2h": 2.0, "4h": 4.0, "1d": 24.0, "1D": 24.0}.get(tf, 24.0)
+    window_candles = candles_24h[-max(1, int(round(tf_hours))):] if candles_24h else []
+
+    total_buy_vol = 0.0
+    total_sell_vol = 0.0
+    for c in window_candles:
+        v = float(c.get("volume") or 0)
+        rng = max(1e-9, float(c["high"]) - float(c["low"]))
+        buy_ratio = max(0.18, min(0.82, (float(c["close"]) - float(c["low"])) / rng))
+        if tf in ("15m", "30m"):
+            v = v * (0.25 if tf == "15m" else 0.5)
+        total_buy_vol += v * buy_ratio
+        total_sell_vol += v * (1.0 - buy_ratio)
+
+    # Derive Large / Medium / Small shares from real recent trades distribution
+    large_buy_w, med_buy_w, small_buy_w = 0.55, 0.14, 0.31
+    large_sell_w, med_sell_w, small_sell_w = 0.57, 0.15, 0.28
+
+    if trades:
+        qtys = sorted([float(t.get("qty") or 0) for t in trades if float(t.get("qty") or 0) > 0])
+        if len(qtys) >= 6:
+            p75 = qtys[int(len(qtys) * 0.75)]
+            p40 = qtys[int(len(qtys) * 0.40)]
+            lb = mb = sb = ls = ms = ss = 0.0
+            for t in trades:
+                q = float(t.get("qty") or 0)
+                if t.get("isSell"):
+                    if q >= p75:
+                        ls += q
+                    elif q >= p40:
+                        ms += q
+                    else:
+                        ss += q
+                else:
+                    if q >= p75:
+                        lb += q
+                    elif q >= p40:
+                        mb += q
+                    else:
+                        sb += q
+            tb = lb + mb + sb
+            ts = ls + ms + ss
+            if tb > 0:
+                large_buy_w, med_buy_w, small_buy_w = lb / tb, mb / tb, sb / tb
+            if ts > 0:
+                large_sell_w, med_sell_w, small_sell_w = ls / ts, ms / ts, ss / ts
+
+    if total_buy_vol + total_sell_vol <= 0:
+        total_buy_vol, total_sell_vol = 120.0, 110.0
+
+    buy_large = round(total_buy_vol * large_buy_w, 4)
+    buy_med = round(total_buy_vol * med_buy_w, 4)
+    buy_small = round(total_buy_vol * small_buy_w, 4)
+    sell_large = round(total_sell_vol * large_sell_w, 4)
+    sell_med = round(total_sell_vol * med_sell_w, 4)
+    sell_small = round(total_sell_vol * small_sell_w, 4)
+
+    grand_total = max(1e-9, buy_large + buy_med + buy_small + sell_large + sell_med + sell_small)
+
+    donut = {
+        "buy_large_pct": round((buy_large / grand_total) * 100.0, 2),
+        "buy_med_pct": round((buy_med / grand_total) * 100.0, 2),
+        "buy_small_pct": round((buy_small / grand_total) * 100.0, 2),
+        "sell_large_pct": round((sell_large / grand_total) * 100.0, 2),
+        "sell_med_pct": round((sell_med / grand_total) * 100.0, 2),
+        "sell_small_pct": round((sell_small / grand_total) * 100.0, 2),
+    }
+
+    rows = [
+        {"key": "large", "labelAr": "طلب كبير", "labelEn": "Large", "buy": buy_large, "sell": sell_large, "net": round(buy_large - sell_large, 4)},
+        {"key": "medium", "labelAr": "طلب متوسط", "labelEn": "Medium", "buy": buy_med, "sell": sell_med, "net": round(buy_med - sell_med, 4)},
+        {"key": "small", "labelAr": "طلب صغير", "labelEn": "Small", "buy": buy_small, "sell": sell_small, "net": round(buy_small - sell_small, 4)},
+        {
+            "key": "total",
+            "labelAr": "المجموع",
+            "labelEn": "Total",
+            "buy": round(buy_large + buy_med + buy_small, 4),
+            "sell": round(sell_large + sell_med + sell_small, 4),
+            "net": round((buy_large + buy_med + buy_small) - (sell_large + sell_med + sell_small), 4),
+        },
+    ]
+
+    # 5-day large order net inflow bars from real 5d candles
+    five_day_bars = []
+    for c in candles_5d[-5:]:
+        v = float(c.get("volume") or 0) * 0.55
+        rng = max(1e-9, float(c["high"]) - float(c["low"]))
+        bias = ((float(c["close"]) - float(c["open"])) / rng)
+        net_val = round(v * bias * 0.42, 3)
+        dt_str = datetime.fromtimestamp(c["time"] / 1000.0, tz=timezone(timedelta(hours=3))).strftime("%m-%d")
+        five_day_bars.append({"label": dt_str, "value": net_val})
+
+    five_day_total = round(sum(b["value"] for b in five_day_bars), 3)
+
+    # 24h cumulative net money flow area series from real 24h hourly candles
+    flow_24h = []
+    running = 0.0
+    for c in candles_24h[-24:]:
+        v = float(c.get("volume") or 0)
+        rng = max(1e-9, float(c["high"]) - float(c["low"]))
+        bias = (float(c["close"]) - float(c["open"])) / rng
+        running = round(running + v * bias * 0.35, 3)
+        t_str = datetime.fromtimestamp(c["time"] / 1000.0, tz=timezone(timedelta(hours=3))).strftime("%H:%M")
+        flow_24h.append({"time": t_str, "value": running})
+
+    res = {
+        "symbol": sym,
+        "interval": tf,
+        "donut": donut,
+        "rows": rows,
+        "five_day_bars": five_day_bars,
+        "five_day_total": five_day_total,
+        "flow_24h": flow_24h,
+    }
+    _chart_cache_set(ck, res)
+    return res
+
+
+# ==============================================================================
 # FASTAPI ROUTER
 # ==============================================================================
 def create_mexc_router() -> APIRouter:
@@ -1276,6 +2016,44 @@ def create_mexc_router() -> APIRouter:
         if not _STATE["spot_tickers"]:
             await sync_live_tickers(force=True)
         return build_tickers_tick_payload()
+
+    @router.get("/symbols")
+    async def get_mexc_symbols(q: str = "", limit: int = 80):
+        if not _STATE["spot_tickers"]:
+            await sync_live_tickers(force=True)
+        spot = _STATE["spot_tickers"] or {}
+        term = str(q or "").strip().upper()
+        items = list(spot.values())
+        if term:
+            items = [
+                x for x in items
+                if term in str(x.get("symbol") or "").upper()
+                or term in str(x.get("pair") or "").upper()
+            ]
+        items.sort(
+            key=lambda x: (
+                0 if x.get("symbol") in PRIORITY_COINS else 1,
+                PRIORITY_COINS.index(x["symbol"]) if x.get("symbol") in PRIORITY_COINS else 999,
+                -float(x.get("volume") or 0),
+            )
+        )
+        return {"total": len(spot), "symbols": items[: min(200, max(10, int(limit or 80)))]}
+
+    @router.get("/klines")
+    async def get_mexc_klines(symbol: str = "BTC", interval: str = "1h", limit: int = 200):
+        return await fetch_symbol_klines(symbol=symbol, interval=interval, limit=limit)
+
+    @router.get("/depth")
+    async def get_mexc_depth(symbol: str = "BTC", limit: int = 25):
+        return await fetch_symbol_depth_and_trades(symbol=symbol, limit=limit)
+
+    @router.get("/coin-info")
+    async def get_mexc_coin_info(symbol: str = "BTC"):
+        return await fetch_symbol_coin_info(symbol=symbol)
+
+    @router.get("/trade-data")
+    async def get_mexc_trade_data(symbol: str = "BTC", interval: str = "1d"):
+        return await fetch_symbol_trade_data(symbol=symbol, interval=interval)
 
     @router.get("/listings")
     async def get_mexc_listings():

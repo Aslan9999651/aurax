@@ -204,8 +204,6 @@ VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "").strip()
 VAPID_PRIVATE_KEY_RAW = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
 VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:support@aurax.io").strip()
 
-EMAIL_API_PROVIDER = os.environ.get("EMAIL_API_PROVIDER", "").strip().lower()
-BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
 EMAIL_FROM = os.environ.get("EMAIL_FROM", "").strip()
 
 SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
@@ -398,32 +396,11 @@ def build_deposit_email_html(
 </html>"""
 
 
-async def _send_brevo_email_async(to_email: str, subject: str, html_body: str):
-    sender_email = (EMAIL_FROM or SMTP_FROM or SMTP_USER).strip()
-    if not BREVO_API_KEY or not sender_email:
-        logger.warning("Brevo API settings (BREVO_API_KEY / EMAIL_FROM) are incomplete; skipping email")
-        return
-
-    payload = {
-        "sender": {"name": BRAND_NAME or "AuraX", "email": sender_email},
-        "to": [{"email": to_email}],
-        "subject": subject,
-        "htmlContent": html_body,
-    }
-    headers = {
-        "api-key": BREVO_API_KEY,
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    }
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.post("https://api.brevo.com/v3/smtp/email", json=payload, headers=headers)
-        if resp.status_code >= 400:
-            raise RuntimeError(f"Brevo API error {resp.status_code}: {resp.text}")
-
-
 def _send_smtp_email_sync(to_email: str, subject: str, html_body: str):
     if not SMTP_HOST or not SMTP_USER or not SMTP_PASS:
-        logger.warning("SMTP settings are not configured; skipping deposit email")
+        return
+    host_low = SMTP_HOST.lower()
+    if "brevo" in host_low or "sendinblue" in host_low:
         return
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
@@ -451,6 +428,11 @@ async def send_deposit_confirmation_email(
 ):
     if not to_email or float(added_amount or 0) <= 0:
         return
+    if not SMTP_HOST or not SMTP_USER or not SMTP_PASS:
+        return
+    host_low = SMTP_HOST.lower()
+    if "brevo" in host_low or "sendinblue" in host_low:
+        return
     cur_up = (currency or "USDT").strip().upper()
     amt_str = f"{float(added_amount):g}"
     spot_str = f"{float(spot_balance or 0):g}"
@@ -464,10 +446,7 @@ async def send_deposit_confirmation_email(
         spot_balance_str=spot_str,
     )
     try:
-        if EMAIL_API_PROVIDER == "brevo" or BREVO_API_KEY:
-            await _send_brevo_email_async(to_email, subject, html_body)
-        else:
-            await asyncio.to_thread(_send_smtp_email_sync, to_email, subject, html_body)
+        await asyncio.to_thread(_send_smtp_email_sync, to_email, subject, html_body)
     except Exception as exc:
         logger.warning(f"Failed sending deposit email to {to_email}: {exc}")
 

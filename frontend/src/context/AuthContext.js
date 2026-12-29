@@ -94,6 +94,55 @@ export function AuthProvider({ children }) {
     loadMe({ silent: false });
   }, [loadMe]);
 
+  // Instant force-logout if Super Admin deletes this account while user is online
+  useEffect(() => {
+    if (!user?.user_id) return undefined;
+    const baseUrl = process.env.REACT_APP_BACKEND_URL || window.location.origin;
+    const wsUrl = baseUrl.replace(/^http/i, "ws").replace(/\/$/, "") + "/api/ws";
+    let ws = null;
+    let closed = false;
+    let retryId = null;
+
+    const connect = () => {
+      if (closed) return;
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg?.type === "account_deleted" && msg.target_user_id === user.user_id) {
+              localStorage.removeItem("aurax_token");
+              setUser(null);
+              if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+                window.location.href = "/login";
+              }
+            }
+          } catch {
+            // ignore malformed WS frames
+          }
+        };
+        ws.onclose = () => {
+          if (!closed) retryId = window.setTimeout(connect, 4000);
+        };
+      } catch {
+        if (!closed) retryId = window.setTimeout(connect, 5000);
+      }
+    };
+    connect();
+    return () => {
+      closed = true;
+      if (retryId) window.clearTimeout(retryId);
+      if (ws) {
+        ws.onclose = null;
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [user?.user_id]);
+
   const enableMobileNotifications = useCallback(async () => {
     if (typeof window === "undefined") return false;
     if (!("Notification" in window) || !("serviceWorker" in navigator)) return false;

@@ -315,9 +315,64 @@ async function submitWalletTransfer(payload) {
   }
 }
 
+const FUTURES_PREF_MARGIN_KEY = "aurax_futures_margin_mode";
+const FUTURES_PREF_LEV_KEY = "aurax_futures_leverage";
+const FUTURES_CACHE_PREFIX = "aurax_futures_cache_v1_";
+const _MEM_FUTURES_CACHE = {};
+
+function readSavedMarginMode() {
+  try {
+    const v = localStorage.getItem(FUTURES_PREF_MARGIN_KEY);
+    if (v === "Isolated" || v === "Cross") return v;
+  } catch {
+    /* ignore */
+  }
+  return "Cross";
+}
+
+function readSavedLeverage() {
+  try {
+    const n = Number(localStorage.getItem(FUTURES_PREF_LEV_KEY));
+    if (Number.isFinite(n) && n >= 1 && n <= 200) return Math.round(n);
+  } catch {
+    /* ignore */
+  }
+  return 20;
+}
+
+function readFuturesCache(userId) {
+  if (!userId) return null;
+  if (_MEM_FUTURES_CACHE[userId]) return _MEM_FUTURES_CACHE[userId];
+  try {
+    const raw = sessionStorage.getItem(FUTURES_CACHE_PREFIX + userId);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        _MEM_FUTURES_CACHE[userId] = parsed;
+        return parsed;
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function writeFuturesCache(userId, patch) {
+  if (!userId) return;
+  const prev = _MEM_FUTURES_CACHE[userId] || {};
+  const next = { ...prev, ...patch, ts: Date.now() };
+  _MEM_FUTURES_CACHE[userId] = next;
+  try {
+    sessionStorage.setItem(FUTURES_CACHE_PREFIX + userId, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+}
+
 export default function Futures() {
   const { markets = [], preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
-  const { user, refresh, isEn } = useAuth();
+  const { user, refresh, updateBalances, isEn } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { isDark, toggleTheme } = useThemeMode();
@@ -480,8 +535,8 @@ export default function Futures() {
   const [topCategory, setTopCategory] = useState("futures");
   const [selectedSymbol, setSelectedSymbol] = useState(initialSymbol);
   const [actionMode, setActionMode] = useState("open"); // "open" (فتح) | "close" (إغلاق)
-  const [marginType, setMarginType] = useState("Cross"); // "Cross" | "Isolated"
-  const [leverageNum, setLeverageNum] = useState(20);
+  const [marginType, setMarginType] = useState(() => readSavedMarginMode()); // "Cross" | "Isolated"
+  const [leverageNum, setLeverageNum] = useState(() => readSavedLeverage());
   const [orderType, setOrderType] = useState("market"); // limit | market | chase_limit | trigger | post_only | trailing_stop
   const [amount, setAmount] = useState("");
   const [amountUnit, setAmountUnit] = useState("COIN"); // "COIN" | "QUOTE"
@@ -500,12 +555,12 @@ export default function Futures() {
   const [showCoinModal, setShowCoinModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showMarginModal, setShowMarginModal] = useState(false);
-  const [pendingMarginMode, setPendingMarginMode] = useState("Cross");
+  const [pendingMarginMode, setPendingMarginMode] = useState(() => readSavedMarginMode());
   const [applyMarginAll, setApplyMarginAll] = useState(false);
   const [savingMarginMode, setSavingMarginMode] = useState(false);
 
   const [showLeverageModal, setShowLeverageModal] = useState(false);
-  const [pendingLeverage, setPendingLeverage] = useState(20);
+  const [pendingLeverage, setPendingLeverage] = useState(() => readSavedLeverage());
   const [applyLevAll, setApplyLevAll] = useState(false);
   const [savingLev, setSavingLev] = useState(false);
 
@@ -539,13 +594,46 @@ export default function Futures() {
   const [historyDirFilter, setHistoryDirFilter] = useState("ALL"); // ALL | long | short
   const [historySort, setHistorySort] = useState("close_time"); // close_time | pnl
 
-  // Bottom tabs & data
+  // Bottom tabs & data (hydrated immediately from cache to prevent flicker/disappearance)
   const [activeTab, setActiveTab] = useState("positions"); // positions | open | strategy | ai
-  const [positions, setPositions] = useState([]);
-  const [openOrders, setOpenOrders] = useState([]);
-  const [allOrders, setAllOrders] = useState([]);
-  const [closedTrades, setClosedTrades] = useState([]);
-  const [capitalFlow, setCapitalFlow] = useState([]);
+  const [positions, setPositions] = useState(() => readFuturesCache(user?.user_id)?.positions || []);
+  const [openOrders, setOpenOrders] = useState(() => readFuturesCache(user?.user_id)?.openOrders || []);
+  const [allOrders, setAllOrders] = useState(() => readFuturesCache(user?.user_id)?.allOrders || []);
+  const [closedTrades, setClosedTrades] = useState(() => readFuturesCache(user?.user_id)?.closedTrades || []);
+  const [capitalFlow, setCapitalFlow] = useState(() => readFuturesCache(user?.user_id)?.capitalFlow || []);
+  const [instantBalances, setInstantBalances] = useState(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FUTURES_PREF_MARGIN_KEY, marginType);
+    } catch {
+      /* ignore */
+    }
+  }, [marginType]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FUTURES_PREF_LEV_KEY, String(leverageNum));
+    } catch {
+      /* ignore */
+    }
+  }, [leverageNum]);
+
+  useEffect(() => {
+    if (!user?.user_id) return;
+    const cached = readFuturesCache(user.user_id);
+    if (cached) {
+      if (Array.isArray(cached.positions)) setPositions(cached.positions);
+      if (Array.isArray(cached.openOrders)) setOpenOrders(cached.openOrders);
+    }
+  }, [user?.user_id]);
+
+  // Clear local instant override once AuthContext user catches up
+  useEffect(() => {
+    if (user?.futures_balances) {
+      setInstantBalances(null);
+    }
+  }, [user?.futures_balances, user?.spot_balances]);
   const [hideOtherPairs, setHideOtherPairs] = useState(false);
   const [expandedPosIds, setExpandedPosIds] = useState({});
   const [submittingSide, setSubmittingSide] = useState(null);
@@ -609,18 +697,39 @@ export default function Futures() {
   const pairLabel = `${symbolUpper}${quoteLabel}`;
   const markDec = getDecimalsByPrice(convertVal(livePrice));
 
-  const futuresBalances = useMemo(
-    () => (user?.futures_balances && typeof user.futures_balances === "object" ? user.futures_balances : {}),
-    [user]
+  const applyInstantBalances = useCallback(
+    (resData) => {
+      if (!resData || typeof resData !== "object") return;
+      if (resData.futures_balances || resData.spot_balances) {
+        setInstantBalances({
+          futures_balances: resData.futures_balances || null,
+          spot_balances: resData.spot_balances || null,
+        });
+      }
+      if (resData.balances && typeof updateBalances === "function") {
+        updateBalances(resData.balances);
+      }
+    },
+    [updateBalances]
   );
 
+  const futuresBalances = useMemo(() => {
+    if (instantBalances?.futures_balances && typeof instantBalances.futures_balances === "object") {
+      return instantBalances.futures_balances;
+    }
+    return user?.futures_balances && typeof user.futures_balances === "object" ? user.futures_balances : {};
+  }, [user, instantBalances]);
+
   const spotBalances = useMemo(() => {
+    if (instantBalances?.spot_balances && typeof instantBalances.spot_balances === "object") {
+      return instantBalances.spot_balances;
+    }
     if (user?.spot_balances && typeof user.spot_balances === "object" && Object.keys(user.spot_balances).length > 0) {
       return user.spot_balances;
     }
     if (user?.futures_balances && typeof user.futures_balances === "object") return {};
     return user?.balances || {};
-  }, [user]);
+  }, [user, instantBalances]);
 
   const fiatBalances = useMemo(
     () => (user?.fiat_balances && typeof user.fiat_balances === "object" ? user.fiat_balances : {}),
@@ -695,59 +804,91 @@ export default function Futures() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbolUpper, preferredCurrency, sarRate, livePrice > 0]);
 
-  const loadPositions = useCallback(async () => {
-    if (!user) {
-      setPositions([]);
-      setOpenOrders([]);
-      setAllOrders([]);
-      setClosedTrades([]);
-      setCapitalFlow([]);
-      return;
-    }
-    setLoadingPos(true);
+  const loadHistoryData = useCallback(async () => {
+    if (!user?.user_id) return;
     try {
-      const [posRes, openRes, allOrdRes, trdRes, flowRes] = await Promise.allSettled([
-        api.get("/positions"),
-        api.get("/orders/open"),
+      const [allOrdRes, trdRes, flowRes] = await Promise.allSettled([
         api.get("/orders"),
         api.get("/futures/trades"),
         api.get("/futures/capital-flow"),
       ]);
-      if (posRes.status === "fulfilled") {
-        setPositions(Array.isArray(posRes.value.data) ? posRes.value.data : []);
-      }
-      if (openRes.status === "fulfilled") {
-        setOpenOrders(
-          (Array.isArray(openRes.value.data) ? openRes.value.data : []).filter(
-            (o) => (o.market || "futures") === "futures"
-          )
-        );
-      }
+      const patch = {};
       if (allOrdRes.status === "fulfilled") {
-        setAllOrders(
-          (Array.isArray(allOrdRes.value.data) ? allOrdRes.value.data : []).filter(
-            (o) => (o.market || "futures") === "futures"
-          )
+        const list = (Array.isArray(allOrdRes.value.data) ? allOrdRes.value.data : []).filter(
+          (o) => (o.market || "futures") === "futures"
         );
+        setAllOrders(list);
+        patch.allOrders = list;
       }
       if (trdRes.status === "fulfilled") {
-        setClosedTrades(Array.isArray(trdRes.value.data) ? trdRes.value.data : []);
+        const list = Array.isArray(trdRes.value.data) ? trdRes.value.data : [];
+        setClosedTrades(list);
+        patch.closedTrades = list;
       }
       if (flowRes.status === "fulfilled") {
-        setCapitalFlow(Array.isArray(flowRes.value.data) ? flowRes.value.data : []);
+        const list = Array.isArray(flowRes.value.data) ? flowRes.value.data : [];
+        setCapitalFlow(list);
+        patch.capitalFlow = list;
       }
+      if (Object.keys(patch).length > 0) writeFuturesCache(user.user_id, patch);
     } catch {
       /* ignore */
-    } finally {
-      setLoadingPos(false);
     }
-  }, [user]);
+  }, [user?.user_id]);
+
+  const loadPositions = useCallback(
+    async (includeHistory = false) => {
+      if (!user?.user_id) {
+        setPositions([]);
+        setOpenOrders([]);
+        setAllOrders([]);
+        setClosedTrades([]);
+        setCapitalFlow([]);
+        return;
+      }
+      setLoadingPos(true);
+      try {
+        const [posRes, openRes] = await Promise.allSettled([
+          api.get("/positions"),
+          api.get("/orders/open"),
+        ]);
+        const patch = {};
+        if (posRes.status === "fulfilled") {
+          const list = Array.isArray(posRes.value.data) ? posRes.value.data : [];
+          setPositions(list);
+          patch.positions = list;
+        }
+        if (openRes.status === "fulfilled") {
+          const list = (Array.isArray(openRes.value.data) ? openRes.value.data : []).filter(
+            (o) => (o.market || "futures") === "futures"
+          );
+          setOpenOrders(list);
+          patch.openOrders = list;
+        }
+        if (Object.keys(patch).length > 0) writeFuturesCache(user.user_id, patch);
+        if (includeHistory) {
+          loadHistoryData();
+        }
+      } catch {
+        /* ignore */
+      } finally {
+        setLoadingPos(false);
+      }
+    },
+    [user?.user_id, loadHistoryData]
+  );
 
   useEffect(() => {
-    loadPositions();
-    const pollId = window.setInterval(loadPositions, 12000);
+    loadPositions(false);
+    const pollId = window.setInterval(() => loadPositions(false), 12000);
     return () => window.clearInterval(pollId);
   }, [loadPositions]);
+
+  useEffect(() => {
+    if (showOrdersHistoryModal || showTransferHistory) {
+      loadHistoryData();
+    }
+  }, [showOrdersHistoryModal, showTransferHistory, loadHistoryData]);
 
   const resolvePositionSymbol = useCallback(
     (pos) => cleanSymbol(pos?.symbol || pos?.coin || pos?.asset || pos?.pair || "") || symbolUpper,
@@ -1095,17 +1236,32 @@ export default function Futures() {
         trigger_price: trigParsed ? trigParsed * priceScale : null,
         callback_rate: orderType === "trailing_stop" ? parseFloat(callbackRateInput) || 1.0 : null,
       });
-      if (typeof refresh === "function") await refresh();
-      await loadPositions();
+      applyInstantBalances(data);
       if (data?.status === "open") {
+        if (data?.order) {
+          setOpenOrders((prev) => {
+            const next = [data.order, ...prev.filter((o) => o.id !== data.order.id)];
+            writeFuturesCache(user?.user_id, { openOrders: next });
+            return next;
+          });
+        }
         setActiveTab("open");
         toast.success(`تم وضع طلب ${sideDir === "long" ? "طويل" : "قصير"} معلق لـ ${pairLabel}`);
       } else {
+        if (data?.position) {
+          setPositions((prev) => {
+            const next = [data.position, ...prev.filter((p) => p.id !== data.position.id)];
+            writeFuturesCache(user?.user_id, { positions: next });
+            return next;
+          });
+        }
         setActiveTab("positions");
         toast.success(`تم فتح صفقة ${sideDir === "long" ? "طويل" : "قصير"} لـ ${pairLabel} (${leverageNum}X)`);
       }
       setAmount("");
       setSliderPct(0);
+      // Background silent sync (non-blocking)
+      if (typeof refresh === "function") refresh();
     } catch (err) {
       toast.error(apiErr(err?.response?.data?.detail || err?.message || "تعذر تنفيذ الطلب"));
     } finally {
@@ -1125,15 +1281,31 @@ export default function Futures() {
         close_price: posMktPrice > 0 ? posMktPrice : undefined,
         close_pct: Number(closePct) || 100,
       });
+      applyInstantBalances(data);
+      setPositions((prev) => {
+        const next =
+          data?.status === "partially_closed"
+            ? prev.map((p) =>
+                p.id === pos.id
+                  ? {
+                      ...p,
+                      amount: Number(data.remaining_amount ?? p.amount),
+                      margin: Number(data.remaining_margin ?? p.margin),
+                    }
+                  : p
+              )
+            : prev.filter((p) => p.id !== pos.id);
+        writeFuturesCache(user?.user_id, { positions: next });
+        return next;
+      });
       const rawPnlNum = Number(data?.pnl || 0);
       const pnlVal = isPosSar ? (isSar ? rawPnlNum : rawPnlNum / rateSafe) : convertVal(rawPnlNum);
-      if (typeof refresh === "function") await refresh();
-      await loadPositions();
       const sign = pnlVal >= 0 ? "+" : "";
       toast.success(
         `تم إغلاق ${data?.close_pct ?? closePct}% (PNL: ${sign}${pnlVal.toFixed(2)} ${quoteLabel})`
       );
       setCloseModalPos(null);
+      if (typeof refresh === "function") refresh();
     } catch (err) {
       toast.error(apiErr(err?.response?.data?.detail || "تعذر إغلاق الصفقة"));
     } finally {
@@ -1148,9 +1320,14 @@ export default function Futures() {
       const { data } = await api.post("/positions/close-all", {
         symbol: hideOtherPairs ? symbolUpper : undefined,
       });
-      if (typeof refresh === "function") await refresh();
-      await loadPositions();
+      applyInstantBalances(data);
+      setPositions((prev) => {
+        const next = hideOtherPairs ? prev.filter((p) => resolvePositionSymbol(p) !== symbolUpper) : [];
+        writeFuturesCache(user?.user_id, { positions: next });
+        return next;
+      });
       toast.success(`تم إغلاق ${data?.closed_count ?? 0} صفقة بنجاح`);
+      if (typeof refresh === "function") refresh();
     } catch (err) {
       toast.error(apiErr(err?.response?.data?.detail || "تعذر إغلاق جميع الصفقات"));
     } finally {
@@ -1177,7 +1354,7 @@ export default function Futures() {
         close_price: posMktPrice > 0 ? posMktPrice : undefined,
         close_pct: 100,
       });
-      await api.post("/orders", {
+      const { data: revData } = await api.post("/orders", {
         pair: `${posSym}/${posQuote}`,
         symbol: posSym,
         market: "futures",
@@ -1189,9 +1366,15 @@ export default function Futures() {
         leverage: posLev,
         margin_mode: String(pos.margin_mode || "cross").toLowerCase(),
       });
-      if (typeof refresh === "function") await refresh();
-      await loadPositions();
+      applyInstantBalances(revData);
+      setPositions((prev) => {
+        const filtered = prev.filter((p) => p.id !== pos.id);
+        const next = revData?.position ? [revData.position, ...filtered] : filtered;
+        writeFuturesCache(user?.user_id, { positions: next });
+        return next;
+      });
       toast.success(`تم عكس صفقة ${posSym}${quoteLabel} إلى ${nextSide === "long" ? "طويل" : "قصير"}`);
+      if (typeof refresh === "function") refresh();
     } catch (err) {
       toast.error(apiErr(err?.response?.data?.detail || "تعذر عكس الصفقة"));
     } finally {
@@ -1390,15 +1573,15 @@ export default function Futures() {
     }
     setTransferring(true);
     try {
-      await submitWalletTransfer({
+      const { data: xferData } = await submitWalletTransfer({
         from_account: transferFrom,
         to_account: transferTo,
         currency: transferCoin,
         amount: amt,
       });
-      if (typeof refresh === "function") await refresh();
-      await loadPositions();
+      applyInstantBalances(xferData);
       const toLabel = TRANSFER_ACCOUNTS.find((a) => a.id === transferTo)?.label || transferTo;
+      if (typeof refresh === "function") refresh();
       toast.success(`تم نقل ${fmtTrim(amt, 6)} ${transferCoin} إلى ${toLabel}`);
       setTransferAmount("");
       setTransferPickerMode(null);

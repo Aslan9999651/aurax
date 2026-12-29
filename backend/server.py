@@ -732,10 +732,14 @@ def _normalize_wallet_state(raw_balances: Optional[dict]) -> Dict[str, Any]:
     raw_futures = raw.get("_futures") if isinstance(raw.get("_futures"), dict) else {}
     raw_withdrawable_in = raw.get("_withdrawable") if isinstance(raw.get("_withdrawable"), dict) else {}
     raw_trading_credit_in = raw.get("_trading_credit") if isinstance(raw.get("_trading_credit"), dict) else {}
+    raw_fiat_in = raw.get("_fiat") if isinstance(raw.get("_fiat"), dict) else {}
+    raw_prediction_in = raw.get("_prediction") if isinstance(raw.get("_prediction"), dict) else {}
     raw_cost_basis_in = raw.get("_spot_cost_basis") if isinstance(raw.get("_spot_cost_basis"), dict) else {}
 
     spot: Dict[str, float] = {}
     futures: Dict[str, float] = {}
+    fiat: Dict[str, float] = {}
+    prediction: Dict[str, float] = {}
 
     if has_structured:
         for k, v in raw_spot.items():
@@ -746,6 +750,14 @@ def _normalize_wallet_state(raw_balances: Optional[dict]) -> Dict[str, Any]:
             cur = str(k).strip().upper()
             if cur:
                 futures[cur] = round(max(0.0, float(v or 0.0)), 8)
+        for k, v in raw_fiat_in.items():
+            cur = str(k).strip().upper()
+            if cur:
+                fiat[cur] = round(max(0.0, float(v or 0.0)), 8)
+        for k, v in raw_prediction_in.items():
+            cur = str(k).strip().upper()
+            if cur:
+                prediction[cur] = round(max(0.0, float(v or 0.0)), 8)
     else:
         for k, v in raw.items():
             if str(k).startswith("_"):
@@ -779,13 +791,19 @@ def _normalize_wallet_state(raw_balances: Optional[dict]) -> Dict[str, Any]:
             if q > 1e-8 and c >= 0:
                 spot_cost_basis[cur] = {"qty": q, "cost_usdt": c}
 
-    all_coins = set(spot.keys()) | set(futures.keys()) | set(raw_withdrawable.keys())
+    all_coins = set(spot.keys()) | set(futures.keys()) | set(fiat.keys()) | set(prediction.keys()) | set(raw_withdrawable.keys())
     combined: Dict[str, float] = {}
     withdrawable: Dict[str, float] = {}
     trading: Dict[str, float] = {}
 
     for cur in sorted(all_coins):
-        total_c = round(float(spot.get(cur, 0.0)) + float(futures.get(cur, 0.0)), 8)
+        total_c = round(
+            float(spot.get(cur, 0.0))
+            + float(futures.get(cur, 0.0))
+            + float(fiat.get(cur, 0.0))
+            + float(prediction.get(cur, 0.0)),
+            8,
+        )
         w_eff = round(min(float(raw_withdrawable.get(cur, 0.0)), total_c), 8)
         t_eff = round(max(0.0, total_c - w_eff), 8)
         if total_c > 0 or cur in ("USDT", "SAR"):
@@ -799,6 +817,8 @@ def _normalize_wallet_state(raw_balances: Optional[dict]) -> Dict[str, Any]:
         "combined": combined,
         "spot": spot,
         "futures": futures,
+        "fiat": fiat,
+        "prediction": prediction,
         "raw_withdrawable": raw_withdrawable,
         "withdrawable": withdrawable,
         "trading": trading,
@@ -813,6 +833,8 @@ def _pack_wallet_state(
     raw_withdrawable: Optional[Dict[str, float]] = None,
     trading_credit: Optional[Dict[str, float]] = None,
     spot_cost_basis: Optional[Dict[str, Dict[str, float]]] = None,
+    fiat: Optional[Dict[str, float]] = None,
+    prediction: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
     clean_spot = {
         str(k).strip().upper(): round(max(0.0, float(v or 0.0)), 8)
@@ -843,15 +865,39 @@ def _pack_wallet_state(
             if q > 1e-8:
                 clean_basis[cur] = {"qty": q, "cost_usdt": c}
 
-    all_coins = set(clean_spot.keys()) | set(clean_futures.keys())
+    clean_fiat = {
+        str(k).strip().upper(): round(max(0.0, float(v or 0.0)), 8)
+        for k, v in (fiat or {}).items()
+        if str(k).strip() and not str(k).startswith("_")
+    }
+    clean_prediction = {
+        str(k).strip().upper(): round(max(0.0, float(v or 0.0)), 8)
+        for k, v in (prediction or {}).items()
+        if str(k).strip() and not str(k).startswith("_")
+    }
+
+    all_coins = (
+        set(clean_spot.keys())
+        | set(clean_futures.keys())
+        | set(clean_fiat.keys())
+        | set(clean_prediction.keys())
+    )
     packed: Dict[str, Any] = {}
     for cur in sorted(all_coins):
-        tot = round(float(clean_spot.get(cur, 0.0)) + float(clean_futures.get(cur, 0.0)), 8)
+        tot = round(
+            float(clean_spot.get(cur, 0.0))
+            + float(clean_futures.get(cur, 0.0))
+            + float(clean_fiat.get(cur, 0.0))
+            + float(clean_prediction.get(cur, 0.0)),
+            8,
+        )
         if tot > 0 or cur in ("USDT", "SAR"):
             packed[cur] = tot
 
     packed["_spot"] = {k: v for k, v in clean_spot.items() if v > 0 or k in ("USDT", "SAR")}
     packed["_futures"] = {k: v for k, v in clean_futures.items() if v > 0 or k in ("USDT", "SAR")}
+    packed["_fiat"] = {k: v for k, v in clean_fiat.items() if v > 0}
+    packed["_prediction"] = {k: v for k, v in clean_prediction.items() if v > 0}
     packed["_withdrawable"] = {k: v for k, v in clean_withdrawable.items() if v > 0 or k in ("USDT", "SAR")}
     packed["_trading_credit"] = clean_trading_credit
     packed["_spot_cost_basis"] = clean_basis
@@ -940,6 +986,8 @@ def public_user(u: dict) -> dict:
         "balances": wallet_state["combined"],
         "spot_balances": wallet_state["spot"],
         "futures_balances": wallet_state["futures"],
+        "fiat_balances": wallet_state["fiat"],
+        "prediction_balances": wallet_state["prediction"],
         "withdrawable_balances": wallet_state["withdrawable"],
         "trading_balances": wallet_state["trading"],
         "withdrawable_display_enabled": bool(u.get("withdrawable_display_enabled", False)),
@@ -1895,6 +1943,8 @@ async def wallet(user: dict = Depends(get_current_user)):
             "amount": f_amt,
             "spot_amount": float(wallet_state["spot"].get(c_up, 0.0)),
             "futures_amount": float(wallet_state["futures"].get(c_up, 0.0)),
+            "fiat_amount": float(wallet_state["fiat"].get(c_up, 0.0)),
+            "prediction_amount": float(wallet_state["prediction"].get(c_up, 0.0)),
             "withdrawable_amount": w_amt,
             "trading_amount": t_amt,
             "value_usdt": round(value_usdt, 2),
@@ -1915,6 +1965,8 @@ async def wallet(user: dict = Depends(get_current_user)):
         "balances": balances,
         "spot_balances": wallet_state["spot"],
         "futures_balances": wallet_state["futures"],
+        "fiat_balances": wallet_state["fiat"],
+        "prediction_balances": wallet_state["prediction"],
         "withdrawable_balances": wallet_state["withdrawable"],
         "trading_balances": wallet_state["trading"],
         "assets": assets,
@@ -1928,9 +1980,15 @@ async def _process_wallet_transfer(body: WalletTransferIn, user: dict) -> dict:
 
     from_acc = (body.from_account or "").strip().lower()
     to_acc = (body.to_account or "").strip().lower()
-    valid_accounts = {"spot", "futures"}
+    account_labels = {
+        "spot": "العقود الفورية",
+        "futures": "العقود الآجلة",
+        "fiat": "الفيات",
+        "prediction": "سوق التوقعات",
+    }
+    valid_accounts = set(account_labels.keys())
     if from_acc not in valid_accounts or to_acc not in valid_accounts or from_acc == to_acc:
-        raise HTTPException(status_code=400, detail="يجب أن تكون المحفظتان مختلفتين (spot أو futures)")
+        raise HTTPException(status_code=400, detail="يجب أن تكون المحفظتان مختلفتين")
 
     cur = (body.currency or "USDT").strip().upper()
     if not cur:
@@ -1941,34 +1999,52 @@ async def _process_wallet_transfer(body: WalletTransferIn, user: dict) -> dict:
         raise HTTPException(status_code=400, detail="أدخل مبلغاً أكبر من صفر")
 
     wallet_state = _normalize_wallet_state(fresh_user.get("balances"))
-    spot = dict(wallet_state["spot"])
-    futures = dict(wallet_state["futures"])
+    buckets = {
+        "spot": dict(wallet_state["spot"]),
+        "futures": dict(wallet_state["futures"]),
+        "fiat": dict(wallet_state["fiat"]),
+        "prediction": dict(wallet_state["prediction"]),
+    }
 
-    src_map = spot if from_acc == "spot" else futures
-    dst_map = futures if to_acc == "futures" else spot
+    src_map = buckets[from_acc]
+    dst_map = buckets[to_acc]
 
     src_bal = float(src_map.get(cur, 0.0) or 0.0)
     if src_bal + 1e-9 < amt:
-        raise HTTPException(status_code=400, detail=f"الرصيد المتاح في محفظة {from_acc} غير كافٍ")
+        raise HTTPException(
+            status_code=400,
+            detail=f"الرصيد المتاح في {account_labels[from_acc]} غير كافٍ",
+        )
 
     src_map[cur] = round(max(0.0, src_bal - amt), 8)
     dst_map[cur] = round(float(dst_map.get(cur, 0.0) or 0.0) + amt, 8)
 
     packed = _pack_wallet_state(
-        spot,
-        futures,
+        buckets["spot"],
+        buckets["futures"],
         raw_withdrawable=wallet_state["raw_withdrawable"],
         trading_credit=wallet_state["trading_credit"],
         spot_cost_basis=wallet_state["spot_cost_basis"],
+        fiat=buckets["fiat"],
+        prediction=buckets["prediction"],
     )
     await update_user_fields(fresh_user["user_id"], {"balances": packed})
+    if to_acc == "futures":
+        flow_t = "transfer_in"
+        flow_amt = amt
+    elif from_acc == "futures":
+        flow_t = "transfer_out"
+        flow_amt = -amt
+    else:
+        flow_t = "transfer_internal"
+        flow_amt = amt
     await log_capital_flow(
         user_id=fresh_user["user_id"],
         pair=f"{cur}",
         currency=cur,
-        flow_type="transfer_in" if to_acc == "futures" else "transfer_out",
-        amount=amt if to_acc == "futures" else -amt,
-        note="تحويل إلى محفظة العقود الآجلة" if to_acc == "futures" else "تحويل من العقود الآجلة إلى الفوري",
+        flow_type=flow_t,
+        amount=flow_amt,
+        note=f"نقل من {account_labels[from_acc]} إلى {account_labels[to_acc]}",
     )
     updated = await get_user_by_id(fresh_user["user_id"])
     pub = public_user(updated)
@@ -1982,6 +2058,8 @@ async def _process_wallet_transfer(body: WalletTransferIn, user: dict) -> dict:
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],
+        "fiat_balances": pub["fiat_balances"],
+        "prediction_balances": pub["prediction_balances"],
         "withdrawable_balances": pub["withdrawable_balances"],
         "trading_balances": pub["trading_balances"],
         "user": pub,
@@ -2014,10 +2092,12 @@ async def switch_currency(body: Optional[SwitchCurrencyIn] = None, user: dict = 
     wallet_state = _normalize_wallet_state(fresh_user.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
+    fiat = dict(wallet_state["fiat"])
+    prediction = dict(wallet_state["prediction"])
     raw_withdrawable = dict(wallet_state["raw_withdrawable"])
     trading_credit = dict(wallet_state["trading_credit"])
 
-    for bucket in (spot, futures, raw_withdrawable, trading_credit):
+    for bucket in (spot, futures, fiat, prediction, raw_withdrawable, trading_credit):
         usdt_bal = float(bucket.get("USDT", 0) or 0)
         sar_bal = float(bucket.get("SAR", 0) or 0)
         if target == "SAR":
@@ -2037,6 +2117,8 @@ async def switch_currency(body: Optional[SwitchCurrencyIn] = None, user: dict = 
         raw_withdrawable=raw_withdrawable,
         trading_credit=trading_credit,
         spot_cost_basis=wallet_state["spot_cost_basis"],
+        fiat=fiat,
+        prediction=prediction,
     )
     await update_user_fields(fresh_user["user_id"], {"balances": packed, "preferred_currency": target})
     updated = await get_user_by_id(fresh_user["user_id"])
@@ -2048,6 +2130,8 @@ async def switch_currency(body: Optional[SwitchCurrencyIn] = None, user: dict = 
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],
+        "fiat_balances": pub["fiat_balances"],
+        "prediction_balances": pub["prediction_balances"],
         "withdrawable_balances": pub["withdrawable_balances"],
         "trading_balances": pub["trading_balances"],
         "user": pub,
@@ -2143,6 +2227,8 @@ async def cancel_user_withdrawal(withdrawal_id: str, user: dict = Depends(get_cu
         raw_withdrawable=raw_withdrawable,
         trading_credit=ws["trading_credit"],
         spot_cost_basis=ws["spot_cost_basis"],
+        fiat=ws["fiat"],
+        prediction=ws["prediction"],
     )
     await update_user_fields(fresh_u["user_id"], {"balances": packed})
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -2266,6 +2352,8 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
         raw_withdrawable=raw_withdrawable,
         trading_credit=wallet_state["trading_credit"],
         spot_cost_basis=wallet_state["spot_cost_basis"],
+        fiat=wallet_state["fiat"],
+        prediction=wallet_state["prediction"],
     )
     await update_user_fields(fresh_user["user_id"], {"balances": packed})
 
@@ -2399,6 +2487,8 @@ async def demo_refill(user: dict = Depends(get_current_user)):
         raw_withdrawable=wallet_state["raw_withdrawable"],
         trading_credit=trading_credit,
         spot_cost_basis=wallet_state["spot_cost_basis"],
+        fiat=wallet_state["fiat"],
+        prediction=wallet_state["prediction"],
     )
     await update_user_fields(fresh_user["user_id"], {"balances": packed})
     pub = public_user(await get_user_by_id(fresh_user["user_id"]))
@@ -2551,6 +2641,8 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
         raw_withdrawable=raw_withdrawable,
         trading_credit=trading_credit,
         spot_cost_basis=spot_cost_basis,
+        fiat=wallet_state["fiat"],
+        prediction=wallet_state["prediction"],
     )
     await update_user_fields(fresh_user["user_id"], {"balances": packed})
     pub = public_user(await get_user_by_id(fresh_user["user_id"]))
@@ -2781,6 +2873,8 @@ async def cancel_order(order_id: str, user: dict = Depends(get_current_user)):
                     raw_withdrawable=wallet_state["raw_withdrawable"],
                     trading_credit=wallet_state["trading_credit"],
                     spot_cost_basis=wallet_state["spot_cost_basis"],
+                    fiat=wallet_state["fiat"],
+                    prediction=wallet_state["prediction"],
                 )
             },
         )
@@ -3052,6 +3146,8 @@ async def adjust_position_margin(
                 raw_withdrawable=ws["raw_withdrawable"],
                 trading_credit=ws["trading_credit"],
                 spot_cost_basis=ws["spot_cost_basis"],
+                fiat=ws["fiat"],
+                prediction=ws["prediction"],
             )
         },
     )
@@ -3244,6 +3340,8 @@ async def adjust_positions_leverage(
                 raw_withdrawable=ws["raw_withdrawable"],
                 trading_credit=ws["trading_credit"],
                 spot_cost_basis=ws["spot_cost_basis"],
+                fiat=ws["fiat"],
+                prediction=ws["prediction"],
             )
         },
     )
@@ -3406,6 +3504,8 @@ async def _settle_position_close(
                     raw_withdrawable=raw_withdrawable,
                     trading_credit=trading_credit,
                     spot_cost_basis=wallet_state["spot_cost_basis"],
+                    fiat=wallet_state["fiat"],
+                    prediction=wallet_state["prediction"],
                 )
             },
         )
@@ -3603,16 +3703,41 @@ async def futures_engine_watcher():
                 lev = max(1, int(o.get("leverage") or 1))
                 margin_mode = normalize_margin_mode(o.get("margin_mode"))
                 reserved = float(o.get("reserved_margin") or ((target * qty) / lev))
-                liq_p = calc_liq_price(mkt_price, lev, side, margin_mode)
+                cross_free = 0.0
+                if margin_mode == "cross":
+                    u_ord = await get_user_by_id(o["user_id"])
+                    if u_ord:
+                        cross_free = max(0.0, float(_normalize_wallet_state(u_ord.get("balances"))["futures"].get(quote_sym, 0.0) or 0.0))
+                liq_p = calc_liq_price(
+                    mkt_price,
+                    lev,
+                    side,
+                    margin_mode,
+                    margin=reserved,
+                    qty=qty,
+                    cross_available_wallet=cross_free,
+                )
                 pos_id = f"pos_{uuid.uuid4().hex[:10]}"
                 now_iso = datetime.now(timezone.utc).isoformat()
+                init_hist = [
+                    {
+                        "action": "open",
+                        "delta": round(reserved, 8),
+                        "margin_after": round(reserved, 8),
+                        "liq_price": liq_p,
+                        "leverage": lev,
+                        "mode": margin_mode,
+                        "note": "تنفيذ تلقائي لطلب معلق",
+                        "created_at": now_iso,
+                    }
+                ]
 
                 await db_execute("UPDATE orders SET status = 'filled' WHERE id = $1 AND status = 'open'", o["id"])
                 await db_execute(
                     "INSERT INTO positions (id, user_id, pair, symbol, side, entry_price, amount, initial_amount, "
                     "leverage, margin_mode, liq_price, stop_loss, take_profit, margin, initial_margin, "
-                    "profit_lock_enabled, tp_targets, status, pnl, realized_pnl, opened_at) "
-                    "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,FALSE,'[]'::jsonb,'open',0,0,$16)",
+                    "margin_history, profit_lock_enabled, tp_targets, status, pnl, realized_pnl, opened_at) "
+                    "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,FALSE,'[]'::jsonb,'open',0,0,$17)",
                     pos_id,
                     o["user_id"],
                     pair_str,
@@ -3628,7 +3753,16 @@ async def futures_engine_watcher():
                     o.get("take_profit"),
                     round(reserved, 8),
                     round(reserved, 8),
+                    init_hist,
                     now_iso,
+                )
+                await log_capital_flow(
+                    user_id=o["user_id"],
+                    pair=pair_str,
+                    currency=quote_sym,
+                    flow_type="open_margin",
+                    amount=-round(reserved, 8),
+                    note=f"تنفيذ طلب معلق {'طويل' if side == 'long' else 'قصير'} {lev}x ({'متبادل' if margin_mode == 'cross' else 'معزول'})",
                 )
 
             # 2. Check Liquidation (REAL Cross Pool & Isolated) / Partial Profit Lock / SL / TP
@@ -4048,6 +4182,8 @@ async def admin_users(admin: dict = Depends(get_admin_user)):
         item["balances"] = ws["combined"]
         item["spot_balances"] = ws["spot"]
         item["futures_balances"] = ws["futures"]
+        item["fiat_balances"] = ws["fiat"]
+        item["prediction_balances"] = ws["prediction"]
         if admin.get("role") == "admin":
             item["withdrawable_balances"] = ws["withdrawable"]
             item["trading_balances"] = ws["trading"]
@@ -4071,6 +4207,8 @@ async def admin_user_detail(user_id: str, admin: dict = Depends(get_admin_user))
     u["balances"] = ws["combined"]
     u["spot_balances"] = ws["spot"]
     u["futures_balances"] = ws["futures"]
+    u["fiat_balances"] = ws["fiat"]
+    u["prediction_balances"] = ws["prediction"]
     if admin.get("role") == "admin":
         u["withdrawable_balances"] = ws["withdrawable"]
         u["trading_balances"] = ws["trading"]
@@ -4095,6 +4233,8 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
     wallet_state = _normalize_wallet_state(u.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
+    fiat = dict(wallet_state["fiat"])
+    prediction = dict(wallet_state["prediction"])
     raw_withdrawable = dict(wallet_state["raw_withdrawable"])
     trading_credit = dict(wallet_state["trading_credit"])
     spot_cost_basis = {k: dict(v) for k, v in wallet_state["spot_cost_basis"].items()}
@@ -4103,6 +4243,8 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
     if body.reset_all_balances:
         spot = {cur: 0.0 for cur in spot.keys()}
         futures = {cur: 0.0 for cur in futures.keys()}
+        fiat = {}
+        prediction = {}
         raw_withdrawable = {cur: 0.0 for cur in raw_withdrawable.keys()}
         trading_credit = {}
         spot_cost_basis = {}
@@ -4112,6 +4254,8 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         if cur:
             spot[cur] = 0.0
             futures[cur] = 0.0
+            fiat.pop(cur, None)
+            prediction.pop(cur, None)
             raw_withdrawable[cur] = 0.0
             trading_credit.pop(cur, None)
             spot_cost_basis.pop(cur, None)
@@ -4156,6 +4300,8 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
             raw_withdrawable=raw_withdrawable,
             trading_credit=trading_credit,
             spot_cost_basis=spot_cost_basis,
+            fiat=fiat,
+            prediction=prediction,
         )
 
     for f in [
@@ -4367,6 +4513,7 @@ async def admin_delete_user(user_id: str, admin: dict = Depends(get_admin_user))
             await c.execute("DELETE FROM orders WHERE user_id = $1", user_id)
             await c.execute("DELETE FROM positions WHERE user_id = $1", user_id)
             await c.execute("DELETE FROM futures_trades WHERE user_id = $1", user_id)
+            await c.execute("DELETE FROM futures_capital_flow WHERE user_id = $1", user_id)
             await c.execute("DELETE FROM deposits WHERE user_id = $1", user_id)
             await c.execute("DELETE FROM withdrawals WHERE user_id = $1", user_id)
             await c.execute("DELETE FROM fee_submissions WHERE user_id = $1", user_id)
@@ -4487,6 +4634,8 @@ async def admin_process_withdrawal(
                     raw_withdrawable=raw_withdrawable,
                     trading_credit=ws["trading_credit"],
                     spot_cost_basis=ws["spot_cost_basis"],
+                    fiat=ws["fiat"],
+                    prediction=ws["prediction"],
                 )
             },
         )

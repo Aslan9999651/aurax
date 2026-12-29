@@ -10,7 +10,7 @@ export default function BottomNav() {
     path === p ? "text-[var(--ax-text)] font-bold" : "text-[var(--ax-text3)] hover:text-[var(--ax-text)]";
 
   return (
-    <div className="md:hidden fixed bottom-0 left-0 right-0 bg-[var(--ax-bg)]/98 backdrop-blur border-t border-[var(--ax-border)] px-2 py-2 flex justify-around items-center z-50">
+    <div className="md:hidden fixed bottom-0 left-0 right-0 bg-[var(--ax-bg)]/98 backdrop-blur border-t border-[var(--ax-border)] px-2 pt-2 pb-[calc(8px+env(safe-area-inset-bottom))] flex justify-around items-center z-40">
       <Link to="/" className={`flex flex-col items-center text-[11px] transition-colors ${isActive("/")}`}>
         <div className="w-6 h-6 flex items-center justify-center mb-0.5">
           {path === "/" ? (

@@ -7,31 +7,106 @@ import { toast } from "sonner";
 import {
   ChevronDown,
   ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   X,
   Search,
   CandlestickChart,
   MoreHorizontal,
-  ShieldAlert,
   RefreshCw,
-  ChevronUp,
-  SlidersHorizontal,
-  Menu,
   Sun,
   Moon,
   Share2,
   RotateCcw,
   ScrollText,
   Lock,
+  Plus,
+  Minus,
+  Check,
+  Calculator,
+  Info,
+  Layers,
+  TrendingUp,
+  Activity,
+  SlidersHorizontal,
+  ArrowUpDown,
+  FileText,
+  ShieldAlert,
+  Pencil,
 } from "lucide-react";
 import { useThemeMode } from "../components/Layout";
 import FuturesShareCardModal from "../components/FuturesShareCardModal";
 
-const LEVERAGES = ["10x", "20x", "50x", "75x", "100x", "125x", "200x"];
 const PROFIT_LOCK_TIERS = [25, 50, 75, 100];
+const LEVERAGE_TICKS = [1, 50, 100, 150, 200];
 const MARKET_REST_BASES = [
   "https://data-api.binance.vision/api/v3",
   "https://api.binance.com/api/v3",
 ];
+
+const TOP_CATEGORIES = [
+  { id: "futures", label: "العقود الآجلة", preset: "BTC" },
+  { id: "stocks", label: "الأسهم", preset: "SOL" },
+  { id: "tradfi", label: "TradFi", preset: "XAUT" },
+  { id: "metals", label: "المعادن", preset: "XAUT" },
+  { id: "oil", label: "Oil", preset: "ETH" },
+];
+
+const ORDER_TYPES_CATALOG = [
+  {
+    id: "limit",
+    titleAr: "الحد",
+    titleEn: "Limit",
+    descAr: "الشراء أو البيع بسعر محدد أو أفضل",
+    descEn: "Buy or sell at a specified price or better",
+  },
+  {
+    id: "market",
+    titleAr: "السوق",
+    titleEn: "Market",
+    descAr: "الشراء أو البيع فوراً بأفضل سعر متاح",
+    descEn: "Buy or sell immediately at the best available price",
+  },
+  {
+    id: "chase_limit",
+    titleAr: "طلب حد التتبع",
+    titleEn: "Chase Limit",
+    descAr: "يتتبع تلقائياً أفضل سعر في السوق ويعدّل حتى يتم الملء",
+    descEn: "Automatically chases the best market price until filled",
+  },
+  {
+    id: "trigger",
+    titleAr: "التشغيل",
+    titleEn: "Trigger",
+    descAr: "يقوم بتشغيل طلب الحد أو طلب السوق بمجرد الوصول إلى السعر المحدد مسبقاً",
+    descEn: "Triggers a limit or market order when the trigger price is reached",
+  },
+  {
+    id: "post_only",
+    titleAr: "النشر فقط",
+    titleEn: "Post Only",
+    descAr: "يضمن الملء كصانع؛ يتم إلغاء الطلبات إذا كان من الممكن الملء على الفور",
+    descEn: "Ensures maker execution; cancels if it would fill immediately",
+  },
+  {
+    id: "trailing_stop",
+    titleAr: "وقف متحرك",
+    titleEn: "Trailing Stop",
+    descAr: "يتم تحديد سعر التشغيل بناءً على اتجاهات السوق، ويتم تنفيذه عندما ينعكس السعر بمقدار محدد مسبقاً",
+    descEn: "Executes when price reverses by a preset percentage from peak",
+  },
+];
+
+const FLOW_TYPE_LABELS = {
+  open_margin: "حجز هامش فتح",
+  close_margin_release: "تحرير هامش إغلاق",
+  realized_pnl: "ربح/خسارة محققة",
+  margin_add: "إضافة هامش",
+  margin_reduce: "تقليل هامش",
+  liquidation: "تصفية تلقائية",
+  transfer_in: "تحويل وارد للعقود",
+  transfer_out: "تحويل صادر للفوري",
+};
 
 function cleanSymbol(raw) {
   return String(raw || "")
@@ -44,29 +119,88 @@ function cleanSymbol(raw) {
 function getDecimalsByPrice(val) {
   const num = Number(val || 0);
   if (!Number.isFinite(num) || num <= 0) return 4;
-  if (num >= 1000) return 2;
+  if (num >= 1000) return 1;
+  if (num >= 100) return 2;
   if (num >= 10) return 3;
   if (num >= 0.1) return 4;
   return 5;
 }
 
+function getMmrForLev(lev) {
+  const l = Math.max(1, Number(lev) || 1);
+  if (l >= 150) return 0.002;
+  if (l >= 100) return 0.003;
+  if (l >= 50) return 0.004;
+  return 0.005;
+}
+
+function fmtLocalDateTime(isoStr) {
+  if (!isoStr) return "—";
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return String(isoStr).replace("T", " ").slice(0, 19);
+  const y = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const ss = String(d.getSeconds()).padStart(2, "0");
+  return `${y}-${mo}-${day} ${hh}:${mm}:${ss}`;
+}
+
+function fmtCommaPrice(val, dec = 2) {
+  const n = Number(val || 0);
+  if (!Number.isFinite(n)) return "0.00";
+  return n.toLocaleString("en-US", {
+    minimumFractionDigits: dec,
+    maximumFractionDigits: dec,
+  });
+}
+
+function fmtTrim(val, maxDec = 6) {
+  const n = Number(val || 0);
+  if (!Number.isFinite(n) || Math.abs(n) < 1e-10) return "0";
+  return n.toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: maxDec,
+  });
+}
+
+function getFundingCountdown() {
+  const now = new Date();
+  const utcH = now.getUTCHours();
+  const nextBucket = utcH < 8 ? 8 : utcH < 16 ? 16 : 24;
+  const target = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+    nextBucket,
+    0,
+    0
+  );
+  const diffSec = Math.max(0, Math.floor((target - now.getTime()) / 1000));
+  const hh = String(Math.floor(diffSec / 3600)).padStart(2, "0");
+  const mm = String(Math.floor((diffSec % 3600) / 60)).padStart(2, "0");
+  const ss = String(diffSec % 60).padStart(2, "0");
+  return `${hh}:${mm}:${ss}`;
+}
+
 function getDepthBarStyle(pct, isBuy) {
-  const widthPct = Math.min(100, Math.max(12, Number(pct) || 12));
-  const fillColor = isBuy ? "rgba(16, 185, 129, 0.30)" : "rgba(220, 38, 38, 0.32)";
+  const widthPct = Math.min(100, Math.max(10, Number(pct) || 12));
+  const fillColor = isBuy ? "rgba(22, 199, 132, 0.22)" : "rgba(234, 57, 67, 0.24)";
   return {
     backgroundImage: `linear-gradient(to left, ${fillColor}, ${fillColor})`,
     backgroundPosition: "right center",
     backgroundRepeat: "no-repeat",
     backgroundSize: `${widthPct}% 100%`,
-    transition: "background-size 180ms ease-out",
+    transition: "background-size 160ms ease-out",
   };
 }
 
 function EmptyOrdersState({ isEn }) {
   return (
-    <div className="h-[65vh] flex flex-col items-center justify-center text-center px-6">
-      <div className="w-16 h-16 rounded-2xl bg-[var(--ax-s2)] flex items-center justify-center text-[var(--ax-text3)] mb-4">
-        <ScrollText size={28} />
+    <div className="h-[58vh] flex flex-col items-center justify-center text-center px-6">
+      <div className="w-16 h-16 rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text3)] mb-4">
+        <FileText size={30} strokeWidth={1.6} />
       </div>
       <div className="text-sm font-bold text-[var(--ax-text2)]">
         {isEn ? "No data found" : "لم يتم العثور على بيانات"}
@@ -98,9 +232,11 @@ export default function Futures() {
 
   const initialSymbol = cleanSymbol(searchParams.get("symbol")) || "BTC";
 
+  // Live streaming tickers & depth
   const [streamMap, setStreamMap] = useState({});
   const [liveDepth, setLiveDepth] = useState({ bids: [], asks: [] });
   const [waveTick, setWaveTick] = useState(0);
+  const [fundingCountdown, setFundingCountdown] = useState(() => getFundingCountdown());
   const pendingRef = useRef({});
   const rafRef = useRef(null);
   const wsRef = useRef(null);
@@ -110,10 +246,12 @@ export default function Futures() {
   const mountedRef = useRef(true);
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      setWaveTick((t) => (t + 1) % 360);
-    }, 320);
-    return () => window.clearInterval(timer);
+    const waveId = window.setInterval(() => setWaveTick((t) => (t + 1) % 360), 340);
+    const cdId = window.setInterval(() => setFundingCountdown(getFundingCountdown()), 1000);
+    return () => {
+      window.clearInterval(waveId);
+      window.clearInterval(cdId);
+    };
   }, []);
 
   const flushTickers = useCallback(() => {
@@ -153,7 +291,6 @@ export default function Futures() {
 
   useEffect(() => {
     mountedRef.current = true;
-
     const loadSnapshot = async () => {
       for (const base of MARKET_REST_BASES) {
         try {
@@ -182,38 +319,37 @@ export default function Futures() {
           setStreamMap(map);
           return;
         } catch {
-          // try fallback
+          /* fallback */
         }
       }
     };
 
     const connectWs = () => {
       if (!mountedRef.current) return;
-      const ws = new WebSocket("wss://stream.binance.com:9443/stream?streams=!miniTicker@arr");
-      wsRef.current = ws;
-
-      ws.onmessage = (evt) => {
-        if (!mountedRef.current) return;
-        try {
-          const parsed = JSON.parse(evt.data);
-          const arr = Array.isArray(parsed?.data) ? parsed.data : [];
-          for (const t of arr) {
-            if (t?.s && String(t.s).endsWith("USDT")) {
-              pendingRef.current[String(t.s).toUpperCase()] = t;
+      try {
+        const ws = new WebSocket("wss://stream.binance.com:9443/stream?streams=!miniTicker@arr");
+        wsRef.current = ws;
+        ws.onmessage = (evt) => {
+          if (!mountedRef.current) return;
+          try {
+            const parsed = JSON.parse(evt.data);
+            const arr = Array.isArray(parsed?.data) ? parsed.data : [];
+            for (const t of arr) {
+              if (t?.s && String(t.s).endsWith("USDT")) {
+                pendingRef.current[String(t.s).toUpperCase()] = t;
+              }
             }
+            if (!rafRef.current) rafRef.current = window.requestAnimationFrame(flushTickers);
+          } catch {
+            /* ignore */
           }
-          if (!rafRef.current) {
-            rafRef.current = window.requestAnimationFrame(flushTickers);
-          }
-        } catch {
-          // ignore
-        }
-      };
-
-      ws.onclose = () => {
-        if (!mountedRef.current) return;
-        reconnectRef.current = window.setTimeout(connectWs, 2000);
-      };
+        };
+        ws.onclose = () => {
+          if (mountedRef.current) reconnectRef.current = window.setTimeout(connectWs, 2500);
+        };
+      } catch {
+        if (mountedRef.current) reconnectRef.current = window.setTimeout(connectWs, 3500);
+      }
     };
 
     loadSnapshot();
@@ -248,56 +384,101 @@ export default function Futures() {
     return Array.from(map.values());
   }, [markets, streamMap]);
 
+  // Core trading state
+  const [topCategory, setTopCategory] = useState("futures");
   const [selectedSymbol, setSelectedSymbol] = useState(initialSymbol);
-  const [side, setSide] = useState("buy");
-  const [marginType, setMarginType] = useState("Cross");
-  const [leverage, setLeverage] = useState("20x");
-  const [orderType, setOrderType] = useState("Limit");
+  const [actionMode, setActionMode] = useState("open"); // "open" (فتح) | "close" (إغلاق)
+  const [marginType, setMarginType] = useState("Cross"); // "Cross" | "Isolated"
+  const [leverageNum, setLeverageNum] = useState(20);
+  const [orderType, setOrderType] = useState("market"); // limit | market | chase_limit | trigger | post_only | trailing_stop
   const [amount, setAmount] = useState("");
+  const [amountUnit, setAmountUnit] = useState("COIN"); // "COIN" | "QUOTE"
   const [priceInput, setPriceInput] = useState("");
+  const [triggerPriceInput, setTriggerPriceInput] = useState("");
+  const [callbackRateInput, setCallbackRateInput] = useState("1.0");
   const [sliderPct, setSliderPct] = useState(0);
-  const [reduceOnly, setReduceOnly] = useState(false);
+  const [autoTransferEnabled, setAutoTransferEnabled] = useState(false);
   const [tpSlEnabled, setTpSlEnabled] = useState(false);
-  const [orderBookStep, setOrderBookStep] = useState("0,1");
+  const [inlineTp, setInlineTp] = useState("");
+  const [inlineSl, setInlineSl] = useState("");
+  const [orderBookStep, setOrderBookStep] = useState("0.1");
   const [orderBookMode, setOrderBookMode] = useState("both");
 
+  // Modal toggles
   const [showCoinModal, setShowCoinModal] = useState(false);
-  const [showLeverageModal, setShowLeverageModal] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showMarginModal, setShowMarginModal] = useState(false);
+  const [pendingMarginMode, setPendingMarginMode] = useState("Cross");
+  const [applyMarginAll, setApplyMarginAll] = useState(false);
+  const [savingMarginMode, setSavingMarginMode] = useState(false);
+
+  const [showLeverageModal, setShowLeverageModal] = useState(false);
+  const [pendingLeverage, setPendingLeverage] = useState(20);
+  const [applyLevAll, setApplyLevAll] = useState(false);
+  const [savingLev, setSavingLev] = useState(false);
+
   const [showOrderTypeModal, setShowOrderTypeModal] = useState(false);
   const [showStepModal, setShowStepModal] = useState(false);
-  const [showOrdersHistoryModal, setShowOrdersHistoryModal] = useState(false);
-  const [historyModalTab, setHistoryModalTab] = useState("open");
-  const [historyPairFilter, setHistoryPairFilter] = useState("ALL");
-  const [historyTypeFilter, setHistoryTypeFilter] = useState("ALL");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [showCalcModal, setShowCalcModal] = useState(false);
+  const [calcSide, setCalcSide] = useState("long");
+  const [calcLev, setCalcLev] = useState("20");
+  const [calcEntry, setCalcEntry] = useState("");
+  const [calcExit, setCalcExit] = useState("");
+  const [calcQty, setCalcQty] = useState("1");
 
+  // Transfer modal
   const [showTransferModal, setShowTransferModal] = useState(false);
-  const [transferFrom, setTransferFrom] = useState("futures");
-  const [transferTo, setTransferTo] = useState("spot");
+  const [transferFrom, setTransferFrom] = useState("spot");
+  const [transferTo, setTransferTo] = useState("futures");
   const [transferAmount, setTransferAmount] = useState("");
   const [transferring, setTransferring] = useState(false);
 
-  const [activeTab, setActiveTab] = useState("positions");
+  // Full-screen MEXC Orders & History page
+  const [showOrdersHistoryModal, setShowOrdersHistoryModal] = useState(false);
+  const [historyModalTab, setHistoryModalTab] = useState("positions"); // open | trades | positions | tpsl | flow
+  const [historyPairFilter, setHistoryPairFilter] = useState("ALL");
+  const [historyTypeFilter, setHistoryTypeFilter] = useState("ALL");
+  const [historyPeriodFilter, setHistoryPeriodFilter] = useState("30d"); // 7d | 30d | all
+  const [historyDirFilter, setHistoryDirFilter] = useState("ALL"); // ALL | long | short
+  const [historySort, setHistorySort] = useState("close_time"); // close_time | pnl
+
+  // Bottom tabs & data
+  const [activeTab, setActiveTab] = useState("positions"); // positions | open | strategy | ai
   const [positions, setPositions] = useState([]);
   const [openOrders, setOpenOrders] = useState([]);
+  const [allOrders, setAllOrders] = useState([]);
   const [closedTrades, setClosedTrades] = useState([]);
+  const [capitalFlow, setCapitalFlow] = useState([]);
   const [hideOtherPairs, setHideOtherPairs] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [expandedPosIds, setExpandedPosIds] = useState({});
+  const [submittingSide, setSubmittingSide] = useState(null);
   const [closingId, setClosingId] = useState(null);
+  const [closingAll, setClosingAll] = useState(false);
   const [loadingPos, setLoadingPos] = useState(false);
-  const [sharePositionCard, setSharePositionCard] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
 
-  const [managePos, setManagePos] = useState(null);
-  const [closePctInput, setClosePctInput] = useState("50");
+  // Action Modals on Positions & Trades
+  const [sharePositionCard, setSharePositionCard] = useState(null);
+  const [tpSlModalPos, setTpSlModalPos] = useState(null);
   const [editSlInput, setEditSlInput] = useState("");
   const [editTpInput, setEditTpInput] = useState("");
-
-  const [profitLockPos, setProfitLockPos] = useState(null);
-  const [lockPctInput, setLockPctInput] = useState(25);
-  const [autoLockEnabled, setAutoLockEnabled] = useState(true);
+  const [autoLockEnabled, setAutoLockEnabled] = useState(false);
   const [autoLockTiers, setAutoLockTiers] = useState(PROFIT_LOCK_TIERS);
-  const [lockingProfit, setLockingProfit] = useState(false);
+  const [lockPctInput, setLockPctInput] = useState(25);
+  const [savingTpSl, setSavingTpSl] = useState(false);
+
+  const [closeModalPos, setCloseModalPos] = useState(null);
+  const [closePctInput, setClosePctInput] = useState(100);
+  const [closeOrderMode, setCloseOrderMode] = useState("market"); // market | limit
+  const [closeLimitPrice, setCloseLimitPrice] = useState("");
+
+  const [adjustMarginPos, setAdjustMarginPos] = useState(null);
+  const [adjustMarginAction, setAdjustMarginAction] = useState("add"); // add | reduce
+  const [adjustMarginAmount, setAdjustMarginAmount] = useState("");
+  const [adjustingMargin, setAdjustingMargin] = useState(false);
+
+  const [marginHistoryModalData, setMarginHistoryModalData] = useState(null);
+  const [liqDetailModalTrade, setLiqDetailModalTrade] = useState(null);
 
   const symbolUpper = cleanSymbol(selectedSymbol) || "BTC";
 
@@ -308,11 +489,7 @@ export default function Futures() {
       const fromStream = streamMap[`${clean}USDT`];
       const fromMarkets = liveMarkets.find((m) => cleanSymbol(m.symbol) === clean);
       if (!fromStream && !fromMarkets) return null;
-      return {
-        ...(fromMarkets || {}),
-        ...(fromStream || {}),
-        symbol: clean.toLowerCase(),
-      };
+      return { ...(fromMarkets || {}), ...(fromStream || {}), symbol: clean.toLowerCase() };
     },
     [streamMap, liveMarkets]
   );
@@ -331,34 +508,27 @@ export default function Futures() {
 
   const livePrice = Number(selectedCoin?.live_price || selectedCoin?.current_price || 0);
   const chg = Number(selectedCoin?.price_change_percentage_24h || 0);
-  const pairLabel = `${symbolUpper}${isSar ? "SAR" : "USDT"}`;
   const quoteLabel = isSar ? "SAR" : "USDT";
+  const pairLabel = `${symbolUpper}${quoteLabel}`;
+  const markDec = getDecimalsByPrice(convertVal(livePrice));
 
-  const futuresBalances = useMemo(() => {
-    if (user?.futures_balances && typeof user.futures_balances === "object") {
-      return user.futures_balances;
-    }
-    return {};
-  }, [user]);
+  const futuresBalances = useMemo(
+    () => (user?.futures_balances && typeof user.futures_balances === "object" ? user.futures_balances : {}),
+    [user]
+  );
 
   const spotBalances = useMemo(() => {
-    if (
-      user?.spot_balances &&
-      typeof user.spot_balances === "object" &&
-      Object.keys(user.spot_balances).length > 0
-    ) {
+    if (user?.spot_balances && typeof user.spot_balances === "object" && Object.keys(user.spot_balances).length > 0) {
       return user.spot_balances;
     }
-    if (user?.futures_balances && typeof user.futures_balances === "object") {
-      return {};
-    }
+    if (user?.futures_balances && typeof user.futures_balances === "object") return {};
     return user?.balances || {};
   }, [user]);
 
   const availableUsdt = Number(futuresBalances?.USDT ?? 0);
   const availableDisplay = convertVal(availableUsdt);
-  const levNum = Math.max(1, parseInt(String(leverage).replace(/x/i, ""), 10) || 20);
 
+  // Live Depth WebSocket
   useEffect(() => {
     let active = true;
     setLiveDepth({ bids: [], asks: [] });
@@ -366,26 +536,29 @@ export default function Futures() {
 
     const connectDepth = () => {
       if (!active || !mountedRef.current) return;
-      const dWs = new WebSocket(`wss://stream.binance.com:9443/ws/${pairLower}@depth10@100ms`);
-      depthWsRef.current = dWs;
-      dWs.onmessage = (evt) => {
-        if (!active || !mountedRef.current) return;
-        try {
-          const data = JSON.parse(evt.data);
-          if (data?.bids || data?.asks) {
-            setLiveDepth({
-              bids: (data.bids || []).slice(0, 5),
-              asks: (data.asks || []).slice(0, 5),
-            });
+      try {
+        const dWs = new WebSocket(`wss://stream.binance.com:9443/ws/${pairLower}@depth10@100ms`);
+        depthWsRef.current = dWs;
+        dWs.onmessage = (evt) => {
+          if (!active || !mountedRef.current) return;
+          try {
+            const data = JSON.parse(evt.data);
+            if (data?.bids || data?.asks) {
+              setLiveDepth({
+                bids: (data.bids || []).slice(0, 7),
+                asks: (data.asks || []).slice(0, 7),
+              });
+            }
+          } catch {
+            /* ignore */
           }
-        } catch {
-          // ignore
-        }
-      };
-      dWs.onclose = () => {
-        if (!active || !mountedRef.current) return;
-        depthReconnectRef.current = window.setTimeout(connectDepth, 2000);
-      };
+        };
+        dWs.onclose = () => {
+          if (active && mountedRef.current) depthReconnectRef.current = window.setTimeout(connectDepth, 2200);
+        };
+      } catch {
+        if (active && mountedRef.current) depthReconnectRef.current = window.setTimeout(connectDepth, 3200);
+      }
     };
 
     connectDepth();
@@ -399,11 +572,13 @@ export default function Futures() {
     };
   }, [symbolUpper]);
 
+  // Seed default price input on symbol switch
   useEffect(() => {
     if (livePrice > 0) {
       const displayBase = convertVal(livePrice);
       const dec = getDecimalsByPrice(displayBase);
       setPriceInput(displayBase.toFixed(dec));
+      setOrderBookStep(displayBase >= 1000 ? "0.1" : displayBase >= 10 ? "0.01" : "0.001");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbolUpper, preferredCurrency, sarRate, livePrice > 0]);
@@ -412,30 +587,45 @@ export default function Futures() {
     if (!user) {
       setPositions([]);
       setOpenOrders([]);
+      setAllOrders([]);
       setClosedTrades([]);
+      setCapitalFlow([]);
       return;
     }
     setLoadingPos(true);
     try {
-      const [posRes, ordRes, trdRes] = await Promise.allSettled([
+      const [posRes, openRes, allOrdRes, trdRes, flowRes] = await Promise.allSettled([
         api.get("/positions"),
         api.get("/orders/open"),
+        api.get("/orders"),
         api.get("/futures/trades"),
+        api.get("/futures/capital-flow"),
       ]);
       if (posRes.status === "fulfilled") {
         setPositions(Array.isArray(posRes.value.data) ? posRes.value.data : []);
       }
-      if (ordRes.status === "fulfilled") {
-        const futOpen = (Array.isArray(ordRes.value.data) ? ordRes.value.data : []).filter(
-          (o) => (o.market || "futures") === "futures"
+      if (openRes.status === "fulfilled") {
+        setOpenOrders(
+          (Array.isArray(openRes.value.data) ? openRes.value.data : []).filter(
+            (o) => (o.market || "futures") === "futures"
+          )
         );
-        setOpenOrders(futOpen);
+      }
+      if (allOrdRes.status === "fulfilled") {
+        setAllOrders(
+          (Array.isArray(allOrdRes.value.data) ? allOrdRes.value.data : []).filter(
+            (o) => (o.market || "futures") === "futures"
+          )
+        );
       }
       if (trdRes.status === "fulfilled") {
         setClosedTrades(Array.isArray(trdRes.value.data) ? trdRes.value.data : []);
       }
+      if (flowRes.status === "fulfilled") {
+        setCapitalFlow(Array.isArray(flowRes.value.data) ? flowRes.value.data : []);
+      }
     } catch {
-      // ignore transient error
+      /* ignore */
     } finally {
       setLoadingPos(false);
     }
@@ -443,15 +633,12 @@ export default function Futures() {
 
   useEffect(() => {
     loadPositions();
+    const pollId = window.setInterval(loadPositions, 12000);
+    return () => window.clearInterval(pollId);
   }, [loadPositions]);
 
   const resolvePositionSymbol = useCallback(
-    (pos) => {
-      const rawField = pos?.symbol || pos?.coin || pos?.asset || pos?.pair || "";
-      const cleaned = cleanSymbol(rawField);
-      if (cleaned) return cleaned;
-      return symbolUpper;
-    },
+    (pos) => cleanSymbol(pos?.symbol || pos?.coin || pos?.asset || pos?.pair || "") || symbolUpper,
     [symbolUpper]
   );
 
@@ -467,12 +654,32 @@ export default function Futures() {
     [getCoinMarketData]
   );
 
-  const crossPositionsCount = useMemo(() => {
-    const count = (positions || []).filter(
-      (p) => String(p?.margin_mode || "cross").toLowerCase() === "cross"
-    ).length;
-    return Math.max(1, count);
-  }, [positions]);
+  // Real-time Cross Pool Calculation (syncs dynamically with live prices & wallet balance!)
+  const liveCrossPool = useMemo(() => {
+    let totalCrossMargin = 0;
+    let totalCrossUpnl = 0;
+    let totalCrossMaint = 0;
+
+    (positions || []).forEach((p) => {
+      const mode = String(p?.margin_mode || "cross").toLowerCase();
+      if (mode !== "cross") return;
+      const sym = resolvePositionSymbol(p);
+      const entry = Number(p.entry_price || 0);
+      const qty = Number(p.amount || 0);
+      const lev = Math.max(1, Number(p.leverage || 1));
+      const margin = Number(p.margin || (entry * qty) / lev || 0);
+      const mark = getMarketPriceForSymbol(sym, entry) || entry;
+      const isLong = ["buy", "long"].includes((p.side || "").toLowerCase());
+      const upnl = isLong ? (mark - entry) * qty : (entry - mark) * qty;
+      const mmr = getMmrForLev(lev);
+      totalCrossMargin += margin;
+      totalCrossUpnl += upnl;
+      totalCrossMaint += mark * qty * mmr;
+    });
+
+    const crossEquity = availableUsdt + totalCrossMargin + totalCrossUpnl;
+    return { totalCrossMargin, totalCrossUpnl, totalCrossMaint, crossEquity };
+  }, [positions, availableUsdt, resolvePositionSymbol, getMarketPriceForSymbol]);
 
   const calcPositionPnl = useCallback(
     (pos) => {
@@ -483,45 +690,46 @@ export default function Futures() {
       const margin = Number(pos.margin || (entry * qty) / lev || 0);
       const mktPrice = getMarketPriceForSymbol(posSym, entry) || entry;
       const isLong = ["buy", "long"].includes((pos.side || "").toLowerCase());
-      const posMarginMode = String(
-        pos.margin_mode || (marginType === "Cross" ? "cross" : "isolated")
-      ).toLowerCase();
+      const posMarginMode = String(pos.margin_mode || "cross").toLowerCase() === "isolated" ? "isolated" : "cross";
+      const mmr = getMmrForLev(lev);
 
       const rawPnl = isLong ? (mktPrice - entry) * qty : (entry - mktPrice) * qty;
-      const sharedAvail = Number(availableUsdt || 0) / crossPositionsCount;
-      const maxLoss =
-        posMarginMode === "isolated" ? margin : Math.max(margin, margin + sharedAvail);
-      const pnl = Number.isFinite(rawPnl) ? Math.max(-maxLoss, rawPnl) : 0;
-      const roePct = margin > 0 ? (pnl / margin) * 100 : 0;
+      const maint = mktPrice * qty * mmr;
 
-      const backendLiq = Number(pos.liq_price);
-      const mmr = lev >= 100 ? 0.004 : 0.005;
-      const notional = entry * qty;
       let liqPrice = 0;
+      let marginRatio = 0;
+      let effPnl = rawPnl;
 
-      if (qty > 0 && entry > 0) {
-        if (posMarginMode === "isolated") {
-          const equity = Math.max(0, margin - notional * mmr);
-          liqPrice = isLong ? Math.max(0, entry - equity / qty) : entry + equity / qty;
-        } else {
-          const totalCrossEquity = Math.max(0, margin + sharedAvail - notional * mmr);
+      if (posMarginMode === "isolated") {
+        const equity = margin + rawPnl;
+        marginRatio = equity > 1e-9 ? (maint / equity) * 100 : 100;
+        effPnl = Math.max(-margin, rawPnl);
+        const denom = isLong ? qty * (1 - mmr) : qty * (1 + mmr);
+        if (denom > 0) {
           liqPrice = isLong
-            ? Math.max(0, entry - totalCrossEquity / qty)
-            : entry + totalCrossEquity / qty;
+            ? Math.max(0, (entry * qty - margin) / denom)
+            : Math.max(0, (entry * qty + margin) / denom);
         }
-        // احترام سعر الخادم فقط إذا كان متوافقاً مع اتجاه الصفقة وليس قديماً متضارباً
-        if (Number.isFinite(backendLiq) && backendLiq > 0) {
-          const validDirection = isLong ? backendLiq < entry : backendLiq > entry;
-          if (validDirection && posMarginMode === "isolated") {
-            liqPrice = backendLiq;
-          }
+      } else {
+        const otherMargin = Math.max(0, liveCrossPool.totalCrossMargin - margin);
+        const otherUpnl = liveCrossPool.totalCrossUpnl - rawPnl;
+        const otherMaint = Math.max(0, liveCrossPool.totalCrossMaint - maint);
+        const collateral = Math.max(0, availableUsdt) + margin + otherMargin + otherUpnl - otherMaint;
+        const denom = isLong ? qty * (1 - mmr) : qty * (1 + mmr);
+        if (denom > 0) {
+          liqPrice = isLong
+            ? Math.max(0, (entry * qty - collateral) / denom)
+            : Math.max(0, (entry * qty + collateral) / denom);
         }
+        marginRatio = liveCrossPool.crossEquity > 1e-9 ? (liveCrossPool.totalCrossMaint / liveCrossPool.crossEquity) * 100 : 100;
       }
+
+      const roePct = margin > 0 ? (effPnl / margin) * 100 : 0;
 
       return {
         posSym,
-        pnl,
-        roePct,
+        pnl: Number.isFinite(effPnl) ? effPnl : 0,
+        roePct: Number.isFinite(roePct) ? roePct : 0,
         mktPrice,
         isLong,
         margin,
@@ -529,340 +737,300 @@ export default function Futures() {
         lev,
         entry,
         liqPrice,
+        marginRatio: Math.min(100, Math.max(0.01, Number.isFinite(marginRatio) ? marginRatio : 0.01)),
         posMarginMode,
       };
     },
-    [
-      resolvePositionSymbol,
-      getMarketPriceForSymbol,
-      marginType,
-      availableUsdt,
-      crossPositionsCount,
-    ]
+    [resolvePositionSymbol, getMarketPriceForSymbol, liveCrossPool, availableUsdt]
   );
 
-  const filteredMarkets = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return liveMarkets.slice(0, 120);
-    return liveMarkets
-      .filter(
-        (m) =>
-          (m.symbol || "").toLowerCase().includes(q) ||
-          (m.name || "").toLowerCase().includes(q)
-      )
-      .slice(0, 120);
-  }, [liveMarkets, searchQuery]);
-
-  const visiblePositions = useMemo(() => {
-    if (!hideOtherPairs) return positions;
-    return positions.filter((p) => resolvePositionSymbol(p) === symbolUpper);
-  }, [positions, hideOtherPairs, resolvePositionSymbol, symbolUpper]);
-
-  const filteredOpenOrders = useMemo(() => {
-    return openOrders.filter((o) => {
-      const pairNorm = cleanSymbol(o.pair || o.symbol) + "USDT";
-      if (historyPairFilter !== "ALL" && pairNorm !== historyPairFilter) return false;
-      if (historyTypeFilter !== "ALL") {
-        const ot = String(o.order_type || "").toLowerCase();
-        if (historyTypeFilter === "Limit" && ot !== "limit") return false;
-        if (historyTypeFilter === "Market" && ot !== "market") return false;
-      }
-      return true;
-    });
-  }, [openOrders, historyPairFilter, historyTypeFilter]);
-
-  const filteredClosedTrades = useMemo(() => {
-    return closedTrades.filter((t) => {
-      const pairNorm = cleanSymbol(t.pair || t.symbol) + "USDT";
-      if (historyPairFilter !== "ALL" && pairNorm !== historyPairFilter) return false;
-      return true;
-    });
-  }, [closedTrades, historyPairFilter]);
-
+  // Order form live estimates
   const parsedInputPrice = parseFloat(priceInput);
   const execPriceUsdt =
-    orderType === "Limit" && Number.isFinite(parsedInputPrice) && parsedInputPrice > 0
+    (orderType === "limit" || orderType === "post_only" || orderType === "trigger") &&
+    Number.isFinite(parsedInputPrice) &&
+    parsedInputPrice > 0
       ? isSar
         ? parsedInputPrice / sarRate
         : parsedInputPrice
       : livePrice;
 
-  const qtyNum = parseFloat(amount) || 0;
-  const maxSideQty =
-    execPriceUsdt > 0 && availableUsdt > 0 ? (availableUsdt * levNum) / execPriceUsdt : 0;
-  const marginRequiredUsdt =
-    execPriceUsdt > 0 && qtyNum > 0 ? (execPriceUsdt * qtyNum) / levNum : 0;
+  const rawAmtInput = parseFloat(amount) || 0;
+  const qtyNum =
+    amountUnit === "QUOTE"
+      ? execPriceUsdt > 0
+        ? (isSar ? rawAmtInput / sarRate : rawAmtInput) / execPriceUsdt
+        : 0
+      : rawAmtInput;
 
+  const maxSideQty =
+    execPriceUsdt > 0 && availableUsdt > 0 ? (availableUsdt * leverageNum) / execPriceUsdt : 0;
+  const marginRequiredUsdt =
+    execPriceUsdt > 0 && qtyNum > 0 ? (execPriceUsdt * qtyNum) / leverageNum : 0;
+
+  // Live Order Book (7 asks + 7 bids)
   const { asks, bids, buyRatioPct, sellRatioPct } = useMemo(() => {
-    const stepUnit = Math.max(0.0001, livePrice * 0.00003);
-    const rawAsks = Array.from({ length: 5 }, (_, idx) => {
-      const wsRow = liveDepth.asks[4 - idx];
-      const p = wsRow ? parseFloat(wsRow[0]) : livePrice + (5 - idx) * stepUnit;
-      const amt = wsRow ? parseFloat(wsRow[1]) : 0.05 + idx * 0.14;
+    const stepUnit = Math.max(0.00001, parseFloat(orderBookStep) || livePrice * 0.00003);
+    const rawAsks = Array.from({ length: 7 }, (_, idx) => {
+      const wsRow = liveDepth.asks[6 - idx];
+      const p = wsRow ? parseFloat(wsRow[0]) : livePrice + (7 - idx) * stepUnit;
+      const amt = wsRow ? parseFloat(wsRow[1]) : 0.08 + ((idx * 37) % 13) * 0.07;
       return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
     });
 
-    const rawBids = Array.from({ length: 5 }, (_, idx) => {
+    const rawBids = Array.from({ length: 7 }, (_, idx) => {
       const wsRow = liveDepth.bids[idx];
       const p = wsRow ? parseFloat(wsRow[0]) : Math.max(0.00001, livePrice - (idx + 1) * stepUnit);
-      const amt = wsRow ? parseFloat(wsRow[1]) : 0.06 + idx * 0.16;
+      const amt = wsRow ? parseFloat(wsRow[1]) : 0.09 + ((idx * 29) % 11) * 0.08;
       return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
     });
 
     const sumBids = rawBids.reduce((s, r) => s + r.amount, 0);
     const sumAsks = rawAsks.reduce((s, r) => s + r.amount, 0);
     const tot = sumBids + sumAsks;
-    const buyPct = tot > 0 ? Math.min(90, Math.max(10, (sumBids / tot) * 100)) : 50;
+    const buyPct = tot > 0 ? Math.min(88, Math.max(12, (sumBids / tot) * 100)) : 51;
     const sellPct = 100 - buyPct;
 
     const maxAskAmt = Math.max(0.0001, ...rawAsks.map((r) => r.amount));
     const maxBidAmt = Math.max(0.0001, ...rawBids.map((r) => r.amount));
 
-    const asksArr = rawAsks.map((r, idx) => {
-      const sizeRatio = (r.amount / maxAskAmt) * 58;
-      const flowShift = (sellPct - 50) * 0.35;
-      const waveMotion = Math.sin(waveTick * 0.45 + idx * 1.1) * 7;
-      const depthPct = Math.min(96, Math.max(16, Math.round(24 + sizeRatio + flowShift + waveMotion)));
-      return { ...r, depthPct };
-    });
+    const asksArr = rawAsks.map((r, idx) => ({
+      ...r,
+      depthPct: Math.min(96, Math.max(12, Math.round(18 + (r.amount / maxAskAmt) * 62 + Math.sin(waveTick * 0.4 + idx) * 6))),
+    }));
+    const bidsArr = rawBids.map((r, idx) => ({
+      ...r,
+      depthPct: Math.min(96, Math.max(12, Math.round(18 + (r.amount / maxBidAmt) * 62 + Math.cos(waveTick * 0.4 + idx) * 6))),
+    }));
 
-    const bidsArr = rawBids.map((r, idx) => {
-      const sizeRatio = (r.amount / maxBidAmt) * 58;
-      const flowShift = (buyPct - 50) * 0.35;
-      const waveMotion = Math.cos(waveTick * 0.45 + idx * 1.1) * 7;
-      const depthPct = Math.min(96, Math.max(16, Math.round(24 + sizeRatio + flowShift + waveMotion)));
-      return { ...r, depthPct };
-    });
-
-    return {
-      asks: asksArr,
-      bids: bidsArr,
-      buyRatioPct: buyPct,
-      sellRatioPct: sellPct,
-    };
-  }, [livePrice, liveDepth, convertVal, waveTick]);
+    return { asks: asksArr, bids: bidsArr, buyRatioPct: buyPct, sellRatioPct: sellPct };
+  }, [livePrice, liveDepth, convertVal, waveTick, orderBookStep]);
 
   const handlePercent = (pct) => {
     setSliderPct(pct);
+    if (actionMode === "close") {
+      const symPos = positions.find((p) => resolvePositionSymbol(p) === symbolUpper);
+      if (symPos) {
+        const qClose = (Number(symPos.amount || 0) * pct) / 100;
+        setAmount(
+          amountUnit === "QUOTE"
+            ? (qClose * execPriceUsdt * (isSar ? sarRate : 1)).toFixed(2)
+            : qClose.toFixed(4)
+        );
+      }
+      return;
+    }
     if (!availableUsdt || availableUsdt <= 0) {
-      toast.error(
-        isEn ? `Available futures ${quoteLabel} balance is 0.00` : `رصيد العقود ${quoteLabel} المتاح 0.00`
-      );
+      toast.error(isEn ? `Available futures ${quoteLabel} balance is 0.00` : `رصيد العقود ${quoteLabel} المتاح 0.00`);
       return;
     }
     if (execPriceUsdt > 0) {
       const usdtAlloc = (availableUsdt * pct) / 100;
-      const coinQty = (usdtAlloc * levNum) / execPriceUsdt;
-      setAmount(coinQty.toFixed(4));
+      const coinQty = (usdtAlloc * leverageNum) / execPriceUsdt;
+      setAmount(
+        amountUnit === "QUOTE"
+          ? convertVal(usdtAlloc * leverageNum).toFixed(2)
+          : coinQty.toFixed(4)
+      );
     }
   };
 
-  const openTransferDialog = () => {
+  const stepAmount = (dir) => {
+    const cur = parseFloat(amount) || 0;
+    const step = amountUnit === "QUOTE" ? 10 : livePrice >= 1000 ? 0.001 : livePrice >= 10 ? 0.1 : 1;
+    const next = Math.max(0, cur + dir * step);
+    setAmount(next > 0 ? String(Number(next.toFixed(4))) : "");
+    setSliderPct(0);
+  };
+
+  // Actions
+  const handleConfirmMarginMode = async () => {
+    const nextMode = pendingMarginMode === "Isolated" ? "isolated" : "cross";
+    setSavingMarginMode(true);
+    try {
+      setMarginType(pendingMarginMode);
+      if (user) {
+        await api.patch("/positions/switch-margin-mode", {
+          margin_mode: nextMode,
+          symbol: applyMarginAll ? undefined : symbolUpper,
+          apply_all: applyMarginAll,
+        });
+        await loadPositions();
+      }
+      toast.success(
+        applyMarginAll
+          ? `تم تحويل وضع الهامش إلى ${nextMode === "cross" ? "متبادل" : "معزول"} لجميع العقود`
+          : `تم اختيار وضع الهامش: ${nextMode === "cross" ? "متبادل" : "معزول"}`
+      );
+      setShowMarginModal(false);
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message));
+    } finally {
+      setSavingMarginMode(false);
+    }
+  };
+
+  const handleConfirmLeverage = async () => {
+    const nextLev = Math.max(1, Math.min(200, Math.round(Number(pendingLeverage) || 20)));
+    setSavingLev(true);
+    try {
+      setLeverageNum(nextLev);
+      if (user && positions.length > 0) {
+        const res = await api.patch("/positions/adjust-leverage", {
+          leverage: nextLev,
+          symbol: applyLevAll ? undefined : symbolUpper,
+          apply_all: applyLevAll,
+        });
+        if (res?.data?.updated_count > 0 && typeof refresh === "function") {
+          await refresh();
+        }
+        await loadPositions();
+      }
+      toast.success(`تم ضبط الرافعة المالية إلى ${nextLev}X`);
+      setShowLeverageModal(false);
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message));
+    } finally {
+      setSavingLev(false);
+    }
+  };
+
+  const handleExecute = async (sideDir) => {
     if (!user) {
       navigate("/login");
       return;
     }
-    setTransferFrom("futures");
-    setTransferTo("spot");
-    setTransferAmount("");
-    setShowTransferModal(true);
-  };
 
-  const getSourceTransferUsdt = () => {
-    if (transferFrom === "futures") {
-      return Number(futuresBalances?.USDT ?? 0);
-    }
-    return Number(spotBalances?.USDT ?? 0);
-  };
-
-  const handleConfirmTransfer = async () => {
-    const rawAmt = parseFloat(transferAmount);
-    if (!Number.isFinite(rawAmt) || rawAmt <= 0) {
-      toast.error(
-        isEn ? "Please enter a valid amount greater than 0" : "يرجى إدخال مبلغ صحيح أكبر من صفر"
+    // If user is in `إغلاق` (Close) tab, close matching open position
+    if (actionMode === "close") {
+      const targetPos = positions.find(
+        (p) =>
+          resolvePositionSymbol(p) === symbolUpper &&
+          (sideDir === "long"
+            ? ["buy", "long"].includes((p.side || "").toLowerCase())
+            : ["sell", "short"].includes((p.side || "").toLowerCase()))
       );
-      return;
-    }
-    const usdtAmt = isSar ? rawAmt / sarRate : rawAmt;
-    if (usdtAmt > getSourceTransferUsdt() + 1e-9) {
-      toast.error(
-        isEn ? "Insufficient balance in source wallet" : "الرصيد المتاح في المحفظة المصدر غير كافٍ"
-      );
-      return;
-    }
-    setTransferring(true);
-    try {
-      await submitWalletTransfer({
-        from_account: transferFrom,
-        to_account: transferTo,
-        currency: "USDT",
-        amount: usdtAmt,
-      });
-      if (typeof refresh === "function") {
-        await refresh();
+      if (!targetPos) {
+        toast.error(
+          sideDir === "long"
+            ? `لا توجد صفقة شراء (طويل) مفتوحة لـ ${pairLabel}`
+            : `لا توجد صفقة بيع (قصير) مفتوحة لـ ${pairLabel}`
+        );
+        return;
       }
-      toast.success(
-        isEn
-          ? "Transferred and updated balances across all pages"
-          : "تم التحويل وتحديث الرصيد في المحفظة والفوري والعقود"
-      );
-      setShowTransferModal(false);
-      setTransferAmount("");
+      const closePct = sliderPct > 0 ? sliderPct : qtyNum > 0 ? Math.min(100, (qtyNum / Number(targetPos.amount || 1)) * 100) : 100;
+      await handleClosePosition(targetPos, closePct);
+      setAmount("");
+      setSliderPct(0);
+      return;
+    }
+
+    if (qtyNum <= 0) {
+      toast.error(isEn ? "Please enter an amount first" : "يرجى إدخال المبلغ أولاً");
+      return;
+    }
+
+    const activeCoinPrice = getMarketPriceForSymbol(symbolUpper, livePrice);
+    const targetPriceUsdt =
+      orderType === "limit" || orderType === "post_only"
+        ? execPriceUsdt
+        : orderType === "trigger"
+        ? parseFloat(triggerPriceInput) > 0
+          ? isSar
+            ? parseFloat(triggerPriceInput) / sarRate
+            : parseFloat(triggerPriceInput)
+          : activeCoinPrice
+        : activeCoinPrice;
+
+    if (!targetPriceUsdt || targetPriceUsdt <= 0) {
+      toast.error(`سعر ${pairLabel} غير متاح حالياً`);
+      return;
+    }
+
+    const tpParsed = tpSlEnabled && parseFloat(inlineTp) > 0 ? (isSar ? parseFloat(inlineTp) / sarRate : parseFloat(inlineTp)) : null;
+    const slParsed = tpSlEnabled && parseFloat(inlineSl) > 0 ? (isSar ? parseFloat(inlineSl) / sarRate : parseFloat(inlineSl)) : null;
+    const trigParsed =
+      (orderType === "trigger" || orderType === "trailing_stop") && parseFloat(triggerPriceInput) > 0
+        ? isSar
+          ? parseFloat(triggerPriceInput) / sarRate
+          : parseFloat(triggerPriceInput)
+        : null;
+
+    setSubmittingSide(sideDir);
+    try {
+      const { data } = await api.post("/orders", {
+        pair: `${symbolUpper}/USDT`,
+        symbol: symbolUpper,
+        market: "futures",
+        side: sideDir,
+        order_type: orderType,
+        price: targetPriceUsdt,
+        entry_price: targetPriceUsdt,
+        amount: qtyNum,
+        leverage: leverageNum,
+        margin_mode: marginType === "Cross" ? "cross" : "isolated",
+        take_profit: tpParsed,
+        stop_loss: slParsed,
+        trigger_price: trigParsed,
+        callback_rate: orderType === "trailing_stop" ? parseFloat(callbackRateInput) || 1.0 : null,
+      });
+      if (typeof refresh === "function") await refresh();
+      await loadPositions();
+      if (data?.status === "open") {
+        setActiveTab("open");
+        toast.success(`تم وضع طلب ${sideDir === "long" ? "طويل" : "قصير"} معلق لـ ${pairLabel}`);
+      } else {
+        setActiveTab("positions");
+        toast.success(`تم فتح صفقة ${sideDir === "long" ? "طويل" : "قصير"} لـ ${pairLabel} (${leverageNum}X)`);
+      }
+      setAmount("");
+      setSliderPct(0);
     } catch (err) {
-      const detail = err?.response?.data?.detail;
-      const msg =
-        typeof detail === "string"
-          ? detail
-          : err?.response?.status === 404
-          ? "مسار التحويل غير موجود في الخادم"
-          : "تعذر إتمام التحويل";
-      toast.error(apiErr(msg));
+      toast.error(apiErr(err?.response?.data?.detail || err?.message || "تعذر تنفيذ الطلب"));
     } finally {
-      setTransferring(false);
+      setSubmittingSide(null);
     }
   };
 
-  const handleClosePosition = async (pos, closePct = 100) => {
+  const handleClosePosition = async (pos, closePct = 100, overridePrice = null) => {
     if (!pos?.id) return;
     setClosingId(pos.id);
     try {
       const posSym = resolvePositionSymbol(pos);
-      const posMktPrice = getMarketPriceForSymbol(posSym, pos.entry_price);
+      const posMktPrice = overridePrice || getMarketPriceForSymbol(posSym, pos.entry_price);
       const { data } = await api.post(`/positions/${pos.id}/close`, {
         close_price: posMktPrice > 0 ? posMktPrice : undefined,
         close_pct: Number(closePct) || 100,
       });
       const pnlVal = convertVal(Number(data?.pnl || 0));
-      if (typeof refresh === "function") {
-        await refresh();
-      }
+      if (typeof refresh === "function") await refresh();
       await loadPositions();
       const sign = pnlVal >= 0 ? "+" : "";
       toast.success(
-        isEn
-          ? `Closed ${data?.close_pct ?? closePct}% (PNL: ${sign}${pnlVal.toFixed(2)} ${quoteLabel})`
-          : `تم إغلاق ${data?.close_pct ?? closePct}% (الربح/الخسارة: ${sign}${pnlVal.toFixed(2)} ${quoteLabel})`
+        `تم إغلاق ${data?.close_pct ?? closePct}% (PNL: ${sign}${pnlVal.toFixed(2)} ${quoteLabel})`
       );
-      setManagePos(null);
+      setCloseModalPos(null);
     } catch (err) {
-      toast.error(
-        apiErr(err?.response?.data?.detail || (isEn ? "Failed to close position" : "تعذر إغلاق الصفقة"))
-      );
+      toast.error(apiErr(err?.response?.data?.detail || "تعذر إغلاق الصفقة"));
     } finally {
       setClosingId(null);
     }
   };
 
-  const openManagePositionModal = (pos) => {
-    setManagePos(pos);
-    setClosePctInput("50");
-    setEditSlInput(pos?.stop_loss ? String(convertVal(Number(pos.stop_loss))) : "");
-    setEditTpInput(pos?.take_profit ? String(convertVal(Number(pos.take_profit))) : "");
-  };
-
-  const handleSaveManageTpSl = async () => {
-    if (!managePos?.id) return;
-    setClosingId(managePos.id);
+  const handleCloseAllPositions = async () => {
+    if (!positions.length) return;
+    setClosingAll(true);
     try {
-      const slParsed = parseFloat(editSlInput);
-      const tpParsed = parseFloat(editTpInput);
-      await api.patch(`/positions/${managePos.id}/tpsl`, {
-        stop_loss:
-          Number.isFinite(slParsed) && slParsed > 0 ? (isSar ? slParsed / sarRate : slParsed) : null,
-        take_profit:
-          Number.isFinite(tpParsed) && tpParsed > 0 ? (isSar ? tpParsed / sarRate : tpParsed) : null,
+      const { data } = await api.post("/positions/close-all", {
+        symbol: hideOtherPairs ? symbolUpper : undefined,
       });
+      if (typeof refresh === "function") await refresh();
       await loadPositions();
-      toast.success(isEn ? "TP/SL updated" : "تم تحديث TP / SL بنجاح");
-      setManagePos(null);
+      toast.success(`تم إغلاق ${data?.closed_count ?? 0} صفقة بنجاح`);
     } catch (err) {
-      toast.error(apiErr(err?.response?.data?.detail || (isEn ? "Failed to save TP/SL" : "تعذر حفظ TP/SL")));
+      toast.error(apiErr(err?.response?.data?.detail || "تعذر إغلاق جميع الصفقات"));
     } finally {
-      setClosingId(null);
-    }
-  };
-
-  const openProfitLockModal = (pos) => {
-    setProfitLockPos(pos);
-    const enabled = Boolean(pos?.profit_lock_enabled);
-    setAutoLockEnabled(enabled);
-    const existingTargets = Array.isArray(pos?.tp_targets) ? pos.tp_targets : [];
-    const tiers = existingTargets
-      .map((t) => Number(t?.pct))
-      .filter((p) => PROFIT_LOCK_TIERS.includes(p));
-    setAutoLockTiers(tiers.length > 0 ? tiers : PROFIT_LOCK_TIERS);
-    setLockPctInput(25);
-  };
-
-  const toggleProfitLockTier = (tier) => {
-    setAutoLockTiers((prev) => {
-      if (prev.includes(tier)) {
-        return prev.length > 1 ? prev.filter((t) => t !== tier) : prev;
-      }
-      return [...prev, tier].sort((a, b) => a - b);
-    });
-  };
-
-  const handleSaveProfitLockConfig = async () => {
-    if (!profitLockPos?.id) return;
-    setLockingProfit(true);
-    try {
-      await api.patch(`/positions/${profitLockPos.id}/profit-lock`, {
-        enabled: autoLockEnabled,
-        steps_pct: autoLockTiers,
-        step_gap_pct: 2.0,
-      });
-      await loadPositions();
-      toast.success(isEn ? "Profit Lock rules saved" : "تم حفظ إعدادات حجز الأرباح");
-      setProfitLockPos(null);
-    } catch (err) {
-      toast.error(
-        apiErr(err?.response?.data?.detail || (isEn ? "Failed to save Profit Lock" : "تعذر حفظ إعدادات Profit Lock"))
-      );
-    } finally {
-      setLockingProfit(false);
-    }
-  };
-
-  const handleManualLockProfit = async (pct = lockPctInput) => {
-    if (!profitLockPos?.id) return;
-    setLockingProfit(true);
-    try {
-      const posSym = resolvePositionSymbol(profitLockPos);
-      const markPrice = getMarketPriceForSymbol(posSym, profitLockPos.entry_price);
-      const { data } = await api.post(`/positions/${profitLockPos.id}/lock-profit`, {
-        pct: Number(pct) || 25,
-        close_price: markPrice > 0 ? markPrice : undefined,
-      });
-      if (typeof refresh === "function") {
-        await refresh();
-      }
-      await loadPositions();
-      toast.success(
-        isEn
-          ? `Locked ${data?.locked_pct ?? pct}% profit`
-          : `تم حجز ${data?.locked_pct ?? pct}% من الصفقة`
-      );
-      setProfitLockPos(null);
-    } catch (err) {
-      toast.error(
-        apiErr(err?.response?.data?.detail || (isEn ? "Failed to lock profit" : "تعذر حجز الأرباح"))
-      );
-    } finally {
-      setLockingProfit(false);
-    }
-  };
-
-  const handleCancelOpenOrder = async (orderId) => {
-    try {
-      await api.delete(`/orders/${orderId}`);
-      if (typeof refresh === "function") {
-        await refresh();
-      }
-      await loadPositions();
-      toast.success(isEn ? "Order cancelled and margin refunded" : "تم إلغاء الأمر واسترجاع الهامش");
-    } catch (err) {
-      toast.error(apiErr(err?.response?.data?.detail || (isEn ? "Failed to cancel order" : "تعذر إلغاء الأمر")));
+      setClosingAll(false);
     }
   };
 
@@ -872,7 +1040,7 @@ export default function Futures() {
     const nextSide = isLong ? "short" : "long";
     const posSym = resolvePositionSymbol(pos);
     const posMktPrice = getMarketPriceForSymbol(posSym, pos.entry_price);
-    const posLev = Math.max(1, Number(pos.leverage || levNum || 20));
+    const posLev = Math.max(1, Number(pos.leverage || leverageNum || 20));
     const posMargin = Number(pos.margin || 10);
     const nextQty = posMktPrice > 0 ? (posMargin * posLev) / posMktPrice : Number(pos.amount || 0.01);
 
@@ -892,533 +1060,825 @@ export default function Futures() {
         entry_price: posMktPrice,
         amount: nextQty,
         leverage: posLev,
-        margin_mode: marginType === "Cross" ? "cross" : "isolated",
+        margin_mode: String(pos.margin_mode || "cross").toLowerCase(),
       });
-      if (typeof refresh === "function") {
-        await refresh();
-      }
+      if (typeof refresh === "function") await refresh();
       await loadPositions();
-      toast.success(
-        isEn
-          ? `Reversed ${posSym}USDT to ${nextSide.toUpperCase()}`
-          : `تم عكس صفقة ${posSym}USDT إلى ${nextSide === "long" ? "شراء (Long)" : "بيع (Short)"}`
-      );
+      toast.success(`تم عكس صفقة ${posSym}${quoteLabel} إلى ${nextSide === "long" ? "طويل" : "قصير"}`);
     } catch (err) {
-      toast.error(
-        apiErr(err?.response?.data?.detail || (isEn ? "Failed to reverse position" : "تعذر عكس الصفقة"))
-      );
+      toast.error(apiErr(err?.response?.data?.detail || "تعذر عكس الصفقة"));
     } finally {
       setClosingId(null);
     }
   };
 
-  const handleExecute = async () => {
-    if (!user) {
-      navigate("/login");
-      return;
-    }
+  const openTpSlModal = (pos) => {
+    setTpSlModalPos(pos);
+    setEditSlInput(pos?.stop_loss ? String(convertVal(Number(pos.stop_loss))) : "");
+    setEditTpInput(pos?.take_profit ? String(convertVal(Number(pos.take_profit))) : "");
+    setAutoLockEnabled(Boolean(pos?.profit_lock_enabled));
+    const existingTargets = Array.isArray(pos?.tp_targets) ? pos.tp_targets : [];
+    const tiers = existingTargets.map((t) => Number(t?.pct)).filter((p) => PROFIT_LOCK_TIERS.includes(p));
+    setAutoLockTiers(tiers.length > 0 ? tiers : PROFIT_LOCK_TIERS);
+    setLockPctInput(25);
+  };
 
-    const activeCoinSym = symbolUpper;
-    const activeCoinPrice = getMarketPriceForSymbol(activeCoinSym, livePrice);
-    const targetPriceUsdt =
-      orderType === "Limit" && Number.isFinite(parsedInputPrice) && parsedInputPrice > 0
-        ? isSar
-          ? parsedInputPrice / sarRate
-          : parsedInputPrice
-        : activeCoinPrice;
-
-    const qty = parseFloat(amount);
-    if (!amount || isNaN(qty) || qty <= 0) {
-      toast.error(isEn ? "Please enter an amount first" : "يرجى إدخال المبلغ أولاً");
-      return;
-    }
-
-    if (!targetPriceUsdt || targetPriceUsdt <= 0) {
-      toast.error(
-        isEn
-          ? `Live price for ${activeCoinSym}USDT is unavailable right now`
-          : `سعر عملة ${activeCoinSym}USDT غير متاح حالياً`
-      );
-      return;
-    }
-
-    const apiSide = side === "buy" ? "long" : "short";
-    const apiOrderType = orderType === "Limit" ? "limit" : "market";
-    const apiMarginMode = marginType === "Cross" ? "cross" : "isolated";
-
-    setSubmitting(true);
+  const handleSaveTpSlAndLock = async () => {
+    if (!tpSlModalPos?.id) return;
+    setSavingTpSl(true);
     try {
-      const { data } = await api.post("/orders", {
-        pair: `${activeCoinSym}/USDT`,
-        symbol: activeCoinSym,
-        market: "futures",
-        side: apiSide,
-        order_type: apiOrderType,
-        price: targetPriceUsdt,
-        entry_price: targetPriceUsdt,
-        amount: qty,
-        leverage: levNum,
-        margin_mode: apiMarginMode,
+      const slParsed = parseFloat(editSlInput);
+      const tpParsed = parseFloat(editTpInput);
+      await api.patch(`/positions/${tpSlModalPos.id}/tpsl`, {
+        stop_loss: Number.isFinite(slParsed) && slParsed > 0 ? (isSar ? slParsed / sarRate : slParsed) : null,
+        take_profit: Number.isFinite(tpParsed) && tpParsed > 0 ? (isSar ? tpParsed / sarRate : tpParsed) : null,
       });
-      if (typeof refresh === "function") {
-        await refresh();
-      }
+      await api.patch(`/positions/${tpSlModalPos.id}/profit-lock`, {
+        enabled: autoLockEnabled,
+        steps_pct: autoLockTiers,
+        step_gap_pct: 2.0,
+      });
       await loadPositions();
-      if (data?.status === "open") {
-        setActiveTab("open");
-        toast.success(
-          isEn
-            ? `Limit order placed for ${activeCoinSym}${quoteLabel}`
-            : `تم تسجيل الطلب المعلق لعملة ${activeCoinSym}${quoteLabel} بنجاح`
-        );
-      } else {
-        setActiveTab("positions");
-        toast.success(
-          isEn
-            ? `${side === "buy" ? "Long" : "Short"} ${activeCoinSym}USDT opened`
-            : `تم فتح صفقة ${side === "buy" ? "شراء" : "بيع"} لعملة ${activeCoinSym}USDT بنجاح`
-        );
-      }
-      setAmount("");
-      setSliderPct(0);
+      toast.success("تم حفظ إعدادات TP/SL وحجز الأرباح");
+      setTpSlModalPos(null);
     } catch (err) {
-      toast.error(
-        apiErr(err?.response?.data?.detail || (isEn ? "Failed to open position" : "تعذر فتح الصفقة"))
-      );
+      toast.error(apiErr(err?.response?.data?.detail || "تعذر الحفظ"));
     } finally {
-      setSubmitting(false);
+      setSavingTpSl(false);
     }
   };
 
+  const handleManualLockNow = async (pct) => {
+    if (!tpSlModalPos?.id) return;
+    setSavingTpSl(true);
+    try {
+      const posSym = resolvePositionSymbol(tpSlModalPos);
+      const markPrice = getMarketPriceForSymbol(posSym, tpSlModalPos.entry_price);
+      await api.post(`/positions/${tpSlModalPos.id}/lock-profit`, {
+        pct: Number(pct) || 25,
+        close_price: markPrice > 0 ? markPrice : undefined,
+      });
+      if (typeof refresh === "function") await refresh();
+      await loadPositions();
+      toast.success(`تم حجز ${pct}% من الأرباح الآن`);
+      setTpSlModalPos(null);
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || "تعذر حجز الأرباح"));
+    } finally {
+      setSavingTpSl(false);
+    }
+  };
+
+  const handleSubmitAdjustMargin = async () => {
+    if (!adjustMarginPos?.id) return;
+    const raw = parseFloat(adjustMarginAmount);
+    if (!Number.isFinite(raw) || raw <= 0) {
+      toast.error("أدخل مبلغ هامش صحيحاً");
+      return;
+    }
+    const usdtAmt = isSar ? raw / sarRate : raw;
+    setAdjustingMargin(true);
+    try {
+      await api.post(`/positions/${adjustMarginPos.id}/adjust-margin`, {
+        amount: usdtAmt,
+        action: adjustMarginAction,
+      });
+      if (typeof refresh === "function") await refresh();
+      await loadPositions();
+      toast.success(
+        adjustMarginAction === "add"
+          ? `تمت إضافة ${raw} ${quoteLabel} إلى هامش الصفقة`
+          : `تم تقليل ${raw} ${quoteLabel} من هامش الصفقة`
+      );
+      setAdjustMarginPos(null);
+      setAdjustMarginAmount("");
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || "تعذر تعديل الهامش"));
+    } finally {
+      setAdjustingMargin(false);
+    }
+  };
+
+  const handleCancelOpenOrder = async (orderId) => {
+    try {
+      await api.delete(`/orders/${orderId}`);
+      if (typeof refresh === "function") await refresh();
+      await loadPositions();
+      toast.success("تم إلغاء الطلب واسترجاع الهامش");
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || "تعذر إلغاء الطلب"));
+    }
+  };
+
+  const getSourceTransferUsdt = () =>
+    transferFrom === "futures" ? Number(futuresBalances?.USDT ?? 0) : Number(spotBalances?.USDT ?? 0);
+
+  const handleConfirmTransfer = async () => {
+    const rawAmt = parseFloat(transferAmount);
+    if (!Number.isFinite(rawAmt) || rawAmt <= 0) {
+      toast.error("أدخل مبلغاً صحيحاً");
+      return;
+    }
+    const usdtAmt = isSar ? rawAmt / sarRate : rawAmt;
+    if (usdtAmt > getSourceTransferUsdt() + 1e-9) {
+      toast.error("الرصيد المتاح غير كافٍ");
+      return;
+    }
+    setTransferring(true);
+    try {
+      await submitWalletTransfer({
+        from_account: transferFrom,
+        to_account: transferTo,
+        currency: "USDT",
+        amount: usdtAmt,
+      });
+      if (typeof refresh === "function") await refresh();
+      await loadPositions();
+      toast.success("تم التحويل بنجاح");
+      setShowTransferModal(false);
+      setTransferAmount("");
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || "تعذر التحويل"));
+    } finally {
+      setTransferring(false);
+    }
+  };
+
+  // Filtered lists for main & history modal
+  const visiblePositions = useMemo(
+    () => (hideOtherPairs ? positions.filter((p) => resolvePositionSymbol(p) === symbolUpper) : positions),
+    [positions, hideOtherPairs, resolvePositionSymbol, symbolUpper]
+  );
+
+  const filteredMarkets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const pool = q
+      ? liveMarkets.filter(
+          (m) => (m.symbol || "").toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q)
+        )
+      : liveMarkets;
+    return pool.slice(0, 120);
+  }, [liveMarkets, searchQuery]);
+
+  const historyCutoffMs = useMemo(() => {
+    if (historyPeriodFilter === "7d") return Date.now() - 7 * 24 * 3600 * 1000;
+    if (historyPeriodFilter === "30d") return Date.now() - 30 * 24 * 3600 * 1000;
+    return 0;
+  }, [historyPeriodFilter]);
+
+  const filteredOpenOrders = useMemo(
+    () =>
+      openOrders.filter((o) => {
+        const pairNorm = `${cleanSymbol(o.pair || o.symbol)}USDT`;
+        if (historyPairFilter !== "ALL" && pairNorm !== historyPairFilter) return false;
+        if (historyTypeFilter !== "ALL" && String(o.order_type || "").toLowerCase() !== historyTypeFilter) return false;
+        return true;
+      }),
+    [openOrders, historyPairFilter, historyTypeFilter]
+  );
+
+  const filteredAllOrders = useMemo(
+    () =>
+      allOrders.filter((o) => {
+        const pairNorm = `${cleanSymbol(o.pair || o.symbol)}USDT`;
+        if (historyPairFilter !== "ALL" && pairNorm !== historyPairFilter) return false;
+        if (historyTypeFilter !== "ALL" && String(o.order_type || "").toLowerCase() !== historyTypeFilter) return false;
+        if (historyCutoffMs > 0) {
+          const ts = new Date(o.created_at || 0).getTime();
+          if (ts > 0 && ts < historyCutoffMs) return false;
+        }
+        return true;
+      }),
+    [allOrders, historyPairFilter, historyTypeFilter, historyCutoffMs]
+  );
+
+  const filteredClosedTrades = useMemo(() => {
+    const list = closedTrades.filter((t) => {
+      const pairNorm = `${cleanSymbol(t.pair || t.symbol)}USDT`;
+      if (historyPairFilter !== "ALL" && pairNorm !== historyPairFilter) return false;
+      if (historyDirFilter !== "ALL" && String(t.side || "").toLowerCase() !== historyDirFilter) return false;
+      if (historyCutoffMs > 0) {
+        const ts = new Date(t.created_at || 0).getTime();
+        if (ts > 0 && ts < historyCutoffMs) return false;
+      }
+      return true;
+    });
+    if (historySort === "pnl") {
+      return [...list].sort((a, b) => Number(b.pnl || 0) - Number(a.pnl || 0));
+    }
+    return list;
+  }, [closedTrades, historyPairFilter, historyDirFilter, historyCutoffMs, historySort]);
+
+  const activeOrderTypeMeta =
+    ORDER_TYPES_CATALOG.find((item) => item.id === orderType) || ORDER_TYPES_CATALOG[1];
+
+  // Live preview of adjusted margin liquidation price
+  const previewAdjustedLiq = useMemo(() => {
+    if (!adjustMarginPos) return 0;
+    const raw = parseFloat(adjustMarginAmount) || 0;
+    const delta = adjustMarginAction === "add" ? raw : -raw;
+    const usdtDelta = isSar ? delta / sarRate : delta;
+    const curM = Number(adjustMarginPos.margin || 0);
+    const nextM = Math.max(0.01, curM + usdtDelta);
+    const e = Number(adjustMarginPos.entry_price || 0);
+    const q = Number(adjustMarginPos.amount || 0);
+    const l = Math.max(1, Number(adjustMarginPos.leverage || 1));
+    const mmr = getMmrForLev(l);
+    const isL = ["buy", "long"].includes((adjustMarginPos.side || "").toLowerCase());
+    const denom = isL ? q * (1 - mmr) : q * (1 + mmr);
+    if (denom <= 0) return 0;
+    return isL ? Math.max(0, (e * q - nextM) / denom) : Math.max(0, (e * q + nextM) / denom);
+  }, [adjustMarginPos, adjustMarginAmount, adjustMarginAction, isSar, sarRate]);
+
+  // Calculator outputs
+  const calcOutputs = useMemo(() => {
+    const e = parseFloat(calcEntry) || livePrice || 0;
+    const x = parseFloat(calcExit) || livePrice || 0;
+    const q = parseFloat(calcQty) || 0;
+    const l = Math.max(1, Math.min(200, parseFloat(calcLev) || 20));
+    const mmr = getMmrForLev(l);
+    const margin = e > 0 && q > 0 ? (e * q) / l : 0;
+    const pnl = e > 0 && x > 0 && q > 0 ? (calcSide === "long" ? (x - e) * q : (e - x) * q) : 0;
+    const roe = margin > 0 ? (pnl / margin) * 100 : 0;
+    const denom = calcSide === "long" ? q * (1 - mmr) : q * (1 + mmr);
+    const liq = denom > 0 ? (calcSide === "long" ? Math.max(0, (e * q - margin) / denom) : (e * q + margin) / denom) : 0;
+    return { margin, pnl, roe, liq };
+  }, [calcEntry, calcExit, calcQty, calcLev, calcSide, livePrice]);
+
   return (
     <div
-      dir={isEn ? "ltr" : "rtl"}
-      className="min-h-screen bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24 select-none"
+      dir="rtl"
+      style={{ paddingTop: "max(6px, env(safe-area-inset-top))" }}
+      className="min-h-[100dvh] w-full overflow-x-clip bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24 select-none"
     >
-      <div className="max-w-[540px] mx-auto px-2.5 pt-2 space-y-2">
-        <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-[var(--ax-border)] pb-1.5 text-xs">
-          <div className="flex items-center gap-4 whitespace-nowrap">
-            <button type="button" className="text-[var(--ax-text)] font-extrabold pb-1">
-              USDⓢ-M
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate(`/spot?symbol=${symbolUpper}`)}
-              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] pb-1"
-            >
-              {isEn ? "Spot" : "الفوري"}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
-              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] pb-1"
-            >
-              {isEn ? "Chart" : "الشارت"}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate("/markets")}
-              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] pb-1 mono"
-            >
-              {isEn ? "Markets" : "الأسواق"}
-            </button>
+      <div className="max-w-[560px] mx-auto px-3 space-y-2.5">
+        {/* 1. EXACT MEXC TOP CATEGORY BAR (1000148097.jpg) */}
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex items-center gap-4 overflow-x-auto no-scrollbar whitespace-nowrap text-[14px] font-bold">
+            {TOP_CATEGORIES.map((cat) => {
+              const active = topCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setTopCategory(cat.id);
+                    if (cat.preset && cat.id !== "futures") {
+                      setSelectedSymbol(cat.preset);
+                    }
+                  }}
+                  className={
+                    active
+                      ? "text-[var(--ax-text)] font-extrabold text-[15px]"
+                      : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+                  }
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
           </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              data-testid="futures-theme-toggle"
-              aria-label={isEn ? "Toggle Dark/Light Mode" : "تبديل الوضع الليلي والنهاري"}
-              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-amber)]"
-            >
-              {isDark ? <Sun size={14} /> : <Moon size={14} />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCoinModal(true)}
-              aria-label={isEn ? "Contracts list" : "قائمة العقود"}
-              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text2)]"
-            >
-              <Menu size={14} />
-            </button>
-          </div>
+          <span className="shrink-0 px-2 py-0.5 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[10px] font-extrabold mono text-[var(--ax-amber)]">
+            $1M
+          </span>
         </div>
 
-        <div className="flex items-center justify-between gap-2 py-0.5">
-          <div className="flex items-center gap-2">
+        {/* 2. PAIR HEADER ROW (1000148097.jpg) */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="space-y-1">
             <button
               type="button"
               onClick={() => setShowCoinModal(true)}
-              className="flex items-center gap-1.5 font-heading font-extrabold text-lg text-[var(--ax-text)] mono"
+              className="flex items-center gap-1.5 font-heading font-extrabold text-[19px] leading-none text-[var(--ax-text)]"
             >
-              <span>{pairLabel}</span>
-              <span className="px-1.5 py-0.5 rounded bg-[var(--ax-s2)] text-[11px] font-bold">
-                {isEn ? "Perp" : "دائم"}
+              <span dir="ltr" className="mono">{pairLabel}</span>
+              <ChevronDown size={16} className="text-[var(--ax-text2)]" />
+              <span
+                dir="ltr"
+                className={`text-xs font-extrabold mono ${chg >= 0 ? "text-[#16C784]" : "text-[#EA3943]"}`}
+              >
+                {chg >= 0 ? "+" : ""}
+                {chg.toFixed(2)}%
               </span>
-              <ChevronDown size={15} className="text-[var(--ax-text3)]" />
             </button>
-            <span className={`text-xs font-bold mono ${chg >= 0 ? "text-green" : "text-red"}`}>
-              {chg >= 0 ? "+" : ""}
-              {chg.toFixed(2)}%
-            </span>
+            <button
+              type="button"
+              onClick={() => toast.info("خصم رسوم العقود الآجلة 50% مفعّل لحسابك")}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#3B82F6]/15 text-[#60A5FA] text-[10.5px] font-bold"
+            >
+              <span>خصم رسوم 50%</span>
+              <ChevronLeft size={11} />
+            </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setCalcEntry(livePrice > 0 ? String(convertVal(livePrice).toFixed(markDec)) : "");
+                setCalcExit(livePrice > 0 ? String((convertVal(livePrice) * 1.02).toFixed(markDec)) : "");
+                setCalcLev(String(leverageNum));
+                setShowCalcModal(true);
+              }}
+              className="p-2 rounded-lg text-[var(--ax-text2)] hover:text-[var(--ax-amber)] hover:bg-[var(--ax-s1)]"
+              title="حاسبة العقود الآجلة"
+            >
+              <Calculator size={18} />
+            </button>
             <button
               type="button"
               onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
-              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-              title={isEn ? "Open Chart" : "فتح صفحة الشارت والشموع"}
+              className="p-2 rounded-lg text-[var(--ax-text2)] hover:text-[var(--ax-amber)] hover:bg-[var(--ax-s1)]"
+              title="الشارت المباشر"
             >
-              <CandlestickChart size={16} />
+              <CandlestickChart size={18} />
             </button>
             <button
               type="button"
-              onClick={() => navigate(`/chart?symbol=${symbolUpper}&mode=depth`)}
-              className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+              onClick={() => setShowMoreMenu(true)}
+              className="p-2 rounded-lg text-[var(--ax-text2)] hover:text-[var(--ax-amber)] hover:bg-[var(--ax-s1)]"
+              aria-label="المزيد"
             >
-              <MoreHorizontal size={16} />
+              <MoreHorizontal size={18} />
             </button>
           </div>
         </div>
 
+        {/* 3. MAIN 2-COLUMN MEXC GRID (RTL: RIGHT = Order Form, LEFT = Order Book) */}
         <div className="grid grid-cols-12 gap-2.5 items-start">
+          {/* RIGHT COLUMN: ORDER FORM (col-span-7) */}
           <div className="col-span-7 space-y-2">
-            <div className="grid grid-cols-2 bg-[var(--ax-s1)] p-0.5 rounded-lg border border-[var(--ax-border)]">
-              <button
-                type="button"
-                onClick={() => setSide("sell")}
-                className={`py-2 rounded-md text-xs font-extrabold transition-all ${
-                  side === "sell"
-                    ? "bg-[var(--ax-red)] text-white"
-                    : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-                }`}
-              >
-                {isEn ? "Sell" : "بيع"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSide("buy")}
-                className={`py-2 rounded-md text-xs font-extrabold transition-all ${
-                  side === "buy"
-                    ? "bg-[var(--ax-green)] text-white"
-                    : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-                }`}
-              >
-                {isEn ? "Buy" : "شراء"}
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setShowMarginModal(true)}
-                className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-md px-2 py-1.5 text-[11px] font-bold flex items-center justify-center"
-              >
-                <span>
-                  {marginType === "Cross"
-                    ? isEn
-                      ? "Cross"
-                      : "المتبادل"
-                    : isEn
-                    ? "Isolated"
-                    : "المعزول"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowLeverageModal(true)}
-                className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-md px-2 py-1.5 text-[11px] font-extrabold mono flex items-center justify-center"
-              >
-                <span>{leverage}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowStepModal(true)}
-                className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-md px-2 py-1.5 text-[11px] font-bold flex items-center justify-center"
-              >
-                <span>{isEn ? "Sec" : "ثانية"}</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowOrderTypeModal(true)}
-              className="w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-md px-2.5 py-2 text-xs font-bold flex items-center justify-between"
-            >
-              <div className="flex items-center gap-1 text-[var(--ax-text3)]">
-                <ChevronDown size={13} />
-                <span>ⓘ</span>
-              </div>
-              <span>
-                {orderType === "Limit"
-                  ? isEn
-                    ? "Limit"
-                    : "طلب حدي"
-                  : isEn
-                  ? "Market"
-                  : "طلب السوق"}
-              </span>
-            </button>
-
-            <div className="grid grid-cols-12 gap-1.5">
+            {/* Margin Mode & Leverage Pills */}
+            <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 onClick={() => {
-                  const baseVal = convertVal(livePrice);
-                  setPriceInput(baseVal.toFixed(getDecimalsByPrice(baseVal)));
+                  setPendingMarginMode(marginType);
+                  setApplyMarginAll(false);
+                  setShowMarginModal(true);
                 }}
-                className="col-span-4 bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-md py-2 text-xs font-extrabold mono text-[var(--ax-text)]"
+                data-testid="futures-margin-mode-btn"
+                className="h-8 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] px-2.5 text-xs font-extrabold flex items-center justify-between hover:border-[var(--ax-amber)]/50 transition"
               >
-                BBO
+                <span>{marginType === "Cross" ? "متبادل" : "معزول"}</span>
+                <ChevronDown size={13} className="text-[var(--ax-text3)]" />
               </button>
-              <div className="col-span-8 bg-[var(--ax-s1)] border border-[var(--ax-border)] focus-within:border-[var(--ax-amber)] rounded-md px-2.5 py-1.5 flex flex-col justify-center">
-                <span className="text-[10px] text-[var(--ax-text3)]">
-                  {isEn ? `Price (${quoteLabel})` : `سعر (${quoteLabel})`}
-                </span>
-                <input
-                  type="number"
-                  step="any"
-                  value={priceInput}
-                  onChange={(e) => setPriceInput(e.target.value)}
-                  className="w-full bg-transparent text-xs font-extrabold mono text-[var(--ax-text)] outline-none"
-                />
-              </div>
-            </div>
 
-            <div className="w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] focus-within:border-[var(--ax-amber)] rounded-md px-2.5 py-2 flex items-center justify-between gap-1">
               <button
                 type="button"
-                onClick={() => setShowCoinModal(true)}
-                className="text-xs font-bold text-[var(--ax-text2)] mono flex items-center gap-0.5 shrink-0"
+                onClick={() => {
+                  setPendingLeverage(leverageNum);
+                  setApplyLevAll(false);
+                  setShowLeverageModal(true);
+                }}
+                data-testid="futures-leverage-btn"
+                className="h-8 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] px-2.5 text-xs font-extrabold mono flex items-center justify-between hover:border-[var(--ax-amber)]/50 transition"
               >
-                <ChevronDown size={12} />
-                <span>{symbolUpper}</span>
+                <span dir="ltr">{leverageNum}X</span>
+                <ChevronDown size={13} className="text-[var(--ax-text3)]" />
+              </button>
+            </div>
+
+            {/* فتح / إغلاق Segmented Pill Toggle */}
+            <div className="grid grid-cols-2 bg-[var(--ax-s1)] p-0.5 rounded-full border border-[var(--ax-border)]">
+              <button
+                type="button"
+                onClick={() => setActionMode("open")}
+                className={`py-1.5 rounded-full text-xs font-extrabold transition ${
+                  actionMode === "open"
+                    ? "bg-[#16C784] text-[#04120C] shadow-sm"
+                    : "text-[var(--ax-text2)]"
+                }`}
+              >
+                فتح
+              </button>
+              <button
+                type="button"
+                onClick={() => setActionMode("close")}
+                className={`py-1.5 rounded-full text-xs font-extrabold transition ${
+                  actionMode === "close"
+                    ? "bg-[#EA3943] text-white shadow-sm"
+                    : "text-[var(--ax-text2)]"
+                }`}
+              >
+                إغلاق
+              </button>
+            </div>
+
+            {/* Available Balance + Circular White Plus Icon */}
+            <div className="flex items-center justify-between text-[11px] pt-0.5">
+              <span className="text-[var(--ax-text3)] inline-flex items-center gap-1">
+                <span>متاح</span>
+                <span dir="ltr" className="mono font-extrabold text-[var(--ax-text)]">
+                  {availableDisplay > 0 ? availableDisplay.toFixed(2) : "0"} {quoteLabel}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!user) {
+                    navigate("/login");
+                    return;
+                  }
+                  setTransferFrom("spot");
+                  setTransferTo("futures");
+                  setTransferAmount("");
+                  setShowTransferModal(true);
+                }}
+                aria-label="تحويل رصيد"
+                className="w-4 h-4 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] inline-flex items-center justify-center hover:opacity-85 transition"
+              >
+                <Plus size={11} strokeWidth={3} />
+              </button>
+            </div>
+
+            {/* Order Type Dropdown */}
+            <button
+              type="button"
+              onClick={() => setShowOrderTypeModal(true)}
+              data-testid="futures-order-type-btn"
+              className="w-full h-9 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] px-2.5 text-xs font-extrabold flex items-center justify-between"
+            >
+              <Info size={13} className="text-[var(--ax-text3)]" />
+              <span>{activeOrderTypeMeta.titleAr}</span>
+              <ChevronDown size={13} className="text-[var(--ax-text3)]" />
+            </button>
+
+            {/* Conditional Price / Trigger / Callback Inputs */}
+            {orderType === "market" && (
+              <div className="w-full h-9 rounded-lg bg-[var(--ax-s1)]/70 border border-[var(--ax-border)]/70 flex items-center justify-center text-xs font-bold text-[var(--ax-text3)]">
+                سعر السوق
+              </div>
+            )}
+
+            {orderType === "chase_limit" && (
+              <div className="w-full h-9 rounded-lg bg-[var(--ax-s1)]/70 border border-[#F5B900]/30 flex items-center justify-center text-[11px] font-bold text-[var(--ax-amber)]">
+                يتتبع أفضل سعر تلقائياً
+              </div>
+            )}
+
+            {(orderType === "limit" || orderType === "post_only") && (
+              <div className="grid grid-cols-12 gap-1">
+                <div className="col-span-9 h-9 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] focus-within:border-[var(--ax-amber)] px-2.5 flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-[var(--ax-text3)] shrink-0">السعر</span>
+                  <input
+                    type="number"
+                    step="any"
+                    dir="ltr"
+                    value={priceInput}
+                    onChange={(e) => setPriceInput(e.target.value)}
+                    className="w-full bg-transparent text-xs font-extrabold mono text-left outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const b = convertVal(livePrice);
+                    setPriceInput(b.toFixed(getDecimalsByPrice(b)));
+                  }}
+                  className="col-span-3 h-9 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[10.5px] font-extrabold mono text-[var(--ax-text)]"
+                >
+                  BBO
+                </button>
+              </div>
+            )}
+
+            {orderType === "trigger" && (
+              <div className="space-y-1.5">
+                <div className="h-9 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] focus-within:border-[var(--ax-amber)] px-2.5 flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-[var(--ax-text3)] shrink-0">سعر التشغيل</span>
+                  <input
+                    type="number"
+                    step="any"
+                    dir="ltr"
+                    placeholder="0.00"
+                    value={triggerPriceInput}
+                    onChange={(e) => setTriggerPriceInput(e.target.value)}
+                    className="w-full bg-transparent text-xs font-extrabold mono text-left outline-none"
+                  />
+                </div>
+                <div className="h-9 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] focus-within:border-[var(--ax-amber)] px-2.5 flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-[var(--ax-text3)] shrink-0">السعر</span>
+                  <input
+                    type="number"
+                    step="any"
+                    dir="ltr"
+                    value={priceInput}
+                    onChange={(e) => setPriceInput(e.target.value)}
+                    className="w-full bg-transparent text-xs font-extrabold mono text-left outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {orderType === "trailing_stop" && (
+              <div className="space-y-1.5">
+                <div className="h-9 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] focus-within:border-[var(--ax-amber)] px-2.5 flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-[var(--ax-text3)] shrink-0">معدل الارتداد %</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    dir="ltr"
+                    value={callbackRateInput}
+                    onChange={(e) => setCallbackRateInput(e.target.value)}
+                    className="w-full bg-transparent text-xs font-extrabold mono text-left outline-none"
+                  />
+                </div>
+                <div className="h-9 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] focus-within:border-[var(--ax-amber)] px-2.5 flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-[var(--ax-text3)] shrink-0">تشغيل (اختياري)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    dir="ltr"
+                    placeholder="تلقائي"
+                    value={triggerPriceInput}
+                    onChange={(e) => setTriggerPriceInput(e.target.value)}
+                    className="w-full bg-transparent text-xs font-extrabold mono text-left outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Amount Box (- | input | + | BTC ▼) */}
+            <div className="h-9 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] focus-within:border-[var(--ax-amber)] px-2 flex items-center justify-between gap-1">
+              <button
+                type="button"
+                onClick={() => stepAmount(1)}
+                className="p-1 text-[var(--ax-text2)] hover:text-[var(--ax-text)] shrink-0"
+              >
+                <Plus size={13} />
               </button>
               <input
                 type="number"
                 step="any"
-                placeholder={isEn ? "Amount" : "المبلغ"}
+                placeholder="المبلغ"
                 value={amount}
                 onChange={(e) => {
                   setAmount(e.target.value);
                   setSliderPct(0);
                 }}
-                className={`w-full bg-transparent ${
-                  isEn ? "text-left" : "text-right"
-                } text-xs font-bold mono text-[var(--ax-text)] placeholder-[var(--ax-text3)] outline-none`}
+                className="w-full bg-transparent text-center text-xs font-extrabold mono outline-none placeholder:text-[var(--ax-text3)]"
               />
+              <button
+                type="button"
+                onClick={() => stepAmount(-1)}
+                className="p-1 text-[var(--ax-text2)] hover:text-[var(--ax-text)] shrink-0"
+              >
+                <Minus size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setAmountUnit((u) => (u === "COIN" ? "QUOTE" : "COIN"))}
+                className="shrink-0 pl-1 border-r border-[var(--ax-border)] pr-1.5 text-[10.5px] font-extrabold mono text-[var(--ax-text)] inline-flex items-center gap-0.5"
+              >
+                <span>{amountUnit === "COIN" ? symbolUpper : quoteLabel}</span>
+                <ChevronDown size={10} />
+              </button>
             </div>
 
-            <div className="px-0.5 py-0.5">
-              <input
-                type="range"
-                min="0"
-                max="100"
-                step="25"
-                value={sliderPct}
-                onChange={(e) => handlePercent(Number(e.target.value))}
-                className="w-full accent-[var(--ax-text)] h-1 bg-[var(--ax-s3)] rounded-lg cursor-pointer"
-              />
-              <div className="flex justify-between text-[10px] mono text-[var(--ax-text3)]">
+            {/* MEXC Sleek 5-Dot Percentage Slider */}
+            <div className="px-1 pt-1 pb-0.5 space-y-1">
+              <div className="relative flex items-center">
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="25"
+                  value={sliderPct}
+                  onChange={(e) => handlePercent(Number(e.target.value))}
+                  className="w-full accent-white h-1 bg-[var(--ax-s3)] rounded-lg cursor-pointer"
+                />
+              </div>
+              <div className="flex items-center justify-between text-[9.5px] mono text-[var(--ax-text3)]">
                 {[0, 25, 50, 75, 100].map((pct) => (
-                  <span key={pct}>◇</span>
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => handlePercent(pct)}
+                    className={`w-2.5 h-2.5 rounded-full border transition ${
+                      sliderPct >= pct
+                        ? "bg-[var(--ax-text)] border-[var(--ax-text)]"
+                        : "bg-[var(--ax-bg)] border-[var(--ax-text3)]"
+                    }`}
+                    aria-label={`${pct}%`}
+                  />
                 ))}
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-xs pt-0.5">
-              <button
-                type="button"
-                onClick={() => toast.info(isEn ? "Time in Force: GTC" : "نوع التنفيذ: GTC")}
-                className="text-[var(--ax-text2)] font-bold mono flex items-center gap-0.5"
-              >
-                <span>▾ GTC</span>
-              </button>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[var(--ax-text3)]">{isEn ? "Avail" : "متاح"}</span>
-                <button
-                  type="button"
-                  onClick={openTransferDialog}
-                  aria-label={isEn ? "Transfer between Futures and Spot" : "تحويل بين العقود والفوري"}
-                  className="w-4 h-4 rounded-full bg-[var(--ax-amber)] text-[#1E2329] inline-flex items-center justify-center text-[10px] font-extrabold"
-                >
-                  +
-                </button>
-                <span className="mono font-bold text-[var(--ax-text)]">
-                  {availableDisplay > 0 ? availableDisplay.toFixed(2) : "0.00"}
-                </span>
-              </div>
-            </div>
+            {/* Checkboxes: رخصة تحويل الأموال & TP/SL */}
+            <div className="space-y-1.5 pt-0.5 text-[11px] font-semibold text-[var(--ax-text2)]">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoTransferEnabled}
+                  onChange={(e) => setAutoTransferEnabled(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded accent-[#16C784]"
+                />
+                <span>رخصة تحويل الأموال</span>
+              </label>
 
-            <div className="space-y-1.5 text-xs pt-0.5">
-              <label className="flex items-center justify-between cursor-pointer text-[var(--ax-text2)]">
-                <span className="border-b border-dotted border-[var(--ax-text3)]">TP / SL</span>
+              <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={tpSlEnabled}
                   onChange={(e) => setTpSlEnabled(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded bg-[var(--ax-s1)] border-[var(--ax-border)]"
+                  className="w-3.5 h-3.5 rounded accent-[#16C784]"
                 />
+                <span>TP/SL</span>
               </label>
 
-              <label className="flex items-center justify-between cursor-pointer text-[var(--ax-text2)]">
-                <span>{isEn ? "Reduce Only" : "تخفيض فقط"}</span>
-                <input
-                  type="checkbox"
-                  checked={reduceOnly}
-                  onChange={(e) => setReduceOnly(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded bg-[var(--ax-s1)] border-[var(--ax-border)]"
-                />
-              </label>
+              {tpSlEnabled && actionMode === "open" && (
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  <input
+                    type="number"
+                    step="any"
+                    dir="ltr"
+                    placeholder="TP جني ربح"
+                    value={inlineTp}
+                    onChange={(e) => setInlineTp(e.target.value)}
+                    className="h-8 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] px-2 text-[11px] mono outline-none"
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    dir="ltr"
+                    placeholder="SL وقف خسارة"
+                    value={inlineSl}
+                    onChange={(e) => setInlineSl(e.target.value)}
+                    className="h-8 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] px-2 text-[11px] mono outline-none"
+                  />
+                </div>
+              )}
             </div>
 
-            <div className="space-y-1 text-xs pt-0.5">
-              <div className="flex items-center justify-between mono">
-                <span className="text-[var(--ax-text3)] font-sans">{isEn ? "Max" : "حد أقصى"}</span>
-                <span className="font-bold text-[var(--ax-text)]">
-                  {maxSideQty > 0 ? maxSideQty.toFixed(3) : "0,000"} {symbolUpper}
-                </span>
+            {/* LONG Button + Info */}
+            <div className="space-y-1.5 pt-1">
+              <div className="space-y-0.5 text-[10.5px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--ax-text3)]">الحد الأقصى الطويل</span>
+                  <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
+                    {maxSideQty > 0 ? maxSideQty.toFixed(3) : "0"} {symbolUpper}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--ax-text3)]">الهامش</span>
+                  <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
+                    {marginRequiredUsdt > 0 ? convertVal(marginRequiredUsdt).toFixed(2) : "0"} {quoteLabel}
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center justify-between mono">
-                <span className="text-[var(--ax-text3)] font-sans">{isEn ? "Cost" : "التكلفة"}</span>
-                <span className="font-bold text-[var(--ax-text)]">
-                  {marginRequiredUsdt > 0 ? convertVal(marginRequiredUsdt).toFixed(2) : "0,00"}{" "}
-                  {quoteLabel}
-                </span>
-              </div>
+              <button
+                type="button"
+                disabled={submittingSide !== null}
+                onClick={() => handleExecute("long")}
+                data-testid="futures-open-long-btn"
+                className="w-full h-10 rounded-full bg-[#16C784] hover:bg-[#12B275] text-white font-heading font-extrabold text-[13.5px] transition disabled:opacity-60"
+              >
+                {submittingSide === "long"
+                  ? "جارٍ التنفيذ..."
+                  : actionMode === "open"
+                  ? "فتح طويل"
+                  : "إغلاق طويل"}
+              </button>
             </div>
 
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={handleExecute}
-              className={`w-full py-3 rounded-lg font-heading font-extrabold text-sm transition-all ${
-                side === "buy"
-                  ? "bg-[var(--ax-green)] hover:bg-[var(--ax-green-hover)] text-white"
-                  : "bg-[var(--ax-red)] hover:bg-[var(--ax-red-hover)] text-white"
-              }`}
-            >
-              {submitting
-                ? isEn
-                  ? "Submitting..."
-                  : "جارٍ التنفيذ..."
-                : user
-                ? side === "buy"
-                  ? isEn
-                    ? `Buy / Long ${symbolUpper}`
-                    : `شراء / طويل (${symbolUpper})`
-                  : isEn
-                  ? `Sell / Short ${symbolUpper}`
-                  : `بيع / قصير (${symbolUpper})`
-                : isEn
-                ? "Sign In"
-                : "وثّق حسابك"}
-            </button>
+            {/* SHORT Button + Info */}
+            <div className="space-y-1.5 pt-0.5">
+              <div className="space-y-0.5 text-[10.5px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--ax-text3)]">الحد الأقصى القصير</span>
+                  <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
+                    {maxSideQty > 0 ? maxSideQty.toFixed(3) : "0"} {symbolUpper}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--ax-text3)]">الهامش</span>
+                  <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
+                    {marginRequiredUsdt > 0 ? convertVal(marginRequiredUsdt).toFixed(2) : "0"} {quoteLabel}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={submittingSide !== null}
+                onClick={() => handleExecute("short")}
+                data-testid="futures-open-short-btn"
+                className="w-full h-10 rounded-full bg-[#EA3943] hover:bg-[#D62D37] text-white font-heading font-extrabold text-[13.5px] transition disabled:opacity-60"
+              >
+                {submittingSide === "short"
+                  ? "جارٍ التنفيذ..."
+                  : actionMode === "open"
+                  ? "فتح قصير"
+                  : "إغلاق قصير"}
+              </button>
+            </div>
           </div>
 
+          {/* LEFT COLUMN: LIVE ORDER BOOK (col-span-5) */}
           <div className="col-span-5 space-y-1">
-            <div className="text-[10px] leading-tight pb-1">
-              <div className="text-[var(--ax-text3)]">
-                {isEn ? "Funding (8h) / Countdown" : "التمويل (8 ساعة) / العد التنازلي"}
+            {/* Funding / Countdown */}
+            <div className="text-[10px] leading-tight pb-1 text-left">
+              <div className="text-[var(--ax-text3)]">التمويل / العد التنازلي</div>
+              <div dir="ltr" className="font-bold mono text-[var(--ax-text)] mt-0.5">
+                {fundingCountdown} / +0.0084%
               </div>
-              <div className="font-bold text-[var(--ax-text)] mono mt-0.5">02:21:59/0,00692%</div>
             </div>
 
-            <div className="flex items-center justify-between text-[10px] text-[var(--ax-text3)] pb-1">
+            {/* Book Headers */}
+            <div className="flex items-center justify-between text-[10px] text-[var(--ax-text3)] pb-0.5">
               <div>
-                <div>{isEn ? "Amount" : "المبلغ"}</div>
-                <div>({symbolUpper})</div>
+                <div>السعر</div>
+                <div dir="ltr">({quoteLabel})</div>
               </div>
-              <div className={isEn ? "text-right" : "text-left"}>
-                <div>{isEn ? "Price" : "السعر"}</div>
-                <div>({quoteLabel})</div>
+              <div className="text-left">
+                <div>المبلغ</div>
+                <div dir="ltr">({symbolUpper})</div>
               </div>
             </div>
 
+            {/* Asks (7 rows) */}
             {orderBookMode !== "bids" && (
               <div className="space-y-0.5">
                 {asks.map((ask, idx) => (
                   <button
-                    type="button"
                     key={idx}
+                    type="button"
                     style={getDepthBarStyle(ask.depthPct, false)}
                     onClick={() => {
-                      setOrderType("Limit");
+                      setOrderType("limit");
                       setPriceInput(ask.price.toFixed(getDecimalsByPrice(ask.price)));
                     }}
-                    className="w-full flex items-center justify-between text-[11px] mono py-[3px] px-1.5 rounded-sm"
+                    className="w-full flex items-center justify-between text-[11px] mono py-[3px] px-1 rounded-sm"
                   >
-                    <span className="text-[var(--ax-text)] font-medium">{ask.amount.toFixed(3)}</span>
-                    <span className="text-red font-bold">
-                      {ask.price.toFixed(getDecimalsByPrice(ask.price))}
+                    <span dir="ltr" className="text-[#EA3943] font-bold">
+                      {fmtCommaPrice(ask.price, getDecimalsByPrice(ask.price))}
+                    </span>
+                    <span dir="ltr" className="text-[var(--ax-text)] font-medium">
+                      {ask.amount.toFixed(4)}
                     </span>
                   </button>
                 ))}
               </div>
             )}
 
-            <div className="py-1 my-0.5">
-              <div className={`text-sm font-extrabold mono ${chg >= 0 ? "text-green" : "text-red"}`}>
-                {convertVal(livePrice).toLocaleString("en-US", {
-                  minimumFractionDigits: getDecimalsByPrice(convertVal(livePrice)),
-                  maximumFractionDigits: getDecimalsByPrice(convertVal(livePrice)),
-                })}
+            {/* Center Last & Fair Price */}
+            <div className="py-1.5 text-center">
+              <div
+                dir="ltr"
+                className={`text-[15px] leading-tight font-extrabold mono ${
+                  chg >= 0 ? "text-[#16C784]" : "text-[#EA3943]"
+                }`}
+              >
+                {fmtCommaPrice(convertVal(livePrice), markDec)}
               </div>
-              <div className="text-[10px] text-[var(--ax-text3)] mono">
-                {convertVal(livePrice * 1.00004).toLocaleString("en-US", {
-                  minimumFractionDigits: getDecimalsByPrice(convertVal(livePrice * 1.00004)),
-                  maximumFractionDigits: getDecimalsByPrice(convertVal(livePrice * 1.00004)),
-                })}
+              <div dir="ltr" className="text-[11px] mono text-[var(--ax-text3)] mt-0.5">
+                {fmtCommaPrice(convertVal(livePrice * 0.99992), markDec)}
               </div>
             </div>
 
+            {/* Bids (7 rows) */}
             {orderBookMode !== "asks" && (
               <div className="space-y-0.5">
                 {bids.map((bid, idx) => (
                   <button
-                    type="button"
                     key={idx}
+                    type="button"
                     style={getDepthBarStyle(bid.depthPct, true)}
                     onClick={() => {
-                      setOrderType("Limit");
+                      setOrderType("limit");
                       setPriceInput(bid.price.toFixed(getDecimalsByPrice(bid.price)));
                     }}
-                    className="w-full flex items-center justify-between text-[11px] mono py-[3px] px-1.5 rounded-sm"
+                    className="w-full flex items-center justify-between text-[11px] mono py-[3px] px-1 rounded-sm"
                   >
-                    <span className="text-[var(--ax-text)] font-medium">{bid.amount.toFixed(3)}</span>
-                    <span className="text-green font-bold">
-                      {bid.price.toFixed(getDecimalsByPrice(bid.price))}
+                    <span dir="ltr" className="text-[#16C784] font-bold">
+                      {fmtCommaPrice(bid.price, getDecimalsByPrice(bid.price))}
+                    </span>
+                    <span dir="ltr" className="text-[var(--ax-text)] font-medium">
+                      {bid.amount.toFixed(4)}
                     </span>
                   </button>
                 ))}
               </div>
             )}
 
+            {/* Buy / Sell Ratio Bar (51% ش / 49% ب) */}
             <div className="pt-1.5 space-y-1">
-              <div className="flex items-center justify-between text-[10px] mono font-bold">
-                <span className="text-red">{sellRatioPct.toFixed(2)}%</span>
-                <span className="text-green">{buyRatioPct.toFixed(2)}%</span>
-              </div>
               <div className="h-1.5 w-full rounded-full overflow-hidden flex">
-                <div
-                  style={{ width: `${sellRatioPct}%` }}
-                  className="bg-[var(--ax-red)] transition-all duration-150"
-                />
-                <div
-                  style={{ width: `${buyRatioPct}%` }}
-                  className="bg-[var(--ax-green)] transition-all duration-150"
-                />
+                <div style={{ width: `${sellRatioPct}%` }} className="bg-[#EA3943] transition-all duration-200" />
+                <div style={{ width: `${buyRatioPct}%` }} className="bg-[#16C784] transition-all duration-200" />
+              </div>
+              <div className="flex items-center justify-between text-[10px] mono font-bold">
+                <span className="text-[#EA3943]">{Math.round(sellRatioPct)}% ب</span>
+                <span className="text-[#16C784]">{Math.round(buyRatioPct)}% ش</span>
               </div>
 
-              <div className="flex items-center justify-between pt-1">
+              {/* Precision & Depth Mode Toggle */}
+              <div className="flex items-center justify-between gap-1.5 pt-1">
                 <button
                   type="button"
                   onClick={() => setShowStepModal(true)}
-                  className="px-2 py-0.5 rounded bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[11px] mono text-[var(--ax-text)] flex items-center gap-1"
+                  className="flex-1 h-7 rounded-md bg-[var(--ax-s1)] border border-[var(--ax-border)] px-2 text-[11px] mono flex items-center justify-between"
                 >
                   <span>{orderBookStep}</span>
                   <ChevronDown size={11} />
@@ -1428,8 +1888,8 @@ export default function Futures() {
                   onClick={() =>
                     setOrderBookMode((m) => (m === "both" ? "asks" : m === "asks" ? "bids" : "both"))
                   }
-                  className="p-1 rounded bg-[var(--ax-s1)] border border-[var(--ax-border)] text-green"
-                  title={isEn ? "Toggle Depth Mode" : "تبديل عرض دفتر الأوامر"}
+                  className="w-7 h-7 rounded-md bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)]"
+                  title="وضع العمق"
                 >
                   <SlidersHorizontal size={12} />
                 </button>
@@ -1438,95 +1898,107 @@ export default function Futures() {
           </div>
         </div>
 
-        <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-3 space-y-2.5">
-          <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2 text-xs font-bold gap-2">
-            <div className="flex items-center gap-3 overflow-x-auto no-scrollbar">
-              <button
-                type="button"
-                onClick={() => {
-                  setHistoryModalTab("open");
-                  setShowOrdersHistoryModal(true);
-                }}
-                title={isEn ? "Futures Orders & History" : "طلبات العقود الآجلة والسجل"}
-                aria-label={isEn ? "Futures Orders & History" : "طلبات العقود الآجلة والسجل"}
-                data-testid="futures-orders-history-icon"
-                className="p-1.5 rounded-lg bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-text)] hover:border-[var(--ax-amber)] transition shrink-0"
-              >
-                <ScrollText size={14} />
-              </button>
+        {/* 4. POSITIONS TABS BAR + HISTORY ICON (1000148097.jpg & 1000146471.jpg) */}
+        <div className="pt-2 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--ax-border)] pb-2">
+            <div className="flex items-center gap-3.5 overflow-x-auto no-scrollbar whitespace-nowrap text-xs font-bold">
               <button
                 type="button"
                 onClick={() => setActiveTab("positions")}
                 className={
                   activeTab === "positions"
-                    ? "text-[var(--ax-text)] border-b-2 border-[var(--ax-amber)] pb-1 whitespace-nowrap"
-                    : "text-[var(--ax-text3)] pb-1 whitespace-nowrap"
+                    ? "text-[var(--ax-text)] font-extrabold text-[13px]"
+                    : "text-[var(--ax-text3)]"
                 }
               >
-                {isEn ? `Positions (${visiblePositions.length})` : `الصفقات (${visiblePositions.length})`}
+                الصفقات ({visiblePositions.length})
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("open")}
                 className={
                   activeTab === "open"
-                    ? "text-[var(--ax-text)] border-b-2 border-[var(--ax-amber)] pb-1 whitespace-nowrap"
-                    : "text-[var(--ax-text3)] pb-1 whitespace-nowrap"
+                    ? "text-[var(--ax-text)] font-extrabold text-[13px]"
+                    : "text-[var(--ax-text3)]"
                 }
               >
-                {isEn ? `Open Orders (${openOrders.length})` : `الطلبات المفتوحة (${openOrders.length})`}
+                الطلبات المفتوحة ({openOrders.length})
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab("history")}
+                onClick={() => setActiveTab("strategy")}
                 className={
-                  activeTab === "history"
-                    ? "text-[var(--ax-text)] border-b-2 border-[var(--ax-amber)] pb-1 whitespace-nowrap"
-                    : "text-[var(--ax-text3)] pb-1 whitespace-nowrap"
+                  activeTab === "strategy"
+                    ? "text-[var(--ax-text)] font-extrabold text-[13px]"
+                    : "text-[var(--ax-text3)]"
                 }
               >
-                {isEn ? `History (${closedTrades.length})` : `السجل (${closedTrades.length})`}
+                استراتيجية (0)
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab("bots")}
-                className={
-                  activeTab === "bots"
-                    ? "text-[var(--ax-text)] border-b-2 border-[var(--ax-amber)] pb-1 whitespace-nowrap"
-                    : "text-[var(--ax-text3)] pb-1 whitespace-nowrap"
-                }
+                onClick={() => setActiveTab("ai")}
+                className="inline-flex items-center gap-1 text-[var(--ax-text3)]"
               >
-                {isEn ? "Bots" : "البوتات"}
+                <span>AI</span>
+                <span className="px-1.5 py-[1px] rounded bg-[#3B82F6] text-white text-[9px] font-black mono">
+                  NEW
+                </span>
               </button>
             </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={loadPositions}
+                disabled={loadingPos}
+                className="p-1.5 text-[var(--ax-text3)] hover:text-[var(--ax-text)]"
+                title="تحديث"
+              >
+                <RefreshCw size={14} className={loadingPos ? "animate-spin" : ""} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryModalTab("positions");
+                  setShowOrdersHistoryModal(true);
+                }}
+                data-testid="futures-orders-history-icon"
+                className="p-1.5 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text)] hover:border-[var(--ax-amber)] transition"
+                title="طلبات العقود الآجلة والسجل"
+              >
+                <ScrollText size={15} />
+              </button>
+            </div>
+          </div>
+
+          {/* Hide Other Pairs + Close All Row (1000146471.jpg) */}
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <label className="inline-flex items-center gap-1.5 text-[var(--ax-text2)] cursor-pointer font-semibold">
+              <input
+                type="checkbox"
+                checked={hideOtherPairs}
+                onChange={(e) => setHideOtherPairs(e.target.checked)}
+                className="w-3.5 h-3.5 rounded accent-[var(--ax-amber)]"
+              />
+              <span>إخفاء الأزواج الأخرى</span>
+            </label>
+
             <button
               type="button"
-              onClick={loadPositions}
-              disabled={loadingPos}
-              className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] shrink-0"
+              disabled={!positions.length || closingAll}
+              onClick={handleCloseAllPositions}
+              className="px-3 py-1 rounded-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[11px] font-bold text-[var(--ax-text)] disabled:opacity-45 transition"
             >
-              <RefreshCw size={13} className={loadingPos ? "animate-spin" : ""} />
+              {closingAll ? "جارٍ الإغلاق..." : "إغلاق الكل"}
             </button>
           </div>
 
-          <label className="flex items-center justify-end gap-2 text-xs text-[var(--ax-text2)] cursor-pointer">
-            <span>{isEn ? "Hide Other Pairs" : "إخفاء الأزواج الأخرى"}</span>
-            <input
-              type="checkbox"
-              checked={hideOtherPairs}
-              onChange={(e) => setHideOtherPairs(e.target.checked)}
-              className="w-3.5 h-3.5 rounded bg-[var(--ax-s2)] border-[var(--ax-border)]"
-            />
-          </label>
-
+          {/* OPEN POSITIONS LIST — EXACT MEXC 1000146471.jpg ORDER! */}
           {activeTab === "positions" && visiblePositions.length === 0 && (
-            <div className="py-5 flex flex-col items-center justify-center text-center">
-              <div className="w-11 h-11 rounded-xl bg-[var(--ax-s2)] flex items-center justify-center text-[var(--ax-text3)] mb-1.5">
-                <ShieldAlert size={20} />
-              </div>
-              <div className="text-xs text-[var(--ax-text3)]">
-                {isEn ? "No active positions" : "لا توجد صفقات"}
-              </div>
+            <div className="py-10 flex flex-col items-center justify-center text-center text-[var(--ax-text3)]">
+              <ShieldAlert size={28} className="opacity-60 mb-2" />
+              <div className="text-xs font-bold">لا توجد صفقات مفتوحة حالياً</div>
             </div>
           )}
 
@@ -1542,29 +2014,42 @@ export default function Futures() {
                 qty,
                 lev,
                 entry,
-                liqPrice: rawLiqPrice,
+                liqPrice,
+                marginRatio,
                 posMarginMode,
               } = calcPositionPnl(pos);
-              const isProfit = pnl >= 0 && roePct >= 0;
-              const displayPnl = convertVal(pnl);
-              const displayMktPrice = convertVal(mktPrice);
-              const displayEntryPrice = convertVal(entry);
-              const dec = getDecimalsByPrice(displayMktPrice || displayEntryPrice);
-              const displayLiqPrice = convertVal(rawLiqPrice);
-              const riskRatio = Math.min(99.9, Math.max(1.2, (lev / 125) * 18.5)).toFixed(2);
-              const pctSign = roePct >= 0 ? "+" : "";
-              const pnlSign = displayPnl >= 0 ? "+" : "";
+              const isProfit = pnl >= 0;
+              const dispPnl = convertVal(pnl);
+              const dispMark = convertVal(mktPrice);
+              const dispEntry = convertVal(entry);
+              const dispLiq = convertVal(liqPrice);
+              const dec = getDecimalsByPrice(dispMark || dispEntry);
+              const isExpanded = Boolean(expandedPosIds[pos.id]);
               const lockActive = Boolean(pos?.profit_lock_enabled);
-              const triggeredCount = Array.isArray(pos?.tp_targets)
-                ? pos.tp_targets.filter((t) => t?.triggered).length
-                : 0;
 
               return (
                 <div
                   key={pos.id}
-                  className="p-3 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] space-y-2.5 text-xs"
+                  data-testid={`position-card-${pos.id}`}
+                  className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 space-y-2.5 text-xs"
                 >
+                  {/* Row 1: Badge + Pair + Perp (Right) | Share Icon (Left) */}
                   <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className={`w-5 h-5 rounded text-[11px] font-black flex items-center justify-center ${
+                          isLong ? "bg-[#16C784] text-white" : "bg-[#EA3943] text-white"
+                        }`}
+                      >
+                        {isLong ? "ش" : "ب"}
+                      </span>
+                      <span dir="ltr" className="font-heading font-extrabold text-[15px] mono text-[var(--ax-text)]">
+                        {posSym}
+                        {quoteLabel}
+                      </span>
+                      <span className="text-xs font-bold text-[var(--ax-text2)]">دائم</span>
+                    </div>
+
                     <button
                       type="button"
                       onClick={() =>
@@ -1573,521 +2058,1287 @@ export default function Futures() {
                           pair: `${posSym}${quoteLabel}`,
                           side: isLong ? "long" : "short",
                           leverage: lev,
-                          marginMode:
-                            posMarginMode === "cross"
-                              ? isEn
-                                ? "Cross"
-                                : "متبادل"
-                              : isEn
-                              ? "Isolated"
-                              : "معزول",
+                          marginMode: posMarginMode === "cross" ? "متبادل" : "معزول",
                           pnlPct: roePct,
-                          pnlUsdt: displayPnl,
+                          pnlUsdt: dispPnl,
                           quoteLabel,
-                          entryPrice: displayEntryPrice,
-                          markPrice: displayMktPrice,
+                          entryPrice: dispEntry,
+                          markPrice: dispMark,
                           margin: convertVal(margin),
                           size: qty,
                           decimals: dec,
-                          timestamp: new Date().toISOString().replace("T", " ").slice(0, 19),
+                          timestamp: fmtLocalDateTime(new Date().toISOString()),
                         })
                       }
-                      title={isEn ? "Share Position Card" : "مشاركة بطاقة الصفقة"}
-                      className="w-8 h-8 rounded-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)] transition shrink-0"
+                      className="w-8 h-8 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-text2)] hover:text-[var(--ax-amber)] transition shrink-0"
+                      title="مشاركة الصفقة"
                     >
-                      <Share2 size={15} />
+                      <Share2 size={14} />
                     </button>
-
-                    <div className="flex items-center gap-2 flex-wrap justify-end">
-                      {lockActive && (
-                        <span className="px-2 py-0.5 rounded bg-[var(--ax-amber)]/15 text-[var(--ax-amber)] text-[10px] font-extrabold mono">
-                          LOCK {triggeredCount > 0 ? `(${triggeredCount})` : "ON"}
-                        </span>
-                      )}
-                      <span className="px-2 py-0.5 rounded bg-[var(--ax-s1)] text-[11px] font-bold text-[var(--ax-text2)] mono">
-                        {posMarginMode === "cross"
-                          ? isEn
-                            ? "Cross"
-                            : "متبادل"
-                          : isEn
-                          ? "Isolated"
-                          : "معزول"}{" "}
-                        {lev}X
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-[var(--ax-s1)] text-[11px] font-bold text-[var(--ax-text2)]">
-                        {isEn ? "Perp" : "دائم"}
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[11px] font-extrabold ${
-                          isLong ? "bg-[#16C784]/15 text-[#16C784]" : "bg-[#F6465D]/15 text-[#F6465D]"
-                        }`}
-                      >
-                        {isLong ? (isEn ? "L" : "ش") : isEn ? "S" : "ب"}
-                      </span>
-                      <span className="font-heading font-extrabold text-sm mono text-[var(--ax-text)]">
-                        {posSym}
-                        {quoteLabel}
-                      </span>
-                    </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
+                  {/* Row 2: Margin Mode & Leverage Pill */}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingMarginMode(posMarginMode === "cross" ? "Cross" : "Isolated");
+                        setApplyMarginAll(false);
+                        setShowMarginModal(true);
+                      }}
+                      className="px-2 py-0.5 rounded bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[11px] font-bold text-[var(--ax-text2)] mono"
+                    >
+                      {posMarginMode === "cross" ? "متبادل" : "معزول"} {lev}X
+                    </button>
+                    {lockActive && (
+                      <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-[var(--ax-amber)]/15 text-[var(--ax-amber)] text-[10px] font-extrabold">
+                        <Lock size={10} /> حجز مفعل
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Row 3: Unrealized PNL Label (Right) | Value [%] (Left) */}
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--ax-text2)]">
+                      <span>PNL غير المحققة ({quoteLabel})</span>
+                      <button
+                        type="button"
+                        onClick={() => openTpSlModal(pos)}
+                        className="px-1.5 py-[1px] rounded bg-[var(--ax-s2)] text-[9.5px] font-black mono text-[var(--ax-amber)]"
+                      >
+                        L
+                      </button>
+                    </div>
                     <div
-                      className={`font-mono font-extrabold text-sm ${
-                        isProfit ? "text-[#16C784]" : "text-[#F6465D]"
+                      dir="ltr"
+                      className={`font-mono font-extrabold text-[14px] ${
+                        isProfit ? "text-[#16C784]" : "text-[#EA3943]"
                       }`}
                     >
-                      [{pctSign}
-                      {roePct.toFixed(2)}%]{pnlSign}
-                      {displayPnl.toFixed(2)} {quoteLabel}
-                    </div>
-                    <div className="text-[11px] font-bold text-[var(--ax-text2)]">
-                      {isEn ? `Unrealized PNL (${quoteLabel})` : `(${quoteLabel}) غير المحققة PNL`}
+                      {dispPnl >= 0 ? "+" : ""}
+                      {dispPnl.toFixed(4)} [{roePct >= 0 ? "+" : ""}
+                      {roePct.toFixed(2)}%]
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 text-xs mono pt-0.5">
-                    <div className={isEn ? "text-left" : "text-right"}>
-                      <div className="text-[10px] text-[var(--ax-text3)]">
-                        {isEn ? "Margin Ratio" : "نسبة التداول الاقتراضي"}
+                  {/* Row 4: حجم | الهامش (with edit icon for Isolated!) | نسبة التداول الاقتراضي */}
+                  <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
+                    <div className="text-right">
+                      <div className="text-[10.5px] text-[var(--ax-text3)]">حجم ({posSym})</div>
+                      <div dir="ltr" className="font-extrabold mono text-[var(--ax-text)] mt-0.5 text-right">
+                        {fmtTrim(qty, 4)}
                       </div>
-                      <div className="font-bold text-[var(--ax-text)] mt-0.5">{riskRatio}%</div>
                     </div>
+
                     <div className="text-center">
-                      <div className="text-[10px] text-[var(--ax-text3)]">
-                        {isEn ? `Margin (${quoteLabel})` : `الهامش (${quoteLabel})`}
+                      <div className="text-[10.5px] text-[var(--ax-text3)] inline-flex items-center gap-1">
+                        <span>الهامش ({quoteLabel})</span>
+                        {posMarginMode === "isolated" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAdjustMarginPos(pos);
+                              setAdjustMarginAction("add");
+                              setAdjustMarginAmount("");
+                            }}
+                            className="text-[var(--ax-amber)] hover:opacity-80"
+                            title="تعديل الهامش المعزول"
+                          >
+                            <Pencil size={10} />
+                          </button>
+                        )}
                       </div>
-                      <div className="font-bold text-[var(--ax-text)] mt-0.5">
-                        {convertVal(margin).toFixed(2)}
+                      <div dir="ltr" className="font-extrabold mono text-[var(--ax-text)] mt-0.5">
+                        {convertVal(margin).toFixed(4)}
                       </div>
                     </div>
-                    <div className={isEn ? "text-right" : "text-left"}>
-                      <div className="text-[10px] text-[var(--ax-text3)]">
-                        {isEn ? `Size (${posSym})` : `حجم (${posSym})`}
-                      </div>
-                      <div className="font-bold text-[var(--ax-text)] mt-0.5">
-                        {qty.toFixed(2)}
+
+                    <div className="text-left">
+                      <div className="text-[10.5px] text-[var(--ax-text3)]">نسبة التداول الاقتراضي</div>
+                      <div
+                        dir="ltr"
+                        className={`font-extrabold mono mt-0.5 ${
+                          marginRatio >= 75
+                            ? "text-[#EA3943]"
+                            : marginRatio >= 45
+                            ? "text-[#F5B900]"
+                            : "text-[var(--ax-text)]"
+                        }`}
+                      >
+                        {marginRatio.toFixed(2)}%
                       </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 text-xs mono">
-                    <div className={isEn ? "text-left" : "text-right"}>
-                      <div className="text-[10px] text-[var(--ax-text3)]">
-                        {isEn ? "Liq. Price" : "سعر التصفية"}
-                      </div>
-                      <div className="font-bold text-[var(--ax-text)] mt-0.5">
-                        {displayLiqPrice > 0 ? displayLiqPrice.toFixed(dec) : "0.00000"}
+                  {/* Row 5: متوسط السعر | السعر العادل | سعر التصفية */}
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div className="text-right">
+                      <div className="text-[10.5px] text-[var(--ax-text3)]">متوسط السعر</div>
+                      <div dir="ltr" className="font-extrabold mono text-[var(--ax-text)] mt-0.5 text-right">
+                        {dispEntry.toFixed(dec)}
                       </div>
                     </div>
+
                     <div className="text-center">
-                      <div className="text-[10px] text-[var(--ax-text3)]">
-                        {isEn ? "Mark Price" : "السعر العادل"}
-                      </div>
-                      <div className="font-bold text-[var(--ax-text)] mt-0.5">
-                        {displayMktPrice > 0 ? displayMktPrice.toFixed(dec) : "—"}
+                      <div className="text-[10.5px] text-[var(--ax-text3)]">السعر العادل</div>
+                      <div dir="ltr" className="font-extrabold mono text-[var(--ax-text)] mt-0.5">
+                        {dispMark.toFixed(dec)}
                       </div>
                     </div>
-                    <div className={isEn ? "text-right" : "text-left"}>
-                      <div className="text-[10px] text-[var(--ax-text3)]">
-                        {isEn ? "Entry Price" : "متوسط السعر"}
-                      </div>
-                      <div className="font-bold text-[var(--ax-text)] mt-0.5">
-                        {displayEntryPrice > 0 ? displayEntryPrice.toFixed(dec) : "—"}
+
+                    <div className="text-left">
+                      <div className="text-[10.5px] text-[var(--ax-text3)]">سعر التصفية</div>
+                      <div dir="ltr" className="font-extrabold mono text-[#F5B900] mt-0.5">
+                        {dispLiq > 0 ? dispLiq.toFixed(dec) : "0.00000"}
                       </div>
                     </div>
                   </div>
 
-                  {(pos.stop_loss || pos.take_profit) && (
-                    <div className="flex items-center justify-between text-[11px] mono text-[var(--ax-text2)] bg-[var(--ax-s1)] px-2.5 py-1.5 rounded-lg">
-                      <span>
-                        TP: {pos.take_profit ? convertVal(Number(pos.take_profit)).toFixed(dec) : "—"}
-                      </span>
-                      <span>
-                        SL: {pos.stop_loss ? convertVal(Number(pos.stop_loss)).toFixed(dec) : "—"}
-                      </span>
+                  {/* Expandable extra details chevron */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedPosIds((prev) => ({ ...prev, [pos.id]: !prev[pos.id] }))
+                    }
+                    className="w-full py-0.5 flex items-center justify-center text-[var(--ax-text3)] hover:text-[var(--ax-text)]"
+                    aria-label="المزيد من تفاصيل الصفقة"
+                  >
+                    {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                  </button>
+
+                  {isExpanded && (
+                    <div className="rounded-xl bg-[var(--ax-s2)]/70 border border-[var(--ax-border)] p-2.5 space-y-2 text-[11px]">
+                      <div className="flex items-center justify-between mono">
+                        <span className="text-[var(--ax-text3)]">TP / SL</span>
+                        <span dir="ltr" className="font-bold">
+                          TP: {pos.take_profit ? convertVal(Number(pos.take_profit)).toFixed(dec) : "—"} | SL:{" "}
+                          {pos.stop_loss ? convertVal(Number(pos.stop_loss)).toFixed(dec) : "—"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between mono">
+                        <span className="text-[var(--ax-text3)]">الربح/الخسارة المحققة</span>
+                        <span
+                          dir="ltr"
+                          className={`font-bold ${
+                            Number(pos.realized_pnl || 0) >= 0 ? "text-[#16C784]" : "text-[#EA3943]"
+                          }`}
+                        >
+                          {convertVal(Number(pos.realized_pnl || 0)).toFixed(4)} {quoteLabel}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between pt-1">
+                        {posMarginMode === "isolated" ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAdjustMarginPos(pos);
+                              setAdjustMarginAction("add");
+                              setAdjustMarginAmount("");
+                            }}
+                            className="px-3 py-1 rounded-lg bg-[var(--ax-amber)]/15 text-[var(--ax-amber)] font-bold"
+                          >
+                            تعديل الهامش (+/-)
+                          </button>
+                        ) : (
+                          <span className="text-[10.5px] text-[var(--ax-text3)]">
+                            هامش متبادل مشترك مع المحفظة
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMarginHistoryModalData({
+                              pair: `${posSym}${quoteLabel}`,
+                              history: Array.isArray(pos.margin_history) ? pos.margin_history : [],
+                            })
+                          }
+                          className="text-[#3B82F6] font-bold hover:underline"
+                        >
+                          سجل تعديل الهامش
+                        </button>
+                      </div>
                     </div>
                   )}
 
-                  <div className="grid grid-cols-5 gap-1 pt-1">
+                  {/* Row 6: EXACT 4 MEXC Pill Buttons: TP/SL | عكس | إغلاق | إغلاق سريع */}
+                  <div className="grid grid-cols-4 gap-1.5 pt-0.5">
                     <button
                       type="button"
-                      disabled={closingId === pos.id}
-                      onClick={() => handleClosePosition(pos, 100)}
-                      className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[10px] font-bold text-[var(--ax-text)] transition"
-                    >
-                      {isEn ? "Quick" : "سريع"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={closingId === pos.id}
-                      onClick={() => handleClosePosition(pos, 100)}
-                      className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[10px] font-bold text-[var(--ax-text)] transition"
-                    >
-                      {closingId === pos.id ? "..." : isEn ? "Close" : "إغلاق"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={closingId === pos.id}
-                      onClick={() => handleReversePosition(pos)}
-                      className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[10px] font-bold text-[var(--ax-text)] inline-flex items-center justify-center gap-0.5 transition"
-                    >
-                      <RotateCcw size={10} />
-                      <span>{isEn ? "Rev" : "عكس"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openManagePositionModal(pos)}
-                      className="py-2 rounded-lg bg-[var(--ax-s1)] hover:bg-[var(--ax-s3)] text-[10px] font-bold text-[var(--ax-text)] transition"
+                      onClick={() => openTpSlModal(pos)}
+                      className="h-9 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[11px] font-bold text-[var(--ax-text)]"
                     >
                       TP/SL
                     </button>
                     <button
                       type="button"
-                      onClick={() => openProfitLockModal(pos)}
-                      className="py-2 rounded-lg bg-[var(--ax-amber)]/15 hover:bg-[var(--ax-amber)]/25 text-[var(--ax-amber)] text-[10px] font-extrabold inline-flex items-center justify-center gap-0.5 transition"
+                      disabled={closingId === pos.id}
+                      onClick={() => handleReversePosition(pos)}
+                      className="h-9 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[11px] font-bold text-[var(--ax-text)] inline-flex items-center justify-center gap-1 disabled:opacity-50"
                     >
-                      <Lock size={10} />
-                      <span>{isEn ? "Lock" : "حجز"}</span>
+                      <RotateCcw size={11} />
+                      <span>عكس</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={closingId === pos.id}
+                      onClick={() => {
+                        setCloseModalPos(pos);
+                        setClosePctInput(100);
+                        setCloseOrderMode("market");
+                        setCloseLimitPrice(dispMark.toFixed(dec));
+                      }}
+                      className="h-9 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[11px] font-bold text-[var(--ax-text)] disabled:opacity-50"
+                    >
+                      إغلاق
+                    </button>
+                    <button
+                      type="button"
+                      disabled={closingId === pos.id}
+                      onClick={() => handleClosePosition(pos, 100)}
+                      className="h-9 rounded-full bg-[#3B82F6]/15 hover:bg-[#3B82F6]/25 border border-[#3B82F6]/30 text-[#60A5FA] text-[11px] font-extrabold disabled:opacity-50"
+                    >
+                      {closingId === pos.id ? "..." : "إغلاق سريع"}
                     </button>
                   </div>
                 </div>
               );
             })}
 
-          {activeTab === "open" && openOrders.length === 0 && (
-            <div className="py-5 text-center text-xs text-[var(--ax-text3)]">
-              {isEn ? "No open orders right now" : "لا توجد طلبات مفتوحة حالياً"}
-            </div>
-          )}
+          {/* Open Orders Tab */}
           {activeTab === "open" &&
-            openOrders.map((o) => {
-              const oPrice = Number(o.priceUsdt ?? o.price ?? 0);
-              const oSymbol = o.symbol || String(o.pair || "").replace("/", "");
-              const oSide =
-                o.side === "long" || o.side === "buy"
-                  ? isEn
-                    ? "Buy / Long"
-                    : "شراء / طويل"
-                  : o.side === "short" || o.side === "sell"
-                  ? isEn
-                    ? "Sell / Short"
-                    : "بيع / قصير"
-                  : o.side;
-              return (
-                <div
-                  key={o.id}
-                  className="p-2.5 rounded-lg bg-[var(--ax-s2)] border border-[var(--ax-border)] flex justify-between items-center text-xs mono"
-                >
-                  <div>
-                    <span className="font-bold">{oSymbol}</span> — <span>{oSide}</span>
-                    <div className="text-[var(--ax-text2)] mt-0.5">
-                      {isEn ? "Price" : "السعر"}: {fmtVal(oPrice)} |{" "}
-                      {isEn ? "Qty" : "الكمية"}: {o.amount} | {isEn ? "Lev" : "الرافعة"}: {o.leverage}x
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      typeof o.id === "string"
-                        ? handleCancelOpenOrder(o.id)
-                        : setOpenOrders((prev) => prev.filter((item) => item.id !== o.id))
-                    }
-                    className="px-2.5 py-1 rounded bg-[var(--ax-s3)] text-[var(--ax-text)]"
-                  >
-                    {isEn ? "Cancel" : "إلغاء"}
-                  </button>
-                </div>
-              );
-            })}
-
-          {activeTab === "history" && closedTrades.length === 0 && (
-            <div className="py-5 text-center text-xs text-[var(--ax-text3)]">
-              {isEn ? "No closed trades history yet" : "لا يوجد سجل صفقات مغلقة بعد"}
-            </div>
-          )}
-          {activeTab === "history" &&
-            closedTrades.map((t) => {
-              const pnlVal = convertVal(Number(t.pnl || 0));
-              const entryNum = convertVal(Number(t.entry_price || 0));
-              const exitNum = convertVal(Number(t.exit_price || 0));
-              const priceDec = getDecimalsByPrice(exitNum || entryNum);
-              const isPos = pnlVal >= 0;
-              return (
-                <div
-                  key={t.id}
-                  className="p-2.5 rounded-lg bg-[var(--ax-s2)] border border-[var(--ax-border)] flex justify-between items-center text-xs mono"
-                >
-                  <div>
-                    <div className="font-bold">
-                      {t.pair || t.symbol} • {String(t.side || "").toUpperCase()} ({t.leverage}x)
-                    </div>
-                    <div className="text-[var(--ax-text3)] mt-0.5">
-                      {isEn ? "Close" : "إغلاق"}: {Number(t.close_pct || 100)}% |{" "}
-                      {isEn ? "Entry" : "دخول"}: {entryNum.toFixed(priceDec)} →{" "}
-                      {exitNum.toFixed(priceDec)}
-                    </div>
-                  </div>
-                  <div className={`font-extrabold ${isPos ? "text-green" : "text-red"}`}>
-                    {isPos ? "+" : ""}
-                    {pnlVal.toFixed(2)} {quoteLabel}
-                  </div>
-                </div>
-              );
-            })}
-
-          {activeTab === "bots" && (
-            <div className="py-5 text-center text-xs text-[var(--ax-text3)]">
-              {isEn ? "No active trading bots" : "لا توجد بوتات نشطة حالياً"}
-            </div>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
-          className="w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs hover:border-[var(--ax-border-active)]"
-        >
-          <span className="flex items-center gap-1 text-[var(--ax-text2)] font-semibold">
-            <ChevronUp size={14} />
-          </span>
-          <span className="flex items-center gap-2 font-bold text-[var(--ax-text)] mono">
-            <span>
-              {isEn ? `${pairLabel} Perpetual Chart` : `دائم ${pairLabel} الرسم البياني`}
-            </span>
-            <CandlestickChart size={15} className="text-[var(--ax-text2)]" />
-          </span>
-        </button>
-      </div>
-
-      {showOrdersHistoryModal && (
-        <div
-          className="fixed inset-0 z-50 bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
-          dir={isEn ? "ltr" : "rtl"}
-        >
-          <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--ax-border)]">
-            <div className="w-8" />
-            <h2 className="font-heading font-extrabold text-base">
-              {isEn ? "Futures Orders" : "طلبات العقود الآجلة"}
-            </h2>
-            <button
-              type="button"
-              onClick={() => setShowOrdersHistoryModal(false)}
-              aria-label={isEn ? "Back" : "رجوع"}
-              className="p-1.5 rounded-lg hover:bg-[var(--ax-s2)] text-[var(--ax-text)]"
-            >
-              <ChevronLeft size={20} className={isEn ? "rotate-180" : ""} />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-5 px-4 border-b border-[var(--ax-border)] overflow-x-auto no-scrollbar text-xs font-bold">
-            {[
-              { id: "open", label: isEn ? "Open Orders" : "الطلبات المفتوحة" },
-              { id: "trades", label: isEn ? "Trade & Order History" : "سجل التداول والطلبات" },
-              { id: "positions", label: isEn ? "Positions" : "الصفقات" },
-              { id: "tpsl", label: "TP/SL" },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setHistoryModalTab(t.id)}
-                className={`py-3 whitespace-nowrap border-b-2 transition ${
-                  historyModalTab === t.id
-                    ? "text-[var(--ax-text)] border-[var(--ax-text)]"
-                    : "text-[var(--ax-text3)] border-transparent"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center justify-between px-4 py-2.5 text-xs text-[var(--ax-text2)]">
-            <div className="flex items-center gap-4">
-              <button
-                type="button"
-                onClick={() =>
-                  setHistoryPairFilter((p) => (p === "ALL" ? `${symbolUpper}USDT` : "ALL"))
-                }
-                className="flex items-center gap-1 font-semibold"
-              >
-                <span>
-                  {historyPairFilter === "ALL"
-                    ? isEn
-                      ? "All Pairs"
-                      : "جميع الأزواج"
-                    : historyPairFilter}
-                </span>
-                <ChevronDown size={13} />
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setHistoryTypeFilter((t) =>
-                    t === "ALL" ? "Limit" : t === "Limit" ? "Market" : "ALL"
-                  )
-                }
-                className="flex items-center gap-1 font-semibold"
-              >
-                <span>
-                  {historyTypeFilter === "ALL"
-                    ? isEn
-                      ? "Limit"
-                      : "الحد"
-                    : historyTypeFilter}
-                </span>
-                <ChevronDown size={13} />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
-            {historyModalTab === "open" &&
-              (filteredOpenOrders.length === 0 ? (
-                <EmptyOrdersState isEn={isEn} />
-              ) : (
-                filteredOpenOrders.map((o) => (
+            (openOrders.length === 0 ? (
+              <div className="py-10 text-center text-xs text-[var(--ax-text3)]">
+                لا توجد طلبات مفتوحة حالياً
+              </div>
+            ) : (
+              openOrders.map((o) => {
+                const isLong = ["buy", "long"].includes(String(o.side || "").toLowerCase());
+                return (
                   <div
                     key={o.id}
-                    className="p-3 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-between text-xs mono"
+                    className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3 flex items-center justify-between gap-2 text-xs mono"
                   >
                     <div>
-                      <div className="font-bold">
-                        {o.pair || o.symbol} • {String(o.side || "").toUpperCase()}
+                      <div className="font-extrabold text-[var(--ax-text)]">
+                        {o.pair}{" "}
+                        <span className={isLong ? "text-[#16C784]" : "text-[#EA3943]"}>
+                          ({isLong ? "طويل" : "قصير"} • {o.leverage}X)
+                        </span>
                       </div>
-                      <div className="text-[var(--ax-text3)] mt-0.5">
-                        {isEn ? "Price" : "السعر"}: {fmtVal(Number(o.price || 0))} |{" "}
-                        {isEn ? "Qty" : "الكمية"}: {o.amount}
+                      <div className="text-[11px] text-[var(--ax-text3)] mt-0.5">
+                        النوع: {o.order_type} | السعر: {fmtVal(Number(o.price || 0))} | الكمية: {o.amount}
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleCancelOpenOrder(o.id)}
-                      className="px-3 py-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-text)]"
+                      className="px-3 py-1.5 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs font-bold text-[var(--ax-text)]"
                     >
-                      {isEn ? "Cancel" : "إلغاء"}
+                      إلغاء
                     </button>
                   </div>
-                ))
+                );
+              })
+            ))}
+
+          {(activeTab === "strategy" || activeTab === "ai") && (
+            <div className="py-10 text-center text-xs text-[var(--ax-text3)]">
+              لا توجد استراتيجيات نشطة حالياً
+            </div>
+          )}
+        </div>
+
+        {/* 5. BOTTOM COLLAPSIBLE CHART BAR (1000148097.jpg) */}
+        <button
+          type="button"
+          onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
+          className="w-full h-11 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-3.5 flex items-center justify-between text-xs font-extrabold hover:border-[var(--ax-amber)]/50 transition"
+        >
+          <span className="inline-flex items-center gap-2">
+            <CandlestickChart size={15} className="text-[var(--ax-amber)]" />
+            <span>رسم بياني {pairLabel}</span>
+          </span>
+          <ChevronUp size={16} className="text-[var(--ax-text2)]" />
+        </button>
+      </div>
+
+      {/* ====================================================================== */}
+      {/* BOTTOM SHEET 1: وضع الهامش (EXACT MEXC 1000148103.jpg)                 */}
+      {/* ====================================================================== */}
+      {showMarginModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-end justify-center"
+          onClick={() => setShowMarginModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            dir="rtl"
+            className="w-full max-w-[560px] rounded-t-3xl bg-[#11151E] border-t border-white/10 p-5 space-y-4"
+          >
+            <div className="w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1" />
+            <h3 className="font-heading text-lg font-extrabold text-white">وضع الهامش</h3>
+
+            <div className="space-y-3">
+              {/* Isolated Card */}
+              <button
+                type="button"
+                onClick={() => setPendingMarginMode("Isolated")}
+                className={`w-full text-right rounded-2xl p-4 border transition flex items-start justify-between gap-3 ${
+                  pendingMarginMode === "Isolated"
+                    ? "bg-[#1A202E] border-white/30"
+                    : "bg-[#151A25] border-white/5"
+                }`}
+              >
+                <div className="space-y-1.5">
+                  <div className="font-heading text-sm font-extrabold text-white">معزول</div>
+                  <p className="text-[11.5px] text-[#9AA4B8] leading-relaxed">
+                    في وضع الهامش المعزول، سيتم إضافة مقدار معين من الهامش إلى الصفقة. إذا انخفض الهامش عن مستوى الصيانة، فسيتم التصفية. في غضون ذلك، يمكنك اختيار إضافة أو تقليل هامش الصفقة.
+                  </p>
+                </div>
+                <span
+                  className={`mt-1 w-5 h-5 rounded-full border-2 shrink-0 flex items-center justify-center ${
+                    pendingMarginMode === "Isolated" ? "border-white" : "border-white/30"
+                  }`}
+                >
+                  {pendingMarginMode === "Isolated" && <span className="w-2.5 h-2.5 rounded-full bg-white" />}
+                </span>
+              </button>
+
+              {/* Cross Card */}
+              <button
+                type="button"
+                onClick={() => setPendingMarginMode("Cross")}
+                className={`w-full text-right rounded-2xl p-4 border transition flex items-start justify-between gap-3 ${
+                  pendingMarginMode === "Cross"
+                    ? "bg-[#1A202E] border-white/30"
+                    : "bg-[#151A25] border-white/5"
+                }`}
+              >
+                <div className="space-y-1.5">
+                  <div className="font-heading text-sm font-extrabold text-white">متبادل</div>
+                  <p className="text-[11.5px] text-[#9AA4B8] leading-relaxed">
+                    في وضع التداول الافتراضي المتبادل، سيتم تقاسم الهامش عبر جميع الصفقات. في حالة التصفية، قد يفقد المتداولون كل الهامش والصفقات التي تمت تسويتها باستخدام هذا الأصل.
+                  </p>
+                </div>
+                <span
+                  className={`mt-1 w-5 h-5 rounded-full border-2 shrink-0 flex items-center justify-center ${
+                    pendingMarginMode === "Cross" ? "border-white" : "border-white/30"
+                  }`}
+                >
+                  {pendingMarginMode === "Cross" && <span className="w-2.5 h-2.5 rounded-full bg-white" />}
+                </span>
+              </button>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs font-bold text-[#CBD5E1] cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={applyMarginAll}
+                onChange={(e) => setApplyMarginAll(e.target.checked)}
+                className="w-4 h-4 rounded accent-white"
+              />
+              <span>تطبيق تعديل وضع الهامش على جميع العقود الآجلة</span>
+              <Info size={13} className="text-[#7D89A1]" />
+            </label>
+
+            <button
+              type="button"
+              disabled={savingMarginMode}
+              onClick={handleConfirmMarginMode}
+              className="w-full h-12 rounded-full bg-white text-[#090D16] font-heading font-extrabold text-sm hover:opacity-95 transition disabled:opacity-60"
+            >
+              {savingMarginMode ? "جارٍ التعديل..." : "تأكيد"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================== */}
+      {/* BOTTOM SHEET 2: نوع الطلب (EXACT MEXC 1000148101.jpg — 6 ORDER TYPES)  */}
+      {/* ====================================================================== */}
+      {showOrderTypeModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-end justify-center"
+          onClick={() => setShowOrderTypeModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            dir="rtl"
+            className="w-full max-w-[560px] rounded-t-3xl bg-[#11151E] border-t border-white/10 p-5 space-y-3 max-h-[82vh] overflow-y-auto"
+          >
+            <div className="w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1" />
+            <h3 className="font-heading text-lg font-extrabold text-white pb-1">نوع الطلب</h3>
+
+            <div className="divide-y divide-white/[0.06]">
+              {ORDER_TYPES_CATALOG.map((item) => {
+                const active = orderType === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setOrderType(item.id);
+                      setShowOrderTypeModal(false);
+                    }}
+                    className="w-full py-3.5 flex items-start justify-between gap-3 text-right hover:bg-white/[0.02] rounded-xl px-1 transition"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span className="mt-0.5 text-white shrink-0">
+                        {item.id === "limit" && <Layers size={18} />}
+                        {item.id === "market" && <TrendingUp size={18} />}
+                        {item.id === "chase_limit" && <Activity size={18} />}
+                        {item.id === "trigger" && <SlidersHorizontal size={18} />}
+                        {item.id === "post_only" && <ArrowUpDown size={18} />}
+                        {item.id === "trailing_stop" && <CandlestickChart size={18} />}
+                      </span>
+                      <div className="space-y-1">
+                        <div className="text-sm font-extrabold text-white">{item.titleAr}</div>
+                        <p className="text-[11.5px] text-[#8A95AA] leading-relaxed">{item.descAr}</p>
+                      </div>
+                    </div>
+                    {active && <Check size={18} className="text-white shrink-0 mt-1" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================== */}
+      {/* BOTTOM SHEET 3: الرافعة المالية (EXACT MEXC 1000148099.jpg)             */}
+      {/* ====================================================================== */}
+      {showLeverageModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-end justify-center"
+          onClick={() => setShowLeverageModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            dir="rtl"
+            className="w-full max-w-[560px] rounded-t-3xl bg-[#11151E] border-t border-white/10 p-5 space-y-5"
+          >
+            <div className="w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1" />
+            <h3 className="font-heading text-lg font-extrabold text-white">الرافعة المالية</h3>
+
+            {/* Stepper Box (+ | 200 X | -) */}
+            <div className="h-12 rounded-xl bg-[#1A202E] border border-white/10 px-3 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setPendingLeverage((l) => Math.min(200, l + 1))}
+                className="w-9 h-9 rounded-lg hover:bg-white/10 flex items-center justify-center text-white"
+              >
+                <Plus size={18} />
+              </button>
+              <span dir="ltr" className="font-heading text-lg font-extrabold mono text-white">
+                {pendingLeverage} X
+              </span>
+              <button
+                type="button"
+                onClick={() => setPendingLeverage((l) => Math.max(1, l - 1))}
+                className="w-9 h-9 rounded-lg hover:bg-white/10 flex items-center justify-center text-white"
+              >
+                <Minus size={18} />
+              </button>
+            </div>
+
+            {/* Slider + Ticks (1X..200X) */}
+            <div className="space-y-2">
+              <input
+                type="range"
+                min="1"
+                max="200"
+                step="1"
+                value={pendingLeverage}
+                onChange={(e) => setPendingLeverage(Number(e.target.value))}
+                className="w-full accent-white h-1 bg-white/20 rounded-lg cursor-pointer"
+              />
+              <div className="flex items-center justify-between text-[11px] mono text-[#9AA4B8]">
+                {LEVERAGE_TICKS.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setPendingLeverage(t)}
+                    className={pendingLeverage === t ? "text-white font-extrabold" : ""}
+                  >
+                    {t}X
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-xs text-[#9AA4B8]">
+              <div>
+                أقصى صفقة قابلة للفتح بسعر السوق مع مضاعف الرافعة المالية الحالي:{" "}
+                <strong dir="ltr" className="mono text-white">
+                  {livePrice > 0 ? ((availableUsdt * pendingLeverage) / livePrice).toFixed(4) : "0"} {symbolUpper}
+                </strong>
+              </div>
+              <div>
+                الحد الأقصى لمبلغ الصفقة عند الرافعة المالية الحالية:{" "}
+                <strong dir="ltr" className="mono text-white">
+                  {pendingLeverage >= 150 ? "31" : pendingLeverage >= 100 ? "60" : "150"} {symbolUpper}
+                </strong>
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs font-bold text-[#CBD5E1] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={applyLevAll}
+                onChange={(e) => setApplyLevAll(e.target.checked)}
+                className="w-4 h-4 rounded accent-white"
+              />
+              <span>تطبيق تعديل الرافعة المالية على جميع العقود الآجلة</span>
+              <Info size={13} className="text-[#7D89A1]" />
+            </label>
+
+            <button
+              type="button"
+              disabled={savingLev}
+              onClick={handleConfirmLeverage}
+              className="w-full h-12 rounded-full bg-white text-[#090D16] font-heading font-extrabold text-sm hover:opacity-95 transition disabled:opacity-60"
+            >
+              {savingLev ? "جارٍ التحديث..." : "تأكيد"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================== */}
+      {/* FULL-SCREEN: طلبات العقود الآجلة (EXACT MEXC 1000148105/107/109)       */}
+      {/* ====================================================================== */}
+      {showOrdersHistoryModal && (
+        <div
+          style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+          className="fixed inset-0 z-50 bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
+          dir="rtl"
+        >
+          {/* Header */}
+          <div className="max-w-[560px] w-full mx-auto px-4 flex items-center justify-between py-3">
+            <button
+              type="button"
+              onClick={() => setShowOrdersHistoryModal(false)}
+              className="p-1 text-[var(--ax-text)] hover:text-[var(--ax-amber)]"
+              aria-label="رجوع"
+            >
+              <ChevronRight size={22} />
+            </button>
+            <h2 className="font-heading text-base font-extrabold">طلبات العقود الآجلة</h2>
+            <button
+              type="button"
+              onClick={loadPositions}
+              className="p-1 text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
+              aria-label="تحديث"
+            >
+              <RefreshCw size={17} className={loadingPos ? "animate-spin" : ""} />
+            </button>
+          </div>
+
+          {/* 5 Scrollable Tabs (RTL exact order from 1000148105 / 1000148107 / 1000148109) */}
+          <div className="max-w-[560px] w-full mx-auto flex items-center gap-5 px-4 border-b border-[var(--ax-border)] overflow-x-auto no-scrollbar whitespace-nowrap text-[12.5px] font-bold">
+            {[
+              { id: "open", label: "الطلبات المفتوحة" },
+              { id: "trades", label: "سجل التداول والطلبات" },
+              { id: "positions", label: "الصفقات" },
+              { id: "tpsl", label: "TP/SL" },
+              { id: "flow", label: "تدفق رأس المال" },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setHistoryModalTab(t.id)}
+                className={`py-3 relative transition ${
+                  historyModalTab === t.id
+                    ? "text-[var(--ax-text)] font-extrabold"
+                    : "text-[var(--ax-text3)]"
+                }`}
+              >
+                {t.label}
+                {historyModalTab === t.id && (
+                  <span className="absolute bottom-0 inset-x-0 h-[2.5px] rounded-full bg-[var(--ax-text)]" />
+                )}
+              </button>
+            ))}
+          </div>
+
+          {/* Filters Row */}
+          <div className="max-w-[560px] w-full mx-auto px-4 py-2.5 flex items-center gap-4 overflow-x-auto no-scrollbar whitespace-nowrap text-[11.5px] font-bold text-[var(--ax-text2)] border-b border-[var(--ax-border)]/40">
+            <button
+              type="button"
+              onClick={() => setHistoryPairFilter((p) => (p === "ALL" ? `${symbolUpper}USDT` : "ALL"))}
+              className="inline-flex items-center gap-1"
+            >
+              <span>{historyPairFilter === "ALL" ? "جميع الأزواج" : historyPairFilter}</span>
+              <ChevronDown size={12} />
+            </button>
+
+            {historyModalTab === "open" && (
+              <button
+                type="button"
+                onClick={() =>
+                  setHistoryTypeFilter((t) => (t === "ALL" ? "limit" : t === "limit" ? "trigger" : "ALL"))
+                }
+                className="inline-flex items-center gap-1"
+              >
+                <span>
+                  {historyTypeFilter === "ALL"
+                    ? "الكل"
+                    : historyTypeFilter === "limit"
+                    ? "الحد"
+                    : "التشغيل"}
+                </span>
+                <ChevronDown size={12} />
+              </button>
+            )}
+
+            {(historyModalTab === "trades" || historyModalTab === "positions") && (
+              <button
+                type="button"
+                onClick={() =>
+                  setHistoryPeriodFilter((p) => (p === "30d" ? "7d" : p === "7d" ? "all" : "30d"))
+                }
+                className="inline-flex items-center gap-1"
+              >
+                <span>
+                  {historyPeriodFilter === "30d"
+                    ? "آخر 30 يوم"
+                    : historyPeriodFilter === "7d"
+                    ? "آخر 7 أيام"
+                    : "كل الأوقات"}
+                </span>
+                <ChevronDown size={12} />
+              </button>
+            )}
+
+            {historyModalTab === "positions" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setHistoryDirFilter((d) => (d === "ALL" ? "long" : d === "long" ? "short" : "ALL"))
+                  }
+                  className="inline-flex items-center gap-1"
+                >
+                  <span>
+                    {historyDirFilter === "ALL"
+                      ? "كل الاتجاهات"
+                      : historyDirFilter === "long"
+                      ? "طويل"
+                      : "قصير"}
+                  </span>
+                  <ChevronDown size={12} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistorySort((s) => (s === "close_time" ? "pnl" : "close_time"))}
+                  className="inline-flex items-center gap-1"
+                >
+                  <span>{historySort === "close_time" ? "وقت الإغلاق" : "أعلى ربح"}</span>
+                  <ChevronDown size={12} />
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Scrollable Body */}
+          <div className="max-w-[560px] w-full mx-auto flex-1 overflow-y-auto px-4 py-3 space-y-3">
+            {/* TAB 1: الطلبات المفتوحة */}
+            {historyModalTab === "open" &&
+              (filteredOpenOrders.length === 0 ? (
+                <EmptyOrdersState isEn={isEn} />
+              ) : (
+                filteredOpenOrders.map((o) => {
+                  const isL = ["buy", "long"].includes(String(o.side || "").toLowerCase());
+                  return (
+                    <div
+                      key={o.id}
+                      className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span dir="ltr" className="font-extrabold mono text-sm">
+                            {String(o.pair || "").replace("/", "")} دائم
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              isL ? "bg-[#16C784]/15 text-[#16C784]" : "bg-[#EA3943]/15 text-[#EA3943]"
+                            }`}
+                          >
+                            {isL ? "طويل" : "قصير"}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--ax-s2)] text-[10px] font-bold mono">
+                            {o.margin_mode === "isolated" ? "معزول" : "متبادل"} {o.leverage}X
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCancelOpenOrder(o.id)}
+                          className="px-3 py-1 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] font-bold"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px] mono pt-1">
+                        <div>
+                          <span className="text-[var(--ax-text3)] font-sans">النوع: </span>
+                          {o.order_type}
+                        </div>
+                        <div className="text-left">
+                          <span className="text-[var(--ax-text3)] font-sans">السعر: </span>
+                          <span dir="ltr">{fmtVal(Number(o.price || 0))}</span>
+                        </div>
+                        <div>
+                          <span className="text-[var(--ax-text3)] font-sans">الكمية: </span>
+                          <span dir="ltr">{o.amount}</span>
+                        </div>
+                        <div className="text-left">
+                          <span className="text-[var(--ax-text3)] font-sans">الوقت: </span>
+                          <span dir="ltr">{fmtLocalDateTime(o.created_at)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
               ))}
 
+            {/* TAB 2: سجل التداول والطلبات */}
             {historyModalTab === "trades" &&
+              (filteredAllOrders.length === 0 ? (
+                <EmptyOrdersState isEn={isEn} />
+              ) : (
+                filteredAllOrders.map((o) => {
+                  const isL = ["buy", "long"].includes(String(o.side || "").toLowerCase());
+                  return (
+                    <div
+                      key={o.id}
+                      className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span dir="ltr" className="font-extrabold mono text-sm">
+                            {String(o.pair || "").replace("/", "")} دائم
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              isL ? "bg-[#16C784]/15 text-[#16C784]" : "bg-[#EA3943]/15 text-[#EA3943]"
+                            }`}
+                          >
+                            {isL ? "طويل" : "قصير"}
+                          </span>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10.5px] font-bold ${
+                            o.status === "filled"
+                              ? "bg-[#16C784]/15 text-[#16C784]"
+                              : o.status === "cancelled"
+                              ? "bg-[var(--ax-s2)] text-[var(--ax-text3)]"
+                              : "bg-[#F5B900]/15 text-[#F5B900]"
+                          }`}
+                        >
+                          {{ filled: "منفّذ", open: "مفتوح", cancelled: "ملغي" }[o.status] || o.status}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px] mono">
+                        <div>
+                          <span className="text-[var(--ax-text3)] font-sans">النوع: </span>
+                          {o.order_type}
+                        </div>
+                        <div className="text-left">
+                          <span className="text-[var(--ax-text3)] font-sans">السعر: </span>
+                          <span dir="ltr">{fmtVal(Number(o.price || 0))}</span>
+                        </div>
+                        <div>
+                          <span className="text-[var(--ax-text3)] font-sans">الكمية: </span>
+                          <span dir="ltr">{o.amount}</span>
+                        </div>
+                        <div className="text-left">
+                          <span className="text-[var(--ax-text3)] font-sans">الوقت: </span>
+                          <span dir="ltr">{fmtLocalDateTime(o.created_at)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              ))}
+
+            {/* TAB 3: الصفقات (EXACT MEXC 1000148109.jpg CLOSED POSITION CARD!) */}
+            {historyModalTab === "positions" &&
               (filteredClosedTrades.length === 0 ? (
                 <EmptyOrdersState isEn={isEn} />
               ) : (
                 filteredClosedTrades.map((t) => {
+                  const symClean = cleanSymbol(t.symbol || t.pair) || "BTC";
+                  const isL = ["long", "buy"].includes(String(t.side || "").toLowerCase());
                   const pnlVal = convertVal(Number(t.pnl || 0));
-                  const entryNum = convertVal(Number(t.entry_price || 0));
-                  const exitNum = convertVal(Number(t.exit_price || 0));
-                  const priceDec = getDecimalsByPrice(exitNum || entryNum);
+                  const marginVal = convertVal(Number(t.margin || t.margin_released || 0));
+                  const pnlPctVal =
+                    t.pnl_pct !== undefined && t.pnl_pct !== null && Number(t.pnl_pct) !== 0
+                      ? Number(t.pnl_pct)
+                      : marginVal > 0
+                      ? (pnlVal / marginVal) * 100
+                      : 0;
+                  const entryDisp = convertVal(Number(t.entry_price || 0));
+                  const exitDisp = convertVal(Number(t.exit_price || 0));
+                  const liqDisp = convertVal(Number(t.liq_price || 0));
+                  const dec = getDecimalsByPrice(entryDisp || exitDisp);
+                  const isProfit = pnlVal >= 0;
+                  const mModeLabel =
+                    String(t.margin_mode || "cross").toLowerCase() === "isolated" ? "معزول" : "متبادل";
+
                   return (
                     <div
                       key={t.id}
-                      className="p-3 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-between text-xs mono"
+                      className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-3 text-xs"
                     >
-                      <div>
-                        <div className="font-bold">
-                          {t.pair || t.symbol} • {String(t.side || "").toUpperCase()} ({t.leverage}x)
+                      {/* Header Row (Exact 1000148109.jpg) */}
+                      <div className="flex items-start justify-between gap-2 pb-2 border-b border-[var(--ax-border)]/50">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <span dir="ltr" className="font-heading font-extrabold text-[15px] mono">
+                              {symClean}
+                              {quoteLabel}
+                            </span>
+                            <span className="text-xs font-bold text-[var(--ax-text2)]">دائم</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10.5px] font-bold ${
+                                isL ? "bg-[#16C784]/15 text-[#16C784]" : "bg-[#EA3943]/15 text-[#EA3943]"
+                              }`}
+                            >
+                              {isL ? "طويل" : "قصير"}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[10.5px] font-bold mono text-[var(--ax-text2)]">
+                              {mModeLabel} {t.leverage || 20}X
+                            </span>
+                          </div>
                         </div>
-                        <div className="text-[var(--ax-text3)] mt-0.5">
-                          {isEn ? "Close" : "إغلاق"}: {Number(t.close_pct || 100)}% |{" "}
-                          {entryNum.toFixed(priceDec)} → {exitNum.toFixed(priceDec)}
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setLiqDetailModalTrade(t)}
+                            className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
+                          >
+                            <span>تفاصيل التصفية</span>
+                            <ChevronLeft size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSharePositionCard({
+                                symbol: symClean,
+                                pair: `${symClean}${quoteLabel}`,
+                                side: isL ? "long" : "short",
+                                leverage: t.leverage || 20,
+                                marginMode: mModeLabel,
+                                pnlPct: pnlPctVal,
+                                pnlUsdt: pnlVal,
+                                quoteLabel,
+                                entryPrice: entryDisp,
+                                markPrice: exitDisp,
+                                margin: marginVal,
+                                size: Number(t.closed_qty || 0),
+                                decimals: dec,
+                                timestamp: fmtLocalDateTime(t.created_at),
+                              })
+                            }
+                            className="p-1.5 rounded-full bg-[var(--ax-s2)] text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
+                            title="مشاركة"
+                          >
+                            <Share2 size={13} />
+                          </button>
                         </div>
                       </div>
-                      <div className={pnlVal >= 0 ? "text-green font-bold" : "text-red font-bold"}>
-                        {pnlVal >= 0 ? "+" : ""}
-                        {pnlVal.toFixed(2)} {quoteLabel}
+
+                      {/* Exact Key-Value Rows from 1000148109.jpg */}
+                      <div className="space-y-2.5 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[var(--ax-text3)]">مبلغ ({symClean})</span>
+                          <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
+                            {fmtTrim(t.closed_qty, 4)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[var(--ax-text3)]">سعر الدخول</span>
+                          <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
+                            {entryDisp.toFixed(dec)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[var(--ax-text3)] border-b border-dotted border-[var(--ax-text3)]">
+                            سعر الإغلاق
+                          </span>
+                          <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
+                            {exitDisp.toFixed(dec)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[var(--ax-text3)]">سعر التصفية</span>
+                          <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
+                            {liqDisp > 0 ? liqDisp.toFixed(dec) : "0.00000"}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[var(--ax-text3)] border-b border-dotted border-[var(--ax-text3)]">
+                            PNL المحققة ({quoteLabel})
+                          </span>
+                          <span
+                            dir="ltr"
+                            className={`mono font-extrabold ${
+                              isProfit ? "text-[#16C784]" : "text-[#EA3943]"
+                            }`}
+                          >
+                            {isProfit ? "+" : ""}
+                            {pnlVal.toFixed(4)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[var(--ax-text3)]">معدل PNL</span>
+                          <span
+                            dir="ltr"
+                            className={`mono font-extrabold ${
+                              isProfit ? "text-[#16C784]" : "text-[#EA3943]"
+                            }`}
+                          >
+                            {isProfit ? "+" : ""}
+                            {pnlPctVal.toFixed(2)}%
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[var(--ax-text3)]">سجل تعديل الهامش</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMarginHistoryModalData({
+                                pair: `${symClean}${quoteLabel}`,
+                                history: Array.isArray(t.margin_history) ? t.margin_history : [],
+                              })
+                            }
+                            className="text-[#3B82F6] font-bold hover:underline"
+                          >
+                            عرض السجل
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[var(--ax-text3)]">وقت الفتح</span>
+                          <span dir="ltr" className="mono font-semibold text-[var(--ax-text2)]">
+                            {fmtLocalDateTime(t.opened_at || t.created_at)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[var(--ax-text3)]">وقت الإغلاق</span>
+                          <span dir="ltr" className="mono font-semibold text-[var(--ax-text2)]">
+                            {fmtLocalDateTime(t.created_at)}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   );
                 })
               ))}
 
-            {historyModalTab === "positions" &&
-              (positions.length === 0 ? (
-                <EmptyOrdersState isEn={isEn} />
-              ) : (
-                positions.map((pos) => {
-                  const { posSym, pnl, isLong, margin, qty, lev, entry } = calcPositionPnl(pos);
-                  const entryDisp = convertVal(entry);
-                  const dec = getDecimalsByPrice(entryDisp);
-                  return (
-                    <div
-                      key={pos.id}
-                      className="p-3 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-between text-xs mono"
-                    >
-                      <div>
-                        <div className="font-bold">
-                          {posSym}USDT • {isLong ? "LONG" : "SHORT"} ({lev}x)
-                        </div>
-                        <div className="text-[var(--ax-text3)] mt-0.5">
-                          {isEn ? "Entry" : "دخول"}: {entryDisp.toFixed(dec)} |{" "}
-                          {isEn ? "Margin" : "الهامش"}: {convertVal(margin).toFixed(2)} |{" "}
-                          {isEn ? "Size" : "الحجم"}: {qty}
-                        </div>
-                      </div>
-                      <div className={pnl >= 0 ? "text-green font-bold" : "text-red font-bold"}>
-                        {pnl >= 0 ? "+" : ""}
-                        {convertVal(pnl).toFixed(2)} {quoteLabel}
-                      </div>
-                    </div>
-                  );
-                })
-              ))}
-
+            {/* TAB 4: TP/SL */}
             {historyModalTab === "tpsl" &&
-              (positions.filter((p) => p.stop_loss || p.take_profit).length === 0 ? (
+              (positions.filter((p) => p.stop_loss || p.take_profit || p.profit_lock_enabled).length === 0 ? (
                 <EmptyOrdersState isEn={isEn} />
               ) : (
                 positions
-                  .filter((p) => p.stop_loss || p.take_profit)
-                  .map((pos) => (
+                  .filter((p) => p.stop_loss || p.take_profit || p.profit_lock_enabled)
+                  .map((p) => (
                     <div
-                      key={pos.id}
-                      className="p-3 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] flex items-center justify-between text-xs mono"
+                      key={p.id}
+                      className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 flex items-center justify-between text-xs mono"
                     >
-                      <div className="font-bold">{pos.pair || pos.symbol}</div>
-                      <div className="text-[var(--ax-text2)]">
-                        TP: {pos.take_profit || "—"} | SL: {pos.stop_loss || "—"}
+                      <div>
+                        <div className="font-extrabold">{p.pair}</div>
+                        <div className="text-[11px] text-[var(--ax-text3)] mt-0.5">
+                          TP: {p.take_profit || "—"} | SL: {p.stop_loss || "—"}
+                        </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => openTpSlModal(p)}
+                        className="px-3 py-1 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] font-sans font-bold"
+                      >
+                        تعديل
+                      </button>
                     </div>
                   ))
+              ))}
+
+            {/* TAB 5: تدفق رأس المال */}
+            {historyModalTab === "flow" &&
+              (capitalFlow.length === 0 ? (
+                <EmptyOrdersState isEn={isEn} />
+              ) : (
+                capitalFlow.map((cf) => {
+                  const amt = convertVal(Number(cf.amount || 0));
+                  const posFlow = amt >= 0;
+                  return (
+                    <div
+                      key={cf.id}
+                      className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-extrabold text-[var(--ax-text)]">
+                          {FLOW_TYPE_LABELS[cf.flow_type] || cf.flow_type}
+                        </div>
+                        <div className="text-[10.5px] text-[var(--ax-text3)] mt-0.5 truncate">
+                          {cf.pair ? `${cf.pair} • ` : ""}
+                          {cf.note || "—"}
+                        </div>
+                        <div dir="ltr" className="text-[10px] mono text-[var(--ax-text3)] mt-0.5 text-right">
+                          {fmtLocalDateTime(cf.created_at)}
+                        </div>
+                      </div>
+                      <span
+                        dir="ltr"
+                        className={`mono font-extrabold shrink-0 ${
+                          posFlow ? "text-[#16C784]" : "text-[#EA3943]"
+                        }`}
+                      >
+                        {posFlow ? "+" : ""}
+                        {amt.toFixed(4)} {quoteLabel}
+                      </span>
+                    </div>
+                  );
+                })
               ))}
           </div>
         </div>
       )}
 
-      {profitLockPos && (
+      {/* ====================================================================== */}
+      {/* MODAL: ADJUST ISOLATED MARGIN (+/-)                                    */}
+      {/* ====================================================================== */}
+      {adjustMarginPos && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-          onClick={() => setProfitLockPos(null)}
+          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setAdjustMarginPos(null)}
         >
           <div
-            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-sm p-4 space-y-3.5 text-xs"
             onClick={(e) => e.stopPropagation()}
+            dir="rtl"
+            className="w-full max-w-sm rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 space-y-4 text-xs"
           >
-            <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2">
-              <h3 className="font-bold text-sm mono flex items-center gap-1.5">
-                <Lock size={15} className="text-[var(--ax-amber)]" />
-                <span>
-                  {isEn ? "Profit Lock" : "حجز الأرباح"} — {resolvePositionSymbol(profitLockPos)}
-                  {quoteLabel}
-                </span>
+            <div className="flex items-center justify-between">
+              <h3 className="font-heading text-base font-extrabold">
+                تعديل الهامش — {resolvePositionSymbol(adjustMarginPos)}
+                {quoteLabel}
               </h3>
-              <button
-                type="button"
-                onClick={() => setProfitLockPos(null)}
-                className="text-[var(--ax-text3)]"
-              >
+              <button type="button" onClick={() => setAdjustMarginPos(null)}>
                 <X size={18} />
               </button>
             </div>
 
-            <label className="flex items-center justify-between bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2.5 cursor-pointer">
-              <span className="font-bold">
-                {isEn ? "Auto Profit Lock" : "تفعيل حجز الأرباح التلقائي"}
-              </span>
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--ax-s2)]">
+              <button
+                type="button"
+                onClick={() => setAdjustMarginAction("add")}
+                className={`py-2 rounded-lg font-extrabold ${
+                  adjustMarginAction === "add" ? "bg-[#16C784] text-white" : "text-[var(--ax-text3)]"
+                }`}
+              >
+                إضافة هامش (+)
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdjustMarginAction("reduce")}
+                className={`py-2 rounded-lg font-extrabold ${
+                  adjustMarginAction === "reduce" ? "bg-[#EA3943] text-white" : "text-[var(--ax-text3)]"
+                }`}
+              >
+                تقليل هامش (-)
+              </button>
+            </div>
+
+            <div className="space-y-1 text-[11px] bg-[var(--ax-s2)] rounded-xl p-3 mono">
+              <div className="flex justify-between">
+                <span className="font-sans text-[var(--ax-text3)]">الهامش الحالي:</span>
+                <span>{convertVal(Number(adjustMarginPos.margin || 0)).toFixed(4)} {quoteLabel}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-sans text-[var(--ax-text3)]">متاح في العقود:</span>
+                <span>{availableDisplay.toFixed(4)} {quoteLabel}</span>
+              </div>
+              <div className="flex justify-between text-[#F5B900] font-bold">
+                <span className="font-sans">سعر التصفية المتوقع بعد التعديل:</span>
+                <span dir="ltr">
+                  {convertVal(previewAdjustedLiq).toFixed(getDecimalsByPrice(convertVal(adjustMarginPos.entry_price)))}
+                </span>
+              </div>
+            </div>
+
+            <input
+              type="number"
+              step="any"
+              placeholder={`المبلغ (${quoteLabel})`}
+              value={adjustMarginAmount}
+              onChange={(e) => setAdjustMarginAmount(e.target.value)}
+              className="w-full h-10 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3 mono font-bold outline-none focus:border-[var(--ax-amber)]"
+            />
+
+            <button
+              type="button"
+              disabled={adjustingMargin}
+              onClick={handleSubmitAdjustMargin}
+              className="w-full h-11 rounded-full btn-gold font-extrabold text-sm disabled:opacity-60"
+            >
+              {adjustingMargin ? "جارٍ التحديث..." : "تأكيد تعديل الهامش"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================== */}
+      {/* MODAL: PARTIAL / LIMIT / MARKET CLOSE                                  */}
+      {/* ====================================================================== */}
+      {closeModalPos && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setCloseModalPos(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            dir="rtl"
+            className="w-full max-w-sm rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-heading text-base font-extrabold">
+                إغلاق {resolvePositionSymbol(closeModalPos)}
+                {quoteLabel}
+              </h3>
+              <button type="button" onClick={() => setCloseModalPos(null)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--ax-s2)]">
+              <button
+                type="button"
+                onClick={() => setCloseOrderMode("market")}
+                className={`py-2 rounded-lg font-bold ${
+                  closeOrderMode === "market" ? "bg-[var(--ax-bg)] text-white" : "text-[var(--ax-text3)]"
+                }`}
+              >
+                بسعر السوق
+              </button>
+              <button
+                type="button"
+                onClick={() => setCloseOrderMode("limit")}
+                className={`py-2 rounded-lg font-bold ${
+                  closeOrderMode === "limit" ? "bg-[var(--ax-bg)] text-white" : "text-[var(--ax-text3)]"
+                }`}
+              >
+                بسعر محدد
+              </button>
+            </div>
+
+            {closeOrderMode === "limit" && (
+              <input
+                type="number"
+                step="any"
+                value={closeLimitPrice}
+                onChange={(e) => setCloseLimitPrice(e.target.value)}
+                placeholder="سعر الإغلاق"
+                className="w-full h-10 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3 mono font-bold outline-none"
+              />
+            )}
+
+            <div className="space-y-2">
+              <div className="flex justify-between font-bold">
+                <span className="text-[var(--ax-text3)]">نسبة الإغلاق</span>
+                <span className="mono">{closePctInput}%</span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {[25, 50, 75, 100].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => setClosePctInput(pct)}
+                    className={`py-2 rounded-xl border font-bold mono ${
+                      closePctInput === pct
+                        ? "border-[var(--ax-amber)] bg-[var(--ax-amber)]/15 text-[var(--ax-amber)]"
+                        : "border-[var(--ax-border)] bg-[var(--ax-bg)]"
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={closingId === closeModalPos.id}
+              onClick={() => {
+                const parsedLimit = parseFloat(closeLimitPrice);
+                const override =
+                  closeOrderMode === "limit" && parsedLimit > 0
+                    ? isSar
+                      ? parsedLimit / sarRate
+                      : parsedLimit
+                    : null;
+                handleClosePosition(closeModalPos, closePctInput, override);
+              }}
+              className="w-full h-11 rounded-full bg-[#EA3943] text-white font-extrabold text-sm disabled:opacity-60"
+            >
+              {closingId === closeModalPos.id ? "جارٍ الإغلاق..." : `تأكيد إغلاق ${closePctInput}%`}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================== */}
+      {/* MODAL: TP/SL + PROFIT LOCK                                             */}
+      {/* ====================================================================== */}
+      {tpSlModalPos && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setTpSlModalPos(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            dir="rtl"
+            className="w-full max-w-sm rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 space-y-3.5 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2">
+              <h3 className="font-heading text-sm font-extrabold">
+                TP/SL وحجز الأرباح — {resolvePositionSymbol(tpSlModalPos)}
+                {quoteLabel}
+              </h3>
+              <button type="button" onClick={() => setTpSlModalPos(null)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block">
+                <span className="text-[var(--ax-text3)]">جني الأرباح (TP)</span>
+                <input
+                  type="number"
+                  step="any"
+                  value={editTpInput}
+                  onChange={(e) => setEditTpInput(e.target.value)}
+                  className="w-full mt-1 h-9 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3 mono outline-none"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[var(--ax-text3)]">وقف الخسارة (SL)</span>
+                <input
+                  type="number"
+                  step="any"
+                  value={editSlInput}
+                  onChange={(e) => setEditSlInput(e.target.value)}
+                  className="w-full mt-1 h-9 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3 mono outline-none"
+                />
+              </label>
+            </div>
+
+            <label className="flex items-center justify-between bg-[var(--ax-s2)] rounded-xl px-3 py-2 cursor-pointer">
+              <span className="font-bold">تفعيل حجز الأرباح التلقائي (Profit Lock)</span>
               <input
                 type="checkbox"
                 checked={autoLockEnabled}
@@ -2096,60 +3347,52 @@ export default function Futures() {
               />
             </label>
 
-            <div className="space-y-1.5">
-              <div className="text-[var(--ax-text3)]">
-                {isEn ? "Auto-lock Tiers (%)" : "شرائح الحجز التلقائي (%)"}
-              </div>
+            {autoLockEnabled && (
               <div className="grid grid-cols-4 gap-1.5">
-                {PROFIT_LOCK_TIERS.map((tier) => {
-                  const active = autoLockTiers.includes(tier);
-                  return (
-                    <button
-                      key={tier}
-                      type="button"
-                      onClick={() => toggleProfitLockTier(tier)}
-                      className={`py-1.5 rounded-lg border font-bold mono ${
-                        active
-                          ? "border-[var(--ax-amber)] text-[var(--ax-amber)] bg-[var(--ax-s2)]"
-                          : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text3)]"
-                      }`}
-                    >
-                      {tier}%
-                    </button>
-                  );
-                })}
+                {PROFIT_LOCK_TIERS.map((tier) => (
+                  <button
+                    key={tier}
+                    type="button"
+                    onClick={() =>
+                      setAutoLockTiers((prev) =>
+                        prev.includes(tier)
+                          ? prev.length > 1
+                            ? prev.filter((x) => x !== tier)
+                            : prev
+                          : [...prev, tier].sort((a, b) => a - b)
+                      )
+                    }
+                    className={`py-1.5 rounded-lg border mono font-bold ${
+                      autoLockTiers.includes(tier)
+                        ? "border-[var(--ax-amber)] text-[var(--ax-amber)] bg-[var(--ax-s2)]"
+                        : "border-[var(--ax-border)]"
+                    }`}
+                  >
+                    {tier}%
+                  </button>
+                ))}
               </div>
-            </div>
+            )}
 
             <button
               type="button"
-              disabled={lockingProfit}
-              onClick={handleSaveProfitLockConfig}
-              className="w-full py-2.5 rounded-xl bg-[var(--ax-amber)] text-[#1E2329] font-extrabold"
+              disabled={savingTpSl}
+              onClick={handleSaveTpSlAndLock}
+              className="w-full h-10 rounded-full btn-gold font-extrabold text-sm"
             >
-              {lockingProfit
-                ? isEn
-                  ? "Saving..."
-                  : "جارٍ الحفظ..."
-                : isEn
-                ? "Save Profit Lock Rules"
-                : "حفظ قواعد الحجز التلقائي"}
+              {savingTpSl ? "جارٍ الحفظ..." : "حفظ الإعدادات"}
             </button>
 
-            <div className="border-t border-[var(--ax-border)] pt-3 space-y-2">
-              <div className="text-[var(--ax-text3)]">
-                {isEn ? "Instant Profit Lock (%)" : "حجز نسبة فورية من الصفقة (%)"}
-              </div>
+            <div className="border-t border-[var(--ax-border)] pt-2.5 space-y-2">
+              <div className="text-[var(--ax-text3)] font-bold">حجز جزء من الربح الآن:</div>
               <div className="grid grid-cols-4 gap-1.5">
                 {PROFIT_LOCK_TIERS.map((pct) => (
                   <button
                     key={pct}
                     type="button"
                     onClick={() => setLockPctInput(pct)}
-                    className={`py-1.5 rounded-lg border font-bold mono ${
-                      Number(lockPctInput) === pct
-                        ? "border-[#16C784] text-[#16C784] bg-[var(--ax-s2)]"
-                        : "border-[var(--ax-border)] bg-[var(--ax-bg)]"
+                    className={`py-1.5 rounded-lg border mono font-bold ${
+                      lockPctInput === pct ? "border-[#16C784] text-[#16C784]" : "border-[var(--ax-border)]"
                     }`}
                   >
                     {pct}%
@@ -2158,280 +3401,331 @@ export default function Futures() {
               </div>
               <button
                 type="button"
-                disabled={lockingProfit}
-                onClick={() => handleManualLockProfit(lockPctInput)}
-                className="w-full py-2.5 rounded-xl bg-[#16C784] text-white font-extrabold"
+                disabled={savingTpSl}
+                onClick={() => handleManualLockNow(lockPctInput)}
+                className="w-full h-9 rounded-full bg-[#16C784] text-white font-extrabold"
               >
-                {lockingProfit
-                  ? isEn
-                    ? "Locking..."
-                    : "جارٍ الحجز..."
-                  : isEn
-                  ? `Lock ${lockPctInput}% Profit Now`
-                  : `حجز ${lockPctInput}% من الأرباح الآن`}
+                حجز {lockPctInput}% الآن
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {managePos && (
+      {/* ====================================================================== */}
+      {/* MODAL: MARGIN ADJUSTMENT HISTORY (سجل تعديل الهامش)                    */}
+      {/* ====================================================================== */}
+      {marginHistoryModalData && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-          onClick={() => setManagePos(null)}
+          className="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setMarginHistoryModalData(null)}
         >
           <div
-            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-sm p-4 space-y-3 text-xs"
             onClick={(e) => e.stopPropagation()}
+            dir="rtl"
+            className="w-full max-w-md max-h-[75vh] overflow-y-auto rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2">
-              <h3 className="font-bold text-sm mono">
-                {isEn ? "Manage Position" : "إدارة الصفقة"} — {resolvePositionSymbol(managePos)}
-                {quoteLabel}
+              <h3 className="font-heading text-sm font-extrabold">
+                سجل تعديل الهامش — {marginHistoryModalData.pair}
               </h3>
-              <button type="button" onClick={() => setManagePos(null)} className="text-[var(--ax-text3)]">
+              <button type="button" onClick={() => setMarginHistoryModalData(null)}>
                 <X size={18} />
               </button>
             </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[var(--ax-text3)]">
-                {isEn ? "Take Profit (TP)" : "جني الأرباح (TP)"}
-              </label>
-              <input
-                type="number"
-                step="any"
-                value={editTpInput}
-                onChange={(e) => setEditTpInput(e.target.value)}
-                placeholder="0.00"
-                className="w-full bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl px-3 py-2 mono outline-none"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[var(--ax-text3)]">
-                {isEn ? "Stop Loss (SL)" : "وقف الخسارة (SL)"}
-              </label>
-              <input
-                type="number"
-                step="any"
-                value={editSlInput}
-                onChange={(e) => setEditSlInput(e.target.value)}
-                placeholder="0.00"
-                className="w-full bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl px-3 py-2 mono outline-none"
-              />
-            </div>
-
-            <button
-              type="button"
-              disabled={closingId === managePos.id}
-              onClick={handleSaveManageTpSl}
-              className="w-full py-2.5 rounded-xl bg-[var(--ax-amber)] text-[#1E2329] font-extrabold"
-            >
-              {isEn ? "Save TP / SL" : "حفظ TP / SL"}
-            </button>
-
-            <div className="border-t border-[var(--ax-border)] pt-2.5 space-y-2">
-              <label className="text-[var(--ax-text3)]">
-                {isEn ? "Partial Close (%)" : "إغلاق جزئي (%)"}
-              </label>
-              <div className="grid grid-cols-4 gap-1.5">
-                {[25, 50, 75, 100].map((pct) => (
-                  <button
-                    key={pct}
-                    type="button"
-                    onClick={() => setClosePctInput(String(pct))}
-                    className={`py-1.5 rounded-lg border font-bold mono ${
-                      Number(closePctInput) === pct
-                        ? "border-[var(--ax-amber)] text-[var(--ax-amber)] bg-[var(--ax-s2)]"
-                        : "border-[var(--ax-border)] bg-[var(--ax-bg)]"
-                    }`}
-                  >
-                    {pct}%
-                  </button>
+            {marginHistoryModalData.history.length === 0 ? (
+              <div className="py-8 text-center text-[var(--ax-text3)]">
+                لا توجد تعديلات إضافية على هامش هذه الصفقة
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--ax-border)]/50">
+                {marginHistoryModalData.history.map((h, i) => (
+                  <div key={i} className="py-2.5 space-y-1">
+                    <div className="flex justify-between font-bold">
+                      <span>{h.note || h.action}</span>
+                      <span
+                        dir="ltr"
+                        className={`mono ${
+                          Number(h.delta || 0) >= 0 ? "text-[#16C784]" : "text-[#EA3943]"
+                        }`}
+                      >
+                        {Number(h.delta || 0) >= 0 ? "+" : ""}
+                        {Number(h.delta || 0).toFixed(4)} {quoteLabel}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[10.5px] text-[var(--ax-text3)] mono">
+                      <span>الهامش بعد: {Number(h.margin_after || 0).toFixed(4)}</span>
+                      <span dir="ltr">{fmtLocalDateTime(h.created_at)}</span>
+                    </div>
+                  </div>
                 ))}
               </div>
-              <button
-                type="button"
-                disabled={closingId === managePos.id}
-                onClick={() => handleClosePosition(managePos, Number(closePctInput) || 100)}
-                className="w-full py-2.5 rounded-xl bg-[var(--ax-red)] text-white font-extrabold"
-              >
-                {isEn ? `Close ${closePctInput}%` : `تنفيذ إغلاق ${closePctInput}%`}
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================== */}
+      {/* MODAL: LIQUIDATION / CLOSE DETAILS (تفاصيل التصفية)                    */}
+      {/* ====================================================================== */}
+      {liqDetailModalTrade && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setLiqDetailModalTrade(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            dir="rtl"
+            className="w-full max-w-sm rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2">
+              <h3 className="font-heading text-sm font-extrabold">تفاصيل الإغلاق / التصفية</h3>
+              <button type="button" onClick={() => setLiqDetailModalTrade(null)}>
+                <X size={18} />
               </button>
+            </div>
+            <div className="space-y-2 mono">
+              <div className="flex justify-between">
+                <span className="font-sans text-[var(--ax-text3)]">سبب الإغلاق</span>
+                <span className="font-sans font-bold">
+                  {{
+                    manual_close: "إغلاق يدوي",
+                    partial_close: "إغلاق جزئي",
+                    close_all: "إغلاق الكل",
+                    liquidation: "تصفية تلقائية",
+                    stop_loss: "وقف الخسارة (SL)",
+                    take_profit: "جني الأرباح (TP)",
+                    profit_lock_manual: "حجز أرباح يدوي",
+                    profit_lock_auto: "حجز أرباح تلقائي",
+                  }[liqDetailModalTrade.reason] || liqDetailModalTrade.reason}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-sans text-[var(--ax-text3)]">نسبة الإغلاق</span>
+                <span>{Number(liqDetailModalTrade.close_pct || 100)}%</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-sans text-[var(--ax-text3)]">الهامش المحرّر</span>
+                <span>
+                  {convertVal(Number(liqDetailModalTrade.margin_released || 0)).toFixed(4)} {quoteLabel}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-sans text-[var(--ax-text3)]">سعر التصفية</span>
+                <span>{convertVal(Number(liqDetailModalTrade.liq_price || 0)).toFixed(4)}</span>
+              </div>
             </div>
           </div>
         </div>
       )}
 
+      {/* ====================================================================== */}
+      {/* MODAL: TRANSFER FUTURES <-> SPOT                                       */}
+      {/* ====================================================================== */}
       {showTransferModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
           onClick={() => setShowTransferModal(false)}
         >
           <div
-            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-sm p-4 space-y-3"
             onClick={(e) => e.stopPropagation()}
+            dir="rtl"
+            className="w-full max-w-sm rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2">
-              <h3 className="font-bold text-sm">
-                {isEn ? "Transfer Futures ↔ Spot" : "تحويل بين العقود والفوري"}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowTransferModal(false)}
-                className="text-[var(--ax-text3)]"
-              >
+              <h3 className="font-heading text-sm font-extrabold">تحويل بين الفوري والعقود</h3>
+              <button type="button" onClick={() => setShowTransferModal(false)}>
                 <X size={18} />
               </button>
             </div>
-
-            <div className="bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[var(--ax-text3)]">{isEn ? "From" : "من"}</span>
-                <span className="font-bold text-[var(--ax-text)]">
-                  {transferFrom === "futures"
-                    ? isEn
-                      ? "Futures Wallet"
-                      : "محفظة العقود الآجلة (Futures)"
-                    : isEn
-                    ? "Spot Wallet"
-                    : "محفظة التداول الفوري (Spot)"}
-                </span>
+            <div className="bg-[var(--ax-s2)] rounded-xl p-3 space-y-2">
+              <div className="flex justify-between">
+                <span className="text-[var(--ax-text3)]">من</span>
+                <span className="font-bold">{transferFrom === "spot" ? "الفوري (Spot)" : "العقود الآجلة (Futures)"}</span>
               </div>
-              <div className="flex justify-center">
+              <div className="text-center">
                 <button
                   type="button"
                   onClick={() => {
-                    setTransferFrom((prev) => (prev === "futures" ? "spot" : "futures"));
-                    setTransferTo((prev) => (prev === "spot" ? "futures" : "spot"));
+                    setTransferFrom((p) => (p === "spot" ? "futures" : "spot"));
+                    setTransferTo((p) => (p === "futures" ? "spot" : "futures"));
                     setTransferAmount("");
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-amber)] font-bold text-[11px]"
+                  className="px-3 py-1 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-amber)] font-bold"
                 >
-                  {isEn ? "Switch Direction ⇅" : "تبديل الاتجاه ⇅"}
+                  عكس الاتجاه ⇅
                 </button>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[var(--ax-text3)]">{isEn ? "To" : "إلى"}</span>
-                <span className="font-bold text-[var(--ax-text)]">
-                  {transferTo === "spot"
-                    ? isEn
-                      ? "Spot Wallet"
-                      : "محفظة التداول الفوري (Spot)"
-                    : isEn
-                    ? "Futures Wallet"
-                    : "محفظة العقود الآجلة (Futures)"}
-                </span>
+              <div className="flex justify-between">
+                <span className="text-[var(--ax-text3)]">إلى</span>
+                <span className="font-bold">{transferTo === "futures" ? "العقود الآجلة (Futures)" : "الفوري (Spot)"}</span>
               </div>
             </div>
-
-            <div className="flex items-center justify-between text-xs text-[var(--ax-text2)]">
-              <span>{isEn ? "Available in source wallet:" : "الرصيد المتاح في المحفظة المحددة:"}</span>
-              <span className="font-bold mono text-[var(--ax-text)]">
+            <div className="flex justify-between mono">
+              <span className="font-sans text-[var(--ax-text3)]">المتاح:</span>
+              <span dir="ltr">
                 {convertVal(getSourceTransferUsdt()).toFixed(2)} {quoteLabel}
               </span>
             </div>
-
-            <div className="bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl px-3 h-10">
               <input
                 type="number"
                 step="any"
-                placeholder={isEn ? `Enter amount (${quoteLabel})` : `أدخل المبلغ (${quoteLabel})`}
                 value={transferAmount}
                 onChange={(e) => setTransferAmount(e.target.value)}
-                className="w-full bg-transparent text-xs font-bold mono outline-none"
+                placeholder="0.00"
+                className="flex-1 bg-transparent mono outline-none"
               />
               <button
                 type="button"
-                onClick={() =>
-                  setTransferAmount(convertVal(getSourceTransferUsdt()).toFixed(2))
-                }
-                className="text-[11px] font-bold text-[var(--ax-amber)] shrink-0"
+                onClick={() => setTransferAmount(convertVal(getSourceTransferUsdt()).toFixed(2))}
+                className="text-[var(--ax-amber)] font-bold"
               >
-                {isEn ? "Max" : "الحد الأقصى"}
+                الكل
               </button>
             </div>
-
             <button
               type="button"
               disabled={transferring}
               onClick={handleConfirmTransfer}
-              className="w-full py-2.5 rounded-xl bg-[var(--ax-amber)] text-[#1E2329] font-extrabold text-xs"
+              className="w-full h-10 rounded-full btn-gold font-extrabold text-sm"
             >
-              {transferring
-                ? isEn
-                  ? "Transferring..."
-                  : "جارٍ التحويل..."
-                : isEn
-                ? "Confirm Transfer"
-                : "تأكيد التحويل"}
+              {transferring ? "جارٍ التحويل..." : "تأكيد التحويل"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================== */}
+      {/* MODAL: CALCULATOR                                                      */}
+      {/* ====================================================================== */}
+      {showCalcModal && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setShowCalcModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            dir="rtl"
+            className="w-full max-w-sm rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2">
+              <h3 className="font-heading text-sm font-extrabold">حاسبة العقود الآجلة</h3>
+              <button type="button" onClick={() => setShowCalcModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--ax-s2)]">
+              <button
+                type="button"
+                onClick={() => setCalcSide("long")}
+                className={`py-1.5 rounded-lg font-bold ${calcSide === "long" ? "bg-[#16C784] text-white" : ""}`}
+              >
+                طويل (Long)
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalcSide("short")}
+                className={`py-1.5 rounded-lg font-bold ${calcSide === "short" ? "bg-[#EA3943] text-white" : ""}`}
+              >
+                قصير (Short)
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label>
+                <span className="text-[var(--ax-text3)]">سعر الدخول</span>
+                <input type="number" value={calcEntry} onChange={(e) => setCalcEntry(e.target.value)} className="w-full mt-1 h-9 rounded-lg bg-[var(--ax-bg)] border border-[var(--ax-border)] px-2 mono outline-none" />
+              </label>
+              <label>
+                <span className="text-[var(--ax-text3)]">سعر الإغلاق</span>
+                <input type="number" value={calcExit} onChange={(e) => setCalcExit(e.target.value)} className="w-full mt-1 h-9 rounded-lg bg-[var(--ax-bg)] border border-[var(--ax-border)] px-2 mono outline-none" />
+              </label>
+              <label>
+                <span className="text-[var(--ax-text3)]">الكمية ({symbolUpper})</span>
+                <input type="number" value={calcQty} onChange={(e) => setCalcQty(e.target.value)} className="w-full mt-1 h-9 rounded-lg bg-[var(--ax-bg)] border border-[var(--ax-border)] px-2 mono outline-none" />
+              </label>
+              <label>
+                <span className="text-[var(--ax-text3)]">الرافعة (X)</span>
+                <input type="number" value={calcLev} onChange={(e) => setCalcLev(e.target.value)} className="w-full mt-1 h-9 rounded-lg bg-[var(--ax-bg)] border border-[var(--ax-border)] px-2 mono outline-none" />
+              </label>
+            </div>
+            <div className="rounded-xl bg-[var(--ax-s2)] p-3 space-y-1.5 mono">
+              <div className="flex justify-between">
+                <span className="font-sans text-[var(--ax-text3)]">الهامش المطلوب:</span>
+                <span>{calcOutputs.margin.toFixed(2)} {quoteLabel}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="font-sans text-[var(--ax-text3)]">الربح/الخسارة:</span>
+                <span className={calcOutputs.pnl >= 0 ? "text-[#16C784] font-bold" : "text-[#EA3943] font-bold"}>
+                  {calcOutputs.pnl >= 0 ? "+" : ""}
+                  {calcOutputs.pnl.toFixed(2)} ({calcOutputs.roe.toFixed(2)}%)
+                </span>
+              </div>
+              <div className="flex justify-between text-[#F5B900]">
+                <span className="font-sans">سعر التصفية (معزول):</span>
+                <span>{calcOutputs.liq.toFixed(markDec)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================== */}
+      {/* MODAL: MORE MENU & COIN SELECTOR & PRECISION                           */}
+      {/* ====================================================================== */}
+      {showMoreMenu && (
+        <div className="fixed inset-0 z-[60] bg-black/75 flex items-end justify-center" onClick={() => setShowMoreMenu(false)}>
+          <div onClick={(e) => e.stopPropagation()} dir="rtl" className="w-full max-w-[560px] rounded-t-3xl bg-[var(--ax-s1)] border-t border-[var(--ax-border)] p-5 space-y-2.5 text-sm font-bold">
+            <button type="button" onClick={() => { toggleTheme(); setShowMoreMenu(false); }} className="w-full p-3 rounded-xl bg-[var(--ax-s2)] flex items-center justify-between">
+              <span className="inline-flex items-center gap-2">{isDark ? <Sun size={16} /> : <Moon size={16} />} تبديل الوضع الليلي/النهاري</span>
+            </button>
+            <button type="button" onClick={() => { setShowMoreMenu(false); setTransferFrom("spot"); setTransferTo("futures"); setShowTransferModal(true); }} className="w-full p-3 rounded-xl bg-[var(--ax-s2)] text-right">
+              تحويل رصيد من الفوري للعقود
+            </button>
+            <button type="button" onClick={() => { setShowMoreMenu(false); navigate(`/spot?symbol=${symbolUpper}`); }} className="w-full p-3 rounded-xl bg-[var(--ax-s2)] text-right">
+              فتح التداول الفوري ({pairLabel})
             </button>
           </div>
         </div>
       )}
 
       {showCoinModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-          onClick={() => setShowCoinModal(false)}
-        >
-          <div
-            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-md p-4 max-h-[80vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-between items-center mb-3">
-              <h3 className="font-bold text-base">
-                {isEn ? `Select Contract (${liveMarkets.length})` : `اختر العقد الدائم (${liveMarkets.length})`}
-              </h3>
-              <button type="button" onClick={() => setShowCoinModal(false)} className="p-1 text-[var(--ax-text3)]">
-                <X size={18} />
-              </button>
+        <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4" onClick={() => setShowCoinModal(false)}>
+          <div onClick={(e) => e.stopPropagation()} dir="rtl" className="w-full max-w-md max-h-[82vh] bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-4 flex flex-col gap-3">
+            <div className="flex justify-between items-center">
+              <h3 className="font-heading font-extrabold text-sm">اختر العقد الدائم</h3>
+              <button type="button" onClick={() => setShowCoinModal(false)}><X size={18} /></button>
             </div>
-            <div className="relative mb-3">
-              <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
+            <div className="relative">
+              <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
               <input
                 type="text"
-                placeholder={isEn ? "Search coin..." : "ابحث عن أي عملة..."}
+                placeholder="ابحث عن أي عملة..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl py-2 pr-9 pl-3 text-sm outline-none"
+                className="w-full h-10 bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl pr-9 pl-3 text-xs outline-none"
               />
             </div>
-            <div className="flex-1 overflow-y-auto divide-y divide-[var(--ax-border)]">
+            <div className="flex-1 overflow-y-auto divide-y divide-[var(--ax-border)]/50">
               {filteredMarkets.map((m) => {
-                const mChg = Number(m.price_change_percentage_24h || 0);
-                const mPrice = Number(m.live_price || m.current_price || 0);
                 const mSym = cleanSymbol(m.symbol);
+                const mChg = Number(m.price_change_percentage_24h || 0);
                 return (
                   <button
-                    type="button"
                     key={m.id || mSym}
+                    type="button"
                     onClick={() => {
                       setSelectedSymbol(mSym || "BTC");
                       setShowCoinModal(false);
                       setSearchQuery("");
                     }}
-                    className="w-full flex justify-between items-center py-2.5 px-2 hover:bg-[var(--ax-s2)] rounded-lg"
+                    className="w-full py-2.5 px-2 flex items-center justify-between hover:bg-[var(--ax-s2)] rounded-xl text-xs"
                   >
-                    <div className="flex items-center gap-2">
-                      {m.image ? (
-                        <img src={m.image} alt={mSym} className="w-6 h-6 rounded-full" />
-                      ) : (
-                        <div className="w-6 h-6 rounded-full bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center justify-center text-[10px] font-bold mono">
-                          {mSym.slice(0, 2)}
-                        </div>
-                      )}
-                      <span className="font-bold text-sm mono">
-                        {mSym}
-                        {quoteLabel}
-                      </span>
-                    </div>
-                    <div className="text-left mono text-xs">
-                      <div>{fmtVal(mPrice)}</div>
-                      <div className={mChg >= 0 ? "text-green" : "text-red"}>
-                        {mChg >= 0 ? "+" : ""}
-                        {mChg.toFixed(2)}%
+                    <span dir="ltr" className="font-extrabold mono">{mSym}{quoteLabel}</span>
+                    <div className="text-left mono">
+                      <div>{fmtVal(Number(m.live_price || m.current_price || 0))}</div>
+                      <div dir="ltr" className={mChg >= 0 ? "text-[#16C784]" : "text-[#EA3943]"}>
+                        {mChg >= 0 ? "+" : ""}{mChg.toFixed(2)}%
                       </div>
                     </div>
                   </button>
@@ -2442,137 +3736,17 @@ export default function Futures() {
         </div>
       )}
 
-      {showLeverageModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-          onClick={() => setShowLeverageModal(false)}
-        >
-          <div
-            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-sm p-5 text-center"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="font-bold text-base mb-4">
-              {isEn ? "Select Leverage" : "اختر الرافعة المالية"}
-            </h3>
-            <div className="grid grid-cols-3 gap-2">
-              {LEVERAGES.map((l) => (
-                <button
-                  type="button"
-                  key={l}
-                  onClick={() => {
-                    setLeverage(l);
-                    setShowLeverageModal(false);
-                  }}
-                  className={`py-2.5 rounded-xl font-bold mono text-sm border ${
-                    leverage === l
-                      ? "bg-[var(--ax-amber)] text-[#1E2329] border-[var(--ax-amber)]"
-                      : "bg-[var(--ax-bg)] border-[var(--ax-border)]"
-                  }`}
-                >
-                  {l}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showMarginModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-          onClick={() => setShowMarginModal(false)}
-        >
-          <div
-            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-xs p-5 text-center space-y-2"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="font-bold text-sm mb-2">
-              {isEn ? "Margin Mode" : "اختر نوع الهامش"}
-            </h3>
-            {[
-              { id: "Cross", label: isEn ? "Cross" : "المتبادل (Cross)" },
-              { id: "Isolated", label: isEn ? "Isolated" : "المعزول (Isolated)" },
-            ].map((m) => (
-              <button
-                type="button"
-                key={m.id}
-                onClick={() => {
-                  setMarginType(m.id);
-                  setShowMarginModal(false);
-                }}
-                className={`w-full py-2.5 rounded-xl text-xs font-bold border ${
-                  marginType === m.id
-                    ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)]"
-                    : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text)]"
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {showOrderTypeModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-          onClick={() => setShowOrderTypeModal(false)}
-        >
-          <div
-            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-xs p-5 text-center space-y-2"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="font-bold text-sm mb-2">
-              {isEn ? "Order Type" : "اختر نوع الأمر"}
-            </h3>
-            {[
-              { id: "Limit", label: isEn ? "Limit" : "طلب حدي (Limit)" },
-              { id: "Market", label: isEn ? "Market" : "طلب السوق (Market)" },
-            ].map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                onClick={() => {
-                  setOrderType(item.id);
-                  setShowOrderTypeModal(false);
-                }}
-                className={`w-full py-2.5 rounded-xl text-xs font-bold border ${
-                  orderType === item.id
-                    ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)]"
-                    : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text)]"
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       {showStepModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-          onClick={() => setShowStepModal(false)}
-        >
-          <div
-            className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl w-full max-w-xs p-5 text-center space-y-2"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="font-bold text-sm mb-2">
-              {isEn ? "Order Book Precision" : "دقة دفتر الأوامر"}
-            </h3>
-            {["0,1", "0,5", "1", "5", "10"].map((step) => (
+        <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4" onClick={() => setShowStepModal(false)}>
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-xs bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-4 space-y-2 text-center">
+            <h3 className="font-bold text-sm">دقة السعر</h3>
+            {["0.001", "0.01", "0.1", "0.5", "1", "5", "10"].map((step) => (
               <button
-                type="button"
                 key={step}
-                onClick={() => {
-                  setOrderBookStep(step);
-                  setShowStepModal(false);
-                }}
-                className={`w-full py-2 rounded-xl text-xs font-bold mono border ${
-                  orderBookStep === step
-                    ? "border-[var(--ax-amber)] bg-[var(--ax-s2)] text-[var(--ax-amber)]"
-                    : "border-[var(--ax-border)] bg-[var(--ax-bg)] text-[var(--ax-text)]"
+                type="button"
+                onClick={() => { setOrderBookStep(step); setShowStepModal(false); }}
+                className={`w-full py-2 rounded-xl border mono text-xs font-bold ${
+                  orderBookStep === step ? "border-[var(--ax-amber)] text-[var(--ax-amber)]" : "border-[var(--ax-border)]"
                 }`}
               >
                 {step}

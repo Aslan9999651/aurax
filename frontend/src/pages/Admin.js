@@ -25,6 +25,17 @@ import {
   Send,
   Check,
   Zap,
+  Crown,
+  ChevronLeft,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  Lock,
+  Sparkles,
+  ExternalLink,
+  Trash2,
+  AlertTriangle,
+  Loader2,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
@@ -56,25 +67,42 @@ const ALL_TABS = [
   { id: "overview", label: "نظرة عامة", icon: LayoutDashboard, superOnly: false, subAdminOnly: false },
   { id: "users", label: "المستخدمون", icon: Users, superOnly: false, subAdminOnly: false },
   { id: "withdrawals", label: "طلبات السحب", icon: Send, superOnly: false, subAdminOnly: false },
+  { id: "fees", label: "طلبات الرسوم", icon: Receipt, superOnly: false, subAdminOnly: false },
   { id: "my_wallets", label: "عناوين إحالتي", icon: Wallet, superOnly: false, subAdminOnly: true, modeOnly: "crypto" },
   { id: "my_sar_bank", label: "بنك إحالتي (SAR)", icon: Landmark, superOnly: false, subAdminOnly: true, modeOnly: "sar" },
   { id: "settings", label: "الإعدادات العامة", icon: Settings, superOnly: true, subAdminOnly: false },
-  { id: "fees", label: "طلبات الرسوم", icon: Receipt, superOnly: false, subAdminOnly: false },
   { id: "broadcast", label: "الإشعارات", icon: Megaphone, superOnly: true, subAdminOnly: false },
   { id: "logs", label: "سجل العمليات", icon: ScrollText, superOnly: true, subAdminOnly: false },
 ];
 
-function Field({ label, children }) {
+const ACTION_LABELS = {
+  update_user: "تحديث حساب مستخدم",
+  delete_user: "حذف حساب مستخدم نهائياً",
+  withdrawal_completed: "إكمال عملية سحب",
+  withdrawal_rejected: "رفض واسترجاع سحب",
+  update_settings: "تحديث إعدادات المنصة",
+  fee_verified: "قبول طلب رسوم",
+  fee_rejected: "رفض طلب رسوم",
+  fee_pending: "تعليق طلب رسوم",
+  broadcast: "بث إشعار عام",
+  update_sub_admin_wallets: "تحديث محافظ أدمن فرعي",
+  update_sub_admin_sar_config: "تحديث بنك أدمن فرعي",
+};
+
+function Field({ label, hint, children }) {
   return (
     <label className="block">
-      <span className="text-xs text-[var(--ax-text3)] font-medium">{label}</span>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11.5px] text-[#9AA4B8] font-semibold">{label}</span>
+        {hint && <span className="text-[10px] text-[#6B768C]">{hint}</span>}
+      </div>
       {children}
     </label>
   );
 }
 
 const inputCls =
-  "w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-cyan)] transition-colors";
+  "w-full mt-1.5 bg-[#0D121D] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-[#5B667D] outline-none focus:border-[#F5B900]/70 focus:ring-1 focus:ring-[#F5B900]/30 transition-all";
 
 const getBankReleaseFeeEnabled = (u) =>
   Boolean(
@@ -88,6 +116,29 @@ const getBankReleaseFeeAmount = (u, fallback = "") =>
 
 const getBankReleaseFeeMessage = (u, fallback = "") =>
   u?.bank_release_fee_message ?? u?.sar_message ?? fallback;
+
+const formatLogDate = (iso) => {
+  if (!iso) return "—";
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString("en-GB", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  } catch {
+    return String(iso);
+  }
+};
+
+const formatDetailsEntries = (details) => {
+  if (!details || typeof details !== "object") return [];
+  return Object.entries(details).filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "");
+};
 
 export default function Admin() {
   const { user, logout } = useAuth();
@@ -117,10 +168,15 @@ export default function Admin() {
   const [fees, setFees] = useState([]);
   const [logs, setLogs] = useState([]);
   const [sel, setSel] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [q, setQ] = useState("");
+  const [userFilter, setUserFilter] = useState("all");
+  const [refreshing, setRefreshing] = useState(false);
 
   const loadAll = useCallback(
-    async (selectedUserId = null, mergedUserPatch = null) => {
+    async (selectedUserId = null, mergedUserPatch = null, showToast = false) => {
+      setRefreshing(true);
       try {
         const reqs = [
           api.get("/admin/stats"),
@@ -150,8 +206,13 @@ export default function Admin() {
             setSel(mergedUserPatch ? { ...found, ...mergedUserPatch } : found);
           }
         }
+        if (showToast) {
+          toast.success("تم تحديث بيانات لوحة الإدارة");
+        }
       } catch (e) {
         toast.error(apiErr(e?.response?.data?.detail || e?.message));
+      } finally {
+        setRefreshing(false);
       }
     },
     [isSuperAdmin]
@@ -167,6 +228,28 @@ export default function Admin() {
     loadAll();
   }, [loadAll]);
 
+  const handleConfirmDeleteUser = async () => {
+    if (!deleteTarget?.user_id || !isSuperAdmin) return;
+    setDeleteBusy(true);
+    try {
+      await api.delete(`/admin/users/${deleteTarget.user_id}`);
+      const removedId = deleteTarget.user_id;
+      setUsers((prev) => prev.filter((item) => item.user_id !== removedId));
+      setWithdrawals((prev) => prev.filter((w) => w.user_id !== removedId));
+      setFees((prev) => prev.filter((f) => f.user_id !== removedId));
+      if (sel?.user_id === removedId) {
+        setSel(null);
+      }
+      setDeleteTarget(null);
+      toast.success(`تم حذف حساب ${deleteTarget.email || deleteTarget.name} نهائياً`);
+      loadAll();
+    } catch (e) {
+      toast.error(apiErr(e?.response?.data?.detail || e?.message || "تعذر حذف الحساب"));
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
   const copyReferralLink = async (refCode) => {
     if (!refCode) return;
     const link = `${window.location.origin}/register?ref=${encodeURIComponent(refCode)}`;
@@ -180,113 +263,162 @@ export default function Admin() {
 
   const filtered = useMemo(() => {
     const query = q.trim().toLowerCase();
-    if (!query) return users;
-    return users.filter(
-      (u) =>
+    return users.filter((u) => {
+      if (userFilter === "verified" && !u.is_verified) return false;
+      if (userFilter === "unverified" && u.is_verified) return false;
+      if (userFilter === "sub_admin" && u.role !== "sub_admin") return false;
+      if (userFilter === "frozen" && !u.frozen) return false;
+      if (!query) return true;
+      return (
         (u.email || "").toLowerCase().includes(query) ||
         (u.name || "").toLowerCase().includes(query) ||
         (u.referral_code || "").toLowerCase().includes(query)
-    );
-  }, [users, q]);
+      );
+    });
+  }, [users, q, userFilter]);
 
   const activeRefCode = user?.referral_code || stats?.referral_code;
   const banksList = stats?.saudi_banks?.length ? stats.saudi_banks : DEFAULT_SAUDI_BANKS;
   const sarRate = Number(stats?.usd_to_sar_rate || 3.75);
   const isSarMode = adminMode === "sar";
+
   const pendingWithdrawalsCount = useMemo(
     () => withdrawals.filter((w) => w.status === "pending").length,
     [withdrawals]
   );
-
+  const pendingFeesCount = useMemo(
+    () => fees.filter((f) => f.status === "pending").length,
+    [fees]
+  );
   const totalSarBalanceAllUsers = useMemo(
     () => users.reduce((acc, u) => acc + Number(u.balances?.SAR || 0), 0),
     [users]
   );
+  const totalUsdtBalanceAllUsers = useMemo(
+    () => users.reduce((acc, u) => acc + Number(u.balances?.USDT || 0), 0),
+    [users]
+  );
+
+  // Executive theme tokens based on mode (Gold Obsidian for Crypto, Emerald Obsidian for SAR)
+  const accentText = isSarMode ? "text-emerald-400" : "text-[#F5B900]";
+  const accentBgSolid = isSarMode
+    ? "bg-gradient-to-r from-emerald-400 to-teal-500 text-[#05120D]"
+    : "bg-gradient-to-r from-[#F7C948] via-[#F5B900] to-[#D99B00] text-[#090D16]";
+  const accentSoftBadge = isSarMode
+    ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+    : "bg-[#F5B900]/15 text-[#F5B900] border-[#F5B900]/30";
+  const accentActiveTab = isSarMode
+    ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 shadow-[0_0_20px_rgba(16,185,129,0.12)]"
+    : "bg-[#F5B900]/12 text-[#F7C948] border border-[#F5B900]/35 shadow-[0_0_20px_rgba(245,185,0,0.12)]";
 
   const renderSidebarContent = () => (
-    <>
-      <div className="px-5 py-5 border-b border-[var(--ax-border)] flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
+    <div className="flex flex-col h-full bg-[#0C101A]">
+      {/* Brand Header */}
+      <div className="px-5 py-5 border-b border-white/[0.07] flex items-center justify-between">
+        <div className="flex items-center gap-3">
           <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center font-heading font-extrabold text-[#041016] shadow-md"
+            className="w-11 h-11 rounded-2xl flex items-center justify-center font-heading font-black text-lg text-[#090D16] shadow-lg ring-1 ring-white/20"
             style={{
               background: isSarMode
-                ? "linear-gradient(135deg,#10B981,#059669)"
-                : "linear-gradient(135deg,#00E5FF,#00B8CC)",
+                ? "linear-gradient(135deg,#34D399,#059669)"
+                : "linear-gradient(135deg,#FDE047,#F5B900 55%,#B45309)",
             }}
           >
             A
           </div>
           <div>
-            <div className="font-heading font-extrabold text-base">
-              Aura<span className={isSarMode ? "text-green" : "text-cyan"}>X</span>
+            <div className="font-heading font-black text-lg tracking-wide text-white flex items-center gap-1.5">
+              <span>
+                Aura<span className={accentText}>X</span>
+              </span>
+              <Crown size={14} className={accentText} />
             </div>
-            <div className="text-[10px] text-[var(--ax-amber)] flex items-center gap-1 mt-0.5">
-              <ShieldCheck size={11} />{" "}
-              {isSuperAdmin ? "لوحة التحكم الرئيسية" : "لوحة الأدمن الفرعي"}
+            <div className="text-[11px] text-[#9AA4B8] flex items-center gap-1 mt-0.5 font-medium">
+              <ShieldCheck size={12} className={accentText} />
+              <span>{isSuperAdmin ? "الإدارة التنفيذية الرئيسية" : "لوحة الأدمن الفرعي"}</span>
             </div>
           </div>
         </div>
         <button
           type="button"
           onClick={() => setDrawerOpen(false)}
-          className="lg:hidden p-1.5 rounded-lg hover:bg-[var(--ax-s2)] text-[var(--ax-text3)]"
+          className="lg:hidden p-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-[#9AA4B8]"
         >
           <X size={18} />
         </button>
       </div>
 
-      <nav className="flex-1 p-2.5 space-y-1 overflow-auto">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => {
-              setTab(t.id);
-              setDrawerOpen(false);
-            }}
-            data-testid={`admin-tab-${t.id}`}
-            className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
-              tab === t.id
-                ? isSarMode
-                  ? "bg-[var(--ax-s3)] text-green border border-[var(--ax-green)]/30"
-                  : "bg-[var(--ax-s3)] text-cyan border border-[var(--ax-cyan)]/30"
-                : "text-[var(--ax-text2)] hover:bg-[var(--ax-s2)]"
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              <t.icon size={16} /> {t.label}
-            </span>
-            {t.id === "withdrawals" && pendingWithdrawalsCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[var(--ax-amber)] text-[#041016] mono">
-                {pendingWithdrawalsCount}
+      {/* Navigation Links */}
+      <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto">
+        <div className="px-3 pt-1 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#647087]">
+          القائمة الرئيسية
+        </div>
+        {tabs.map((t) => {
+          const isActive = tab === t.id;
+          const badgeCount =
+            t.id === "withdrawals"
+              ? pendingWithdrawalsCount
+              : t.id === "fees"
+              ? pendingFeesCount
+              : 0;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setTab(t.id);
+                setDrawerOpen(false);
+              }}
+              data-testid={`admin-tab-${t.id}`}
+              className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-[13.5px] font-bold transition-all ${
+                isActive
+                  ? accentActiveTab
+                  : "text-[#9AA4B8] hover:text-white hover:bg-white/[0.04] border border-transparent"
+              }`}
+            >
+              <span className="flex items-center gap-3">
+                <t.icon size={17} className={isActive ? accentText : "text-[#6D7991]"} />
+                <span>{t.label}</span>
               </span>
-            )}
-          </button>
-        ))}
+              {badgeCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-black bg-[#F5B900] text-[#090D16] mono shadow-sm">
+                  {badgeCount}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </nav>
 
+      {/* Referral Box */}
       {activeRefCode && (
-        <div className="mx-2.5 mb-2.5 p-3 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs space-y-1.5">
-          <div className="text-[10px] text-[var(--ax-text3)]">رابط الإحالة الخاص بك</div>
-          <div className="mono text-[11px] text-cyan truncate font-semibold">{activeRefCode}</div>
+        <div className="mx-3 mb-3 p-3.5 rounded-2xl bg-gradient-to-b from-white/[0.04] to-white/[0.015] border border-white/[0.08] text-xs space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10.5px] text-[#8A95AA] font-semibold">كود الإحالة الخاص بك</span>
+            <Sparkles size={12} className={accentText} />
+          </div>
+          <div className={`mono text-sm font-black tracking-wider ${accentText}`}>{activeRefCode}</div>
           <button
             type="button"
             onClick={() => copyReferralLink(activeRefCode)}
-            className="w-full py-1.5 px-2.5 rounded-lg bg-[var(--ax-s3)] hover:opacity-90 text-[11px] font-semibold flex items-center justify-center gap-1.5"
+            className="w-full py-2 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] text-white text-[11.5px] font-bold flex items-center justify-center gap-1.5 transition"
           >
-            <Copy size={12} /> نسخ رابط الإحالة
+            <Copy size={13} /> نسخ رابط الإحالة
           </button>
         </div>
       )}
 
-      <div className="p-2.5 border-t border-[var(--ax-border)] space-y-1">
+      {/* Footer Actions */}
+      <div className="p-3 border-t border-white/[0.07] space-y-1.5">
         <button
           type="button"
           onClick={() => nav("/")}
-          className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm text-[var(--ax-text2)] hover:bg-[var(--ax-s2)]"
+          className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold text-[#B8C2D4] hover:bg-white/[0.05] transition"
         >
-          → المنصة
+          <span className="flex items-center gap-2">
+            <ExternalLink size={14} className={accentText} /> العودة للمنصة
+          </span>
+          <ChevronLeft size={14} className="text-[#6B768C]" />
         </button>
         <button
           type="button"
@@ -295,25 +427,27 @@ export default function Admin() {
             nav("/login");
           }}
           data-testid="admin-logout"
-          className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm text-red hover:bg-[var(--ax-s2)]"
+          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold text-rose-400 hover:bg-rose-500/10 transition"
         >
-          <LogOut size={16} /> خروج
+          <LogOut size={15} /> تسجيل الخروج
         </button>
       </div>
-    </>
+    </div>
   );
 
   return (
-    <div className="min-h-screen flex bg-[var(--ax-bg)]" dir="rtl">
-      <aside className="hidden lg:flex w-64 shrink-0 border-l border-[var(--ax-border)] bg-[var(--ax-s1)] flex-col">
+    <div className="min-h-screen flex bg-[#080B12] text-white overflow-x-clip" dir="rtl">
+      {/* Desktop Executive Sidebar */}
+      <aside className="hidden lg:flex w-[272px] shrink-0 border-l border-white/[0.07] sticky top-0 h-screen flex-col">
         {renderSidebarContent()}
       </aside>
 
+      {/* Mobile Drawer */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden" onClick={() => setDrawerOpen(false)}>
-          <div className="absolute inset-0 bg-black/65 backdrop-blur-xs" />
+        <div className="fixed inset-0 z-50 flex lg:hidden" onClick={() => setDrawerOpen(false)}>
+          <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" />
           <aside
-            className="relative w-64 max-w-[82vw] h-full bg-[var(--ax-s1)] border-l border-[var(--ax-border)] flex flex-col z-10"
+            className="relative w-[285px] max-w-[85vw] h-full border-l border-white/10 z-10 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {renderSidebarContent()}
@@ -321,411 +455,727 @@ export default function Admin() {
         </div>
       )}
 
-      <main className="flex-1 p-4 lg:p-8 overflow-auto">
-        <div
-          className="panel p-3.5 sm:p-4 mb-6 flex flex-wrap items-center justify-between gap-3 border border-[var(--ax-border)]"
-          style={{
-            background: isSarMode
-              ? "linear-gradient(120deg, rgba(16,185,129,0.11), rgba(15,23,42,0.85))"
-              : "linear-gradient(120deg, rgba(0,229,255,0.11), rgba(15,23,42,0.85))",
-          }}
-        >
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)]"
-              aria-label="القائمة"
-            >
-              <Menu size={18} />
-            </button>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-heading font-extrabold text-sm sm:text-base">
-                  نظام إدارة المنصة
-                </span>
-                <span
-                  className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold mono ${
-                    isSarMode
-                      ? "bg-[var(--ax-green)]/20 text-green border border-[var(--ax-green)]/40"
-                      : "bg-[var(--ax-cyan)]/20 text-cyan border border-[var(--ax-cyan)]/40"
-                  }`}
+      {/* Main Executive Workspace */}
+      <main className="flex-1 min-w-0 flex flex-col">
+        {/* Sticky Top Command Bar */}
+        <header className="sticky top-0 z-30 bg-[#0A0E17]/90 backdrop-blur-xl border-b border-white/[0.07]">
+          <div className="max-w-[1400px] mx-auto px-3.5 sm:px-6 py-3 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(true)}
+                  className="lg:hidden p-2.5 rounded-xl bg-[#121826] border border-white/10 text-white hover:border-[#F5B900]/50 transition shrink-0"
+                  aria-label="القائمة"
                 >
-                  {isSarMode ? "SAR BANKING" : "CRYPTO SUITE"}
-                </span>
-              </div>
-              <div className="text-[11px] text-[var(--ax-text3)] mt-0.5 mono">
-                سعر الصرف المعتمد: 1 USD = {sarRate} SAR
-              </div>
-            </div>
-          </div>
+                  <Menu size={18} />
+                </button>
 
-          <div
-            className="flex items-center gap-1.5 p-1 rounded-2xl bg-[var(--ax-s2)] border border-[var(--ax-border)]"
-            data-testid="admin-mode-switcher"
-          >
-            <button
-              type="button"
-              onClick={() => setAdminMode("crypto")}
-              data-testid="mode-btn-crypto"
-              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
-                !isSarMode
-                  ? "btn-cyan shadow-md"
-                  : "text-[var(--ax-text2)] hover:text-white"
-              }`}
-            >
-              <Coins size={15} /> Crypto
-            </button>
-            <button
-              type="button"
-              onClick={() => setAdminMode("sar")}
-              data-testid="mode-btn-sar"
-              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
-                isSarMode
-                  ? "bg-[var(--ax-green)] text-[#041016] shadow-md"
-                  : "text-[var(--ax-text2)] hover:text-white"
-              }`}
-            >
-              <Landmark size={15} /> SAR
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-end justify-between gap-2 mb-6">
-          <div>
-            <h1 className="font-heading text-2xl font-extrabold">
-              {tabs.find((t) => t.id === tab)?.label} —{" "}
-              <span className={isSarMode ? "text-green" : "text-cyan"}>
-                {isSarMode ? "SAR" : "Crypto"}
-              </span>
-            </h1>
-            <p className="text-xs text-[var(--ax-text3)] mt-1">
-              مرحباً {user?.name} —{" "}
-              {isSuperAdmin
-                ? isSarMode
-                  ? "إدارة التحويلات البنكية السعودية ورسوم وأرصدة SAR وتفعيل التبديل للمستخدمين"
-                  : "تحكّم كامل بجميع المستخدمين وأرصدة التداول وطلبات سحب الأرباح في منصة AuraX"
-                : isSarMode
-                ? "إدارة حسابات البنوك السعودية ورسوم وأرصدة SAR وطلبات السحب للمستخدمين المسجلين عبر إحالتك فقط"
-                : "إدارة المستخدمين وطلبات السحب والإيداع للمسجلين عبر رابط إحالتك فقط"}
-            </p>
-          </div>
-        </div>
-
-        {tab === "overview" && stats && (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            {[
-              ["إجمالي المستخدمين", stats.total_users],
-              ["حسابات مفعّلة", stats.verified_users],
-              ["طلبات سحب معلّقة", stats.pending_withdrawals ?? pendingWithdrawalsCount],
-              ["طلبات رسوم معلّقة", stats.pending_fees],
-              [
-                isSarMode ? "إجمالي أرصدة SAR" : "إجمالي الأوامر",
-                isSarMode ? `${fmtPrice(totalSarBalanceAllUsers)} SAR` : stats.total_orders,
-              ],
-            ].map(([l, v]) => (
-              <div
-                key={l}
-                className="panel p-5 border border-[var(--ax-border)] hover:border-[var(--ax-cyan)]/40 transition-colors"
-              >
-                <div className="text-sm text-[var(--ax-text3)]">{l}</div>
-                <div
-                  className={`font-heading text-3xl font-extrabold mono mt-1.5 ${
-                    isSarMode ? "text-green" : "text-cyan"
-                  }`}
-                >
-                  {v}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-heading font-black text-sm sm:text-base text-white tracking-tight">
+                      مركز إدارة AuraX
+                    </span>
+                    <span
+                      className={`text-[10px] px-2.5 py-0.5 rounded-full font-extrabold mono border ${accentSoftBadge}`}
+                    >
+                      {isSarMode ? "SAR BANKING SUITE" : "CRYPTO EXECUTIVE"}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#7F8BA3] mt-0.5 mono truncate">
+                    1 USD = {sarRate} SAR • {user?.name || "Admin"}
+                  </div>
                 </div>
               </div>
-            ))}
-          </div>
-        )}
 
-        {tab === "users" && (
-          <>
-            <div className="relative w-full sm:w-80 mb-4">
-              <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="ابحث بالبريد أو الاسم أو الكود…"
-                data-testid="admin-user-search"
-                className="w-full bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl py-2.5 pr-9 pl-3 text-sm outline-none focus:border-[var(--ax-cyan)]"
-              />
-            </div>
-            <div className="panel overflow-hidden border border-[var(--ax-border)]">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-[var(--ax-text3)] text-xs border-b border-[var(--ax-border)] bg-[var(--ax-s2)]/50">
-                      <th className="text-right font-medium px-4 py-3">المستخدم</th>
-                      <th className="text-right font-medium px-4 py-3">الحالة والصلاحية</th>
-                      {isSuperAdmin ? (
-                        <>
-                          <th className="text-left font-medium px-4 py-3">
-                            {isSarMode ? "رصيد التداول (SAR)" : "رصيد التداول (USDT)"}
-                          </th>
-                          <th className="text-left font-medium px-4 py-3">
-                            {isSarMode ? "أرباح قابلة للسحب (SAR)" : "أرباح قابلة للسحب (USDT)"}
-                          </th>
-                        </>
-                      ) : (
-                        <>
-                          <th className="text-right font-medium px-4 py-3">كود الإحالة</th>
-                          <th className="text-left font-medium px-4 py-3">
-                            {isSarMode ? "رصيد SAR" : "رصيد USDT"}
-                          </th>
-                        </>
-                      )}
-                      <th className="text-center font-medium px-4 py-3">إجراء</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.map((u) => {
-                      const hasReleaseFee = Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled);
-                      const hasBankFee = getBankReleaseFeeEnabled(u);
-                      const curKey = isSarMode ? "SAR" : "USDT";
-                      const tradingBal = Number(u.trading_balances?.[curKey] ?? u.balances?.[curKey] ?? 0);
-                      const profitBal = Number(u.withdrawable_balances?.[curKey] ?? 0);
-                      return (
-                        <tr
-                          key={u.user_id}
-                          className="border-b border-[var(--ax-border)] hover:bg-[var(--ax-s2)]/70 transition-colors"
-                          data-testid={`admin-user-${u.user_id}`}
-                        >
-                          <td className="px-4 py-3">
-                            <div className="font-semibold">{u.name || "—"}</div>
-                            <div className="text-xs text-[var(--ax-text3)]">{u.email}</div>
-                          </td>
-                          <td className="px-4 py-3">
-                            {u.role === "admin" && (
-                              <span className="text-[10px] bg-[var(--ax-s3)] text-cyan px-2 py-0.5 rounded ml-1">
-                                آدمن رئيسي
-                              </span>
-                            )}
-                            {u.role === "sub_admin" && (
-                              <span className="text-[10px] bg-[var(--ax-s3)] text-[var(--ax-amber)] px-2 py-0.5 rounded ml-1">
-                                آدمن فرعي
-                              </span>
-                            )}
-                            {u.currency_switch_enabled && (
-                              <span className="text-[10px] bg-[var(--ax-s3)] text-green px-2 py-0.5 rounded ml-1">
-                                تبديل مفعّل
-                              </span>
-                            )}
-                            {isSuperAdmin && u.withdrawable_display_enabled && (
-                              <span className="text-[10px] bg-[var(--ax-s3)] text-cyan px-2 py-0.5 rounded ml-1">
-                                نافذة السحب مفعّلة
-                              </span>
-                            )}
-                            {hasReleaseFee && (
-                              <span className="text-[10px] bg-[var(--ax-s3)] text-[var(--ax-amber)] px-2 py-0.5 rounded ml-1">
-                                رسوم التحرير مفعّلة
-                              </span>
-                            )}
-                            {hasBankFee && (
-                              <span className="text-[10px] bg-[var(--ax-s3)] text-green px-2 py-0.5 rounded ml-1">
-                                رسوم السحب البنكي مفعّلة
-                              </span>
-                            )}
-                            {u.is_verified ? (
-                              <span className="text-[10px] text-green">مفعّل</span>
-                            ) : (
-                              <span className="text-[10px] text-[var(--ax-amber)]">غير مفعّل</span>
-                            )}
-                            {u.frozen && <span className="text-[10px] text-red mr-1">مجمّد</span>}
-                          </td>
-                          {isSuperAdmin ? (
-                            <>
-                              <td className="px-4 py-3 text-left mono text-[var(--ax-text2)]">
-                                {fmtPrice(tradingBal)} {curKey}
-                              </td>
-                              <td className="px-4 py-3 text-left mono font-bold text-green">
-                                {fmtPrice(profitBal)} {curKey}
-                              </td>
-                            </>
-                          ) : (
-                            <>
-                              <td className="px-4 py-3 mono text-xs text-[var(--ax-text2)]">
-                                {u.referral_code || "—"}
-                              </td>
-                              <td className="px-4 py-3 text-left mono">
-                                {isSarMode
-                                  ? `${fmtPrice(u.balances?.SAR || 0)} SAR`
-                                  : fmtPrice(u.balances?.USDT || 0)}
-                              </td>
-                            </>
-                          )}
-                          <td className="px-4 py-3 text-center">
-                            <button
-                              type="button"
-                              onClick={() => setSel(u)}
-                              data-testid={`admin-edit-${u.user_id}`}
-                              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
-                                isSarMode
-                                  ? "bg-[var(--ax-green)] text-[#041016]"
-                                  : "btn-cyan"
-                              }`}
-                            >
-                              إدارة
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {!filtered.length && (
-                      <tr>
-                        <td colSpan="5" className="text-center py-8 text-[var(--ax-text3)]">
-                          لا يوجد مستخدمون مسجلون تحت إحالتك حتى الآن
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => loadAll(sel?.user_id || null, null, true)}
+                  disabled={refreshing}
+                  title="تحديث البيانات"
+                  className="p-2.5 rounded-xl bg-[#121826] border border-white/10 text-[#9AA4B8] hover:text-white hover:border-white/20 transition"
+                >
+                  <RefreshCw size={15} className={refreshing ? "animate-spin text-[#F5B900]" : ""} />
+                </button>
+
+                {/* Crypto / SAR Segmented Switcher */}
+                <div
+                  className="flex items-center gap-1 p-1 rounded-2xl bg-[#121826] border border-white/10"
+                  data-testid="admin-mode-switcher"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setAdminMode("crypto")}
+                    data-testid="mode-btn-crypto"
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all ${
+                      !isSarMode
+                        ? "bg-gradient-to-r from-[#F7C948] to-[#E5A900] text-[#090D16] shadow-md"
+                        : "text-[#8A95AA] hover:text-white"
+                    }`}
+                  >
+                    <Coins size={14} /> Crypto
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdminMode("sar")}
+                    data-testid="mode-btn-sar"
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all ${
+                      isSarMode
+                        ? "bg-gradient-to-r from-emerald-400 to-teal-500 text-[#05120D] shadow-md"
+                        : "text-[#8A95AA] hover:text-white"
+                    }`}
+                  >
+                    <Landmark size={14} /> SAR
+                  </button>
+                </div>
               </div>
             </div>
-          </>
-        )}
 
-        {tab === "withdrawals" && (
-          <WithdrawalsPanel
-            withdrawals={withdrawals}
-            isSuperAdmin={isSuperAdmin}
-            mexcConfigured={Boolean(stats?.mexc_payout_configured)}
-            onReload={loadAll}
-          />
-        )}
+            {/* Mobile / Tablet Quick Horizontal Tabs Strip */}
+            <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {tabs.map((t) => {
+                const isActive = tab === t.id;
+                const badgeCount =
+                  t.id === "withdrawals"
+                    ? pendingWithdrawalsCount
+                    : t.id === "fees"
+                    ? pendingFeesCount
+                    : 0;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTab(t.id)}
+                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+                      isActive
+                        ? accentActiveTab
+                        : "bg-[#111622] text-[#8A95AA] border border-white/[0.06]"
+                    }`}
+                  >
+                    <t.icon size={13} />
+                    <span>{t.label}</span>
+                    {badgeCount > 0 && (
+                      <span className="px-1.5 py-[1px] rounded-full text-[9.5px] font-black bg-[#F5B900] text-[#090D16] mono">
+                        {badgeCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </header>
 
-        {tab === "my_wallets" && isSubAdminUser && !isSarMode && (
-          <SubAdminWalletsPanel networks={settings?.networks} refCode={activeRefCode} />
-        )}
+        {/* Page Container */}
+        <div className="max-w-[1400px] w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-7 space-y-6">
+          {/* Section Title Banner */}
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 className="font-heading text-xl sm:text-2xl font-black text-white flex items-center gap-2">
+                <span>{tabs.find((t) => t.id === tab)?.label}</span>
+                <span className="text-[#4B5568]">/</span>
+                <span className={accentText}>{isSarMode ? "النظام البنكي SAR" : "إدارة الكريبتو"}</span>
+              </h1>
+              <p className="text-xs text-[#8A95AA] mt-1 leading-relaxed">
+                {isSuperAdmin
+                  ? isSarMode
+                    ? "إدارة الحسابات البنكية السعودية ورسوم وأرصدة SAR وطلبات السحب وتفعيل التبديل للمستخدمين"
+                    : "تحكم تنفيذي كامل بحسابات المستخدمين، الأرصدة، طلبات السحب، طلبات الرسوم، وسجل العمليات"
+                  : isSarMode
+                  ? "إدارة الحسابات البنكية السعودية ورسوم وأرصدة SAR وطلبات السحب للمستخدمين المسجلين عبر إحالتك"
+                  : "إدارة المستخدمين وطلبات السحب والرسوم للمسجلين عبر رابط إحالتك فقط"}
+              </p>
+            </div>
+          </div>
 
-        {tab === "my_sar_bank" && isSubAdminUser && isSarMode && (
-          <SubAdminSarBankPanel banksList={banksList} refCode={activeRefCode} />
-        )}
+          {/* ================================================================= */}
+          {/* TAB 1: OVERVIEW (EXECUTIVE DASHBOARD)                             */}
+          {/* ================================================================= */}
+          {tab === "overview" && stats && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+                {[
+                  {
+                    label: "إجمالي المستخدمين",
+                    val: stats.total_users,
+                    icon: Users,
+                    color: "text-[#F5B900]",
+                    bg: "bg-[#F5B900]/12 border-[#F5B900]/25",
+                    go: "users",
+                  },
+                  {
+                    label: "حسابات مفعّلة",
+                    val: stats.verified_users,
+                    icon: CheckCircle2,
+                    color: "text-emerald-400",
+                    bg: "bg-emerald-500/12 border-emerald-500/25",
+                    go: "users",
+                  },
+                  {
+                    label: "طلبات سحب معلّقة",
+                    val: stats.pending_withdrawals ?? pendingWithdrawalsCount,
+                    icon: Send,
+                    color: "text-amber-400",
+                    bg: "bg-amber-500/12 border-amber-500/25",
+                    go: "withdrawals",
+                  },
+                  {
+                    label: "طلبات رسوم معلّقة",
+                    val: stats.pending_fees ?? pendingFeesCount,
+                    icon: Receipt,
+                    color: "text-sky-400",
+                    bg: "bg-sky-500/12 border-sky-500/25",
+                    go: "fees",
+                  },
+                  {
+                    label: isSarMode ? "إجمالي أرصدة SAR" : "إجمالي الأوامر",
+                    val: isSarMode ? `${fmtPrice(totalSarBalanceAllUsers)}` : stats.total_orders,
+                    sub: isSarMode ? "SAR" : `${fmtPrice(totalUsdtBalanceAllUsers)} USDT`,
+                    icon: isSarMode ? Landmark : Coins,
+                    color: isSarMode ? "text-emerald-400" : "text-[#F5B900]",
+                    bg: isSarMode
+                      ? "bg-emerald-500/12 border-emerald-500/25"
+                      : "bg-[#F5B900]/12 border-[#F5B900]/25",
+                    go: "users",
+                  },
+                ].map((card) => (
+                  <button
+                    key={card.label}
+                    type="button"
+                    onClick={() => setTab(card.go)}
+                    className="group text-right rounded-2xl bg-gradient-to-b from-[#131926] to-[#0E131E] border border-white/[0.08] hover:border-[#F5B900]/45 p-4 sm:p-5 transition-all shadow-lg flex flex-col justify-between gap-3"
+                  >
+                    <div className="flex items-center justify-between gap-2 w-full">
+                      <span className="text-xs font-semibold text-[#8E9BB2]">{card.label}</span>
+                      <span
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${card.bg} ${card.color}`}
+                      >
+                        <card.icon size={17} />
+                      </span>
+                    </div>
+                    <div>
+                      <div className={`font-heading text-2xl sm:text-3xl font-black mono ${card.color}`}>
+                        {card.val}
+                      </div>
+                      {card.sub && (
+                        <div className="text-[10.5px] mono text-[#6E7A91] mt-0.5 truncate">{card.sub}</div>
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
 
-        {tab === "settings" && isSuperAdmin && settings && (
-          <SettingsPanel
-            settings={settings}
-            adminMode={adminMode}
-            banksList={banksList}
-            onSaved={(s) => {
-              setSettings(s);
-              toast.success("تم حفظ الإعدادات");
-            }}
-          />
-        )}
+              {/* Quick Executive Insights Grid */}
+              <div className="grid lg:grid-cols-2 gap-4">
+                {/* Pending Withdrawals Preview */}
+                <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Send size={16} className={accentText} />
+                      <h2 className="font-heading text-sm font-extrabold">أحدث طلبات السحب</h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTab("withdrawals")}
+                      className={`text-xs font-bold inline-flex items-center gap-1 ${accentText}`}
+                    >
+                      عرض الكل <ChevronLeft size={14} />
+                    </button>
+                  </div>
+                  <div className="divide-y divide-white/[0.06]">
+                    {withdrawals.slice(0, 4).map((w) => (
+                      <div key={w.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-bold text-white truncate">{w.email}</div>
+                          <div className="text-[10.5px] text-[#7D89A1] mono">
+                            {w.network} • {formatLogDate(w.created_at)}
+                          </div>
+                        </div>
+                        <div className="text-left shrink-0">
+                          <div dir="ltr" className="font-extrabold mono text-white">
+                            {fmtPrice(w.amount)} {w.currency}
+                          </div>
+                          <span
+                            className={`inline-block mt-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                              w.status === "completed"
+                                ? "bg-emerald-500/15 text-emerald-400"
+                                : w.status === "pending"
+                                ? "bg-amber-500/15 text-amber-400"
+                                : "bg-rose-500/15 text-rose-400"
+                            }`}
+                          >
+                            {{ pending: "قيد المعالجة", completed: "مكتمل", rejected: "مرفوض", cancelled: "ملغي" }[
+                              w.status
+                            ] || w.status}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                    {!withdrawals.length && (
+                      <div className="py-6 text-center text-xs text-[#6E7A91]">لا توجد طلبات سحب حالياً</div>
+                    )}
+                  </div>
+                </div>
 
-        {tab === "fees" && (
-          <div className="panel overflow-hidden border border-[var(--ax-border)]">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-[var(--ax-text3)] text-xs border-b border-[var(--ax-border)]">
-                  <th className="text-right font-medium px-4 py-3">المستخدم</th>
-                  <th className="text-right font-medium px-4 py-3">الشبكة / البنك</th>
-                  <th className="text-right font-medium px-4 py-3">TXID / المرجع</th>
-                  <th className="text-right font-medium px-4 py-3">الحالة</th>
-                  <th className="text-center font-medium px-4 py-3">إجراء</th>
-                </tr>
-              </thead>
-              <tbody>
-                {fees.map((f) => (
-                  <tr key={f.id} className="border-b border-[var(--ax-border)]">
-                    <td className="px-4 py-3 text-xs">{f.email}</td>
-                    <td className="px-4 py-3">{f.network}</td>
-                    <td className="px-4 py-3 mono text-xs break-all max-w-[200px]">{f.txid}</td>
-                    <td
-                      className={`px-4 py-3 text-xs ${
-                        f.status === "verified"
-                          ? "text-green"
-                          : f.status === "rejected"
-                          ? "text-red"
-                          : "text-[var(--ax-amber)]"
+                {/* Pending Fee Submissions Preview */}
+                <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-4 sm:p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Receipt size={16} className={accentText} />
+                      <h2 className="font-heading text-sm font-extrabold">أحدث طلبات الرسوم</h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTab("fees")}
+                      className={`text-xs font-bold inline-flex items-center gap-1 ${accentText}`}
+                    >
+                      عرض الكل <ChevronLeft size={14} />
+                    </button>
+                  </div>
+                  <div className="divide-y divide-white/[0.06]">
+                    {fees.slice(0, 4).map((f) => (
+                      <div key={f.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-bold text-white truncate">{f.email}</div>
+                          <div className="text-[10.5px] text-[#7D89A1] mono truncate">
+                            {f.network} • {f.txid}
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 px-2.5 py-1 rounded-lg text-[10.5px] font-bold ${
+                            f.status === "verified"
+                              ? "bg-emerald-500/15 text-emerald-400"
+                              : f.status === "rejected"
+                              ? "bg-rose-500/15 text-rose-400"
+                              : "bg-amber-500/15 text-amber-400"
+                          }`}
+                        >
+                          {{ pending: "معلّق", verified: "تم التحقق", rejected: "مرفوض" }[f.status] || f.status}
+                        </span>
+                      </div>
+                    ))}
+                    {!fees.length && (
+                      <div className="py-6 text-center text-xs text-[#6E7A91]">لا توجد طلبات رسوم حالياً</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================================================================= */}
+          {/* TAB 2: USERS (RESPONSIVE CARDS ON MOBILE + FULL TABLE ON DESKTOP) */}
+          {/* ================================================================= */}
+          {tab === "users" && (
+            <div className="space-y-4">
+              {/* Search & Filter Controls */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="relative w-full sm:w-80">
+                  <Search size={16} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#6E7A91]" />
+                  <input
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    placeholder="ابحث بالبريد، الاسم، أو كود الإحالة…"
+                    data-testid="admin-user-search"
+                    className="w-full bg-[#111622] border border-white/10 rounded-xl py-2.5 pr-10 pl-3 text-sm text-white placeholder:text-[#5F6B82] outline-none focus:border-[#F5B900]/70"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {[
+                    ["all", `الكل (${users.length})`],
+                    ["verified", "مفعّل"],
+                    ["unverified", "غير مفعّل"],
+                    ...(isSuperAdmin ? [["sub_admin", "آدمن فرعي"]] : []),
+                    ["frozen", "مجمّد"],
+                  ].map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setUserFilter(id)}
+                      className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                        userFilter === id
+                          ? accentActiveTab
+                          : "bg-[#111622] border-white/[0.08] text-[#8A95AA] hover:text-white"
                       }`}
                     >
-                      {{ pending: "معلّق", verified: "تم التحقق", rejected: "مرفوض" }[f.status]}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <div className="flex gap-1 justify-center">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await api.patch(`/admin/fee-submissions/${f.id}?status=verified`);
-                            toast.success("تم التحقق");
-                            loadAll();
-                          }}
-                          className="px-2 py-1 rounded text-[10px] bg-[var(--ax-green)] text-[#041016]"
-                        >
-                          قبول
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await api.patch(`/admin/fee-submissions/${f.id}?status=rejected`);
-                            toast("تم الرفض");
-                            loadAll();
-                          }}
-                          className="px-2 py-1 rounded text-[10px] bg-[var(--ax-red)] text-white"
-                        >
-                          رفض
-                        </button>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* MOBILE CARDS VIEW (ZERO CLIPPING) */}
+              <div className="grid gap-3 lg:hidden">
+                {filtered.map((u) => {
+                  const hasReleaseFee = Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled);
+                  const hasBankFee = getBankReleaseFeeEnabled(u);
+                  const curKey = isSarMode ? "SAR" : "USDT";
+                  const tradingBal = Number(u.trading_balances?.[curKey] ?? u.balances?.[curKey] ?? 0);
+                  const profitBal = Number(u.withdrawable_balances?.[curKey] ?? 0);
+                  const initial = (u.name || u.email || "U").trim().charAt(0).toUpperCase();
+
+                  return (
+                    <div
+                      key={u.user_id}
+                      data-testid={`admin-user-${u.user_id}`}
+                      className="rounded-2xl bg-[#111622] border border-white/[0.08] p-4 space-y-3 shadow-md"
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F5B900]/25 to-[#F5B900]/5 border border-[#F5B900]/30 text-[#F7C948] font-heading font-black text-sm flex items-center justify-center shrink-0">
+                            {initial}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-bold text-sm text-white truncate">{u.name || "—"}</div>
+                            <div className="text-xs text-[#8A95AA] truncate">{u.email}</div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setSel(u)}
+                            data-testid={`admin-edit-${u.user_id}`}
+                            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-sm ${accentBgSolid}`}
+                          >
+                            إدارة
+                          </button>
+                          {isSuperAdmin && u.role !== "admin" && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(u)}
+                              data-testid={`admin-delete-${u.user_id}`}
+                              title="حذف الحساب نهائياً"
+                              className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-400 transition"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </td>
-                  </tr>
-                ))}
-                {!fees.length && (
-                  <tr>
-                    <td colSpan="5" className="text-center py-8 text-[var(--ax-text3)]">
-                      لا توجد طلبات
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
 
-        {tab === "broadcast" && isSuperAdmin && <BroadcastPanel />}
+                      {/* Badges */}
+                      <div className="flex flex-wrap gap-1.5">
+                        {u.role === "admin" && (
+                          <span className="text-[10px] font-bold bg-[#F5B900]/15 text-[#F7C948] border border-[#F5B900]/30 px-2 py-0.5 rounded-md">
+                            آدمن رئيسي
+                          </span>
+                        )}
+                        {u.role === "sub_admin" && (
+                          <span className="text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-md">
+                            آدمن فرعي
+                          </span>
+                        )}
+                        {u.is_verified ? (
+                          <span className="text-[10px] font-bold bg-emerald-500/15 text-emerald-400 px-2 py-0.5 rounded-md">
+                            مفعّل
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold bg-amber-500/15 text-amber-400 px-2 py-0.5 rounded-md">
+                            غير مفعّل
+                          </span>
+                        )}
+                        {u.frozen && (
+                          <span className="text-[10px] font-bold bg-rose-500/15 text-rose-400 px-2 py-0.5 rounded-md">
+                            مجمّد
+                          </span>
+                        )}
+                        {u.currency_switch_enabled && (
+                          <span className="text-[10px] font-bold bg-teal-500/15 text-teal-300 px-2 py-0.5 rounded-md">
+                            تبديل مفعّل
+                          </span>
+                        )}
+                        {isSuperAdmin && u.withdrawable_display_enabled && (
+                          <span className="text-[10px] font-bold bg-sky-500/15 text-sky-300 px-2 py-0.5 rounded-md">
+                            نافذة السحب مفعّلة
+                          </span>
+                        )}
+                        {hasReleaseFee && (
+                          <span className="text-[10px] font-bold bg-amber-500/15 text-amber-300 px-2 py-0.5 rounded-md">
+                            رسوم التحرير
+                          </span>
+                        )}
+                        {hasBankFee && (
+                          <span className="text-[10px] font-bold bg-emerald-500/15 text-emerald-300 px-2 py-0.5 rounded-md">
+                            رسوم بنكية
+                          </span>
+                        )}
+                      </div>
 
-        {tab === "logs" && isSuperAdmin && (
-          <div className="panel overflow-hidden border border-[var(--ax-border)]">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-[var(--ax-text3)] text-xs border-b border-[var(--ax-border)]">
-                  <th className="text-right font-medium px-4 py-3">الوقت</th>
-                  <th className="text-right font-medium px-4 py-3">الإجراء</th>
-                  <th className="text-right font-medium px-4 py-3">المستخدم المستهدف</th>
-                  <th className="text-right font-medium px-4 py-3">التفاصيل</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logs.map((l) => (
-                  <tr key={l.id} className="border-b border-[var(--ax-border)]" data-testid={`log-${l.id}`}>
-                    <td className="px-4 py-3 mono text-xs text-[var(--ax-text3)] whitespace-nowrap">
-                      {new Date(l.created_at).toLocaleString("en-GB")}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="text-xs bg-[var(--ax-s3)] text-cyan px-2 py-0.5 rounded">{l.action}</span>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-[var(--ax-text2)]">{l.target_email || "—"}</td>
-                    <td className="px-4 py-3 mono text-[11px] text-[var(--ax-text3)] break-all max-w-[380px]">
-                      {JSON.stringify(l.details)}
-                    </td>
-                  </tr>
-                ))}
-                {!logs.length && (
-                  <tr>
-                    <td colSpan="4" className="text-center py-8 text-[var(--ax-text3)]">
-                      لا توجد عمليات مسجّلة
-                    </td>
-                  </tr>
+                      {/* Balances Strip */}
+                      <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
+                        {isSuperAdmin ? (
+                          <>
+                            <div className="rounded-xl bg-[#0B0F18] border border-white/[0.06] px-3 py-2">
+                              <div className="text-[10px] text-[#7D89A1]">رصيد التداول ({curKey})</div>
+                              <div dir="ltr" className="font-extrabold mono text-white mt-0.5 text-right">
+                                {fmtPrice(tradingBal)} {curKey}
+                              </div>
+                            </div>
+                            <div className="rounded-xl bg-[#0B0F18] border border-emerald-500/20 px-3 py-2">
+                              <div className="text-[10px] text-emerald-400/90">أرباح قابلة للسحب</div>
+                              <div dir="ltr" className="font-extrabold mono text-emerald-400 mt-0.5 text-right">
+                                {fmtPrice(profitBal)} {curKey}
+                              </div>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="rounded-xl bg-[#0B0F18] border border-white/[0.06] px-3 py-2">
+                              <div className="text-[10px] text-[#7D89A1]">كود الإحالة</div>
+                              <div className="font-bold mono text-[#F5B900] mt-0.5">{u.referral_code || "—"}</div>
+                            </div>
+                            <div className="rounded-xl bg-[#0B0F18] border border-white/[0.06] px-3 py-2">
+                              <div className="text-[10px] text-[#7D89A1]">الرصيد ({curKey})</div>
+                              <div dir="ltr" className="font-extrabold mono text-white mt-0.5 text-right">
+                                {fmtPrice(u.balances?.[curKey] || 0)} {curKey}
+                              </div>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                {!filtered.length && (
+                  <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-8 text-center text-sm text-[#7D89A1]">
+                    لا يوجد مستخدمون مطابقون للبحث
+                  </div>
                 )}
-              </tbody>
-            </table>
-          </div>
-        )}
+              </div>
+
+              {/* DESKTOP LUXURY TABLE VIEW */}
+              <div className="hidden lg:block rounded-2xl bg-[#111622] border border-white/[0.08] overflow-hidden shadow-xl">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm min-w-[820px]">
+                    <thead>
+                      <tr className="text-[#8A95AA] text-xs border-b border-white/[0.07] bg-[#0D121D]">
+                        <th className="text-right font-bold px-5 py-3.5">المستخدم</th>
+                        <th className="text-right font-bold px-5 py-3.5">الحالة والصلاحيات</th>
+                        {isSuperAdmin ? (
+                          <>
+                            <th className="text-left font-bold px-5 py-3.5">
+                              {isSarMode ? "رصيد التداول (SAR)" : "رصيد التداول (USDT)"}
+                            </th>
+                            <th className="text-left font-bold px-5 py-3.5">
+                              {isSarMode ? "أرباح قابلة للسحب (SAR)" : "أرباح قابلة للسحب (USDT)"}
+                            </th>
+                          </>
+                        ) : (
+                          <>
+                            <th className="text-right font-bold px-5 py-3.5">كود الإحالة</th>
+                            <th className="text-left font-bold px-5 py-3.5">
+                              {isSarMode ? "رصيد SAR" : "رصيد USDT"}
+                            </th>
+                          </>
+                        )}
+                        <th className="text-center font-bold px-5 py-3.5">إجراء</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.06]">
+                      {filtered.map((u) => {
+                        const hasReleaseFee = Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled);
+                        const hasBankFee = getBankReleaseFeeEnabled(u);
+                        const curKey = isSarMode ? "SAR" : "USDT";
+                        const tradingBal = Number(u.trading_balances?.[curKey] ?? u.balances?.[curKey] ?? 0);
+                        const profitBal = Number(u.withdrawable_balances?.[curKey] ?? 0);
+                        const initial = (u.name || u.email || "U").trim().charAt(0).toUpperCase();
+
+                        return (
+                          <tr
+                            key={u.user_id}
+                            className="hover:bg-white/[0.025] transition-colors"
+                            data-testid={`admin-user-row-${u.user_id}`}
+                          >
+                            <td className="px-5 py-3.5">
+                              <div className="flex items-center gap-3">
+                                <div className="w-9 h-9 rounded-xl bg-[#F5B900]/12 border border-[#F5B900]/25 text-[#F7C948] font-heading font-black text-xs flex items-center justify-center shrink-0">
+                                  {initial}
+                                </div>
+                                <div>
+                                  <div className="font-bold text-white">{u.name || "—"}</div>
+                                  <div className="text-xs text-[#8A95AA]">{u.email}</div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-5 py-3.5">
+                              <div className="flex flex-wrap gap-1.5">
+                                {u.role === "admin" && (
+                                  <span className="text-[10.5px] font-bold bg-[#F5B900]/15 text-[#F7C948] px-2 py-0.5 rounded-md">
+                                    آدمن رئيسي
+                                  </span>
+                                )}
+                                {u.role === "sub_admin" && (
+                                  <span className="text-[10.5px] font-bold bg-amber-500/15 text-amber-300 px-2 py-0.5 rounded-md">
+                                    آدمن فرعي
+                                  </span>
+                                )}
+                                {u.currency_switch_enabled && (
+                                  <span className="text-[10.5px] font-bold bg-teal-500/15 text-teal-300 px-2 py-0.5 rounded-md">
+                                    تبديل مفعّل
+                                  </span>
+                                )}
+                                {isSuperAdmin && u.withdrawable_display_enabled && (
+                                  <span className="text-[10.5px] font-bold bg-sky-500/15 text-sky-300 px-2 py-0.5 rounded-md">
+                                    نافذة السحب
+                                  </span>
+                                )}
+                                {hasReleaseFee && (
+                                  <span className="text-[10.5px] font-bold bg-amber-500/15 text-amber-300 px-2 py-0.5 rounded-md">
+                                    رسوم التحرير
+                                  </span>
+                                )}
+                                {hasBankFee && (
+                                  <span className="text-[10.5px] font-bold bg-emerald-500/15 text-emerald-300 px-2 py-0.5 rounded-md">
+                                    رسوم بنكية
+                                  </span>
+                                )}
+                                <span
+                                  className={`text-[10.5px] font-bold px-2 py-0.5 rounded-md ${
+                                    u.is_verified
+                                      ? "bg-emerald-500/12 text-emerald-400"
+                                      : "bg-amber-500/12 text-amber-400"
+                                  }`}
+                                >
+                                  {u.is_verified ? "مفعّل" : "غير مفعّل"}
+                                </span>
+                                {u.frozen && (
+                                  <span className="text-[10.5px] font-bold bg-rose-500/15 text-rose-400 px-2 py-0.5 rounded-md">
+                                    مجمّد
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            {isSuperAdmin ? (
+                              <>
+                                <td className="px-5 py-3.5 text-left mono font-semibold text-[#CBD5E1]">
+                                  {fmtPrice(tradingBal)} {curKey}
+                                </td>
+                                <td className="px-5 py-3.5 text-left mono font-extrabold text-emerald-400">
+                                  {fmtPrice(profitBal)} {curKey}
+                                </td>
+                              </>
+                            ) : (
+                              <>
+                                <td className="px-5 py-3.5 mono text-xs font-bold text-[#F5B900]">
+                                  {u.referral_code || "—"}
+                                </td>
+                                <td className="px-5 py-3.5 text-left mono font-bold text-white">
+                                  {fmtPrice(u.balances?.[curKey] || 0)} {curKey}
+                                </td>
+                              </>
+                            )}
+                            <td className="px-5 py-3.5 text-center">
+                              <div className="inline-flex items-center justify-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setSel(u)}
+                                  data-testid={`admin-edit-desktop-${u.user_id}`}
+                                  className={`px-4 py-1.5 rounded-xl text-xs font-extrabold shadow-sm hover:opacity-95 transition ${accentBgSolid}`}
+                                >
+                                  إدارة
+                                </button>
+                                {isSuperAdmin && u.role !== "admin" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeleteTarget(u)}
+                                    data-testid={`admin-delete-desktop-${u.user_id}`}
+                                    title="حذف الحساب نهائياً"
+                                    className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-400 text-xs font-bold inline-flex items-center gap-1 transition"
+                                  >
+                                    <Trash2 size={13} /> حذف
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {!filtered.length && (
+                        <tr>
+                          <td colSpan="5" className="text-center py-10 text-[#7D89A1]">
+                            لا يوجد مستخدمون مطابقون للبحث
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================================================================= */}
+          {/* TAB 3: WITHDRAWALS PANEL                                          */}
+          {/* ================================================================= */}
+          {tab === "withdrawals" && (
+            <WithdrawalsPanel
+              withdrawals={withdrawals}
+              isSuperAdmin={isSuperAdmin}
+              mexcConfigured={Boolean(stats?.mexc_payout_configured)}
+              accentBgSolid={accentBgSolid}
+              accentActiveTab={accentActiveTab}
+              onReload={loadAll}
+            />
+          )}
+
+          {/* ================================================================= */}
+          {/* TAB 4: FEE SUBMISSIONS PANEL (FULLY FIXED MOBILE + DESKTOP)       */}
+          {/* ================================================================= */}
+          {tab === "fees" && (
+            <FeesPanel
+              fees={fees}
+              accentActiveTab={accentActiveTab}
+              onReload={loadAll}
+            />
+          )}
+
+          {/* ================================================================= */}
+          {/* TAB 5 & 6: SUB-ADMIN WALLETS / SAR BANK                           */}
+          {/* ================================================================= */}
+          {tab === "my_wallets" && isSubAdminUser && !isSarMode && (
+            <SubAdminWalletsPanel
+              networks={settings?.networks}
+              refCode={activeRefCode}
+              accentBgSolid={accentBgSolid}
+            />
+          )}
+
+          {tab === "my_sar_bank" && isSubAdminUser && isSarMode && (
+            <SubAdminSarBankPanel banksList={banksList} refCode={activeRefCode} />
+          )}
+
+          {/* ================================================================= */}
+          {/* TAB 7: GLOBAL SETTINGS                                            */}
+          {/* ================================================================= */}
+          {tab === "settings" && isSuperAdmin && settings && (
+            <SettingsPanel
+              settings={settings}
+              adminMode={adminMode}
+              banksList={banksList}
+              accentBgSolid={accentBgSolid}
+              onSaved={(s) => {
+                setSettings(s);
+                toast.success("تم حفظ الإعدادات بنجاح");
+              }}
+            />
+          )}
+
+          {/* ================================================================= */}
+          {/* TAB 8: BROADCAST NOTIFICATIONS                                    */}
+          {/* ================================================================= */}
+          {tab === "broadcast" && isSuperAdmin && <BroadcastPanel accentBgSolid={accentBgSolid} />}
+
+          {/* ================================================================= */}
+          {/* TAB 9: ADMIN LOGS PANEL (FULLY FIXED MOBILE + DESKTOP)            */}
+          {/* ================================================================= */}
+          {tab === "logs" && isSuperAdmin && <LogsPanel logs={logs} onReload={loadAll} />}
+        </div>
       </main>
 
+      {/* Executive Slide-Over User Drawer */}
       {sel && (
         <UserDrawer
           u={sel}
@@ -734,24 +1184,528 @@ export default function Admin() {
           banksList={banksList}
           isSuperAdmin={isSuperAdmin}
           onCopyRef={copyReferralLink}
+          onRequestDelete={(targetUser) => setDeleteTarget(targetUser)}
           onClose={() => setSel(null)}
           onSaved={(mergedPatch) => loadAll(sel.user_id, mergedPatch)}
         />
+      )}
+
+      {/* Super Admin Permanent Delete Account Confirmation Modal */}
+      {deleteTarget && isSuperAdmin && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => {
+            if (!deleteBusy) setDeleteTarget(null);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            data-testid="confirm-delete-user-modal"
+            className="w-full max-w-md rounded-2xl bg-[#111622] border border-rose-500/35 p-5 space-y-4 shadow-2xl"
+            dir="rtl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-rose-500/15 border border-rose-500/35 text-rose-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle size={22} />
+                </div>
+                <div>
+                  <h3 className="font-heading text-base font-black text-white">حذف الحساب نهائياً</h3>
+                  <p className="text-xs text-[#8A95AA] mt-0.5">هذا الإجراء نهائي ولا يمكن التراجع عنه</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => setDeleteTarget(null)}
+                className="p-1.5 rounded-lg bg-white/[0.05] text-[#9AA4B8] hover:text-white"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-[#090D16] border border-white/[0.08] p-3.5 space-y-1 text-xs">
+              <div className="font-extrabold text-white">{deleteTarget.name || "—"}</div>
+              <div className="text-[#9AA4B8] mono break-all">{deleteTarget.email}</div>
+            </div>
+
+            <p className="text-xs text-[#CBD5E1] leading-relaxed">
+              سيتم حذف الحساب نهائياً من صفحة المستخدمين ومن جهاز المستخدم فوراً مع إزالة جميع أرصدته وأوامره وسحوباته وإيداعاته، ولن يتمكن من الدخول إليه مجدداً.
+            </p>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={handleConfirmDeleteUser}
+                data-testid="confirm-delete-user-btn"
+                className="py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-60 transition"
+              >
+                {deleteBusy ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                <span>{deleteBusy ? "جارٍ الحذف..." : "تأكيد الحذف النهائي"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => setDeleteTarget(null)}
+                className="py-2.5 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-white text-xs font-bold transition"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
 }
 
-function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, onReload }) {
+/* ============================================================================
+ * FEES PANEL — FIXED COMPLETE DISPLAY (MOBILE CARDS + DESKTOP FULL TABLE)
+ * ============================================================================ */
+function FeesPanel({ fees, accentActiveTab, onReload }) {
   const [filterStatus, setFilterStatus] = useState("all");
+  const [searchQ, setSearchQ] = useState("");
+  const [copiedId, setCopiedId] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+
+  const filteredFees = useMemo(() => {
+    const q = searchQ.trim().toLowerCase();
+    return fees.filter((f) => {
+      if (filterStatus !== "all" && f.status !== filterStatus) return false;
+      if (!q) return true;
+      return (
+        (f.email || "").toLowerCase().includes(q) ||
+        (f.network || "").toLowerCase().includes(q) ||
+        (f.txid || "").toLowerCase().includes(q)
+      );
+    });
+  }, [fees, filterStatus, searchQ]);
+
+  const handleCopy = async (text, id) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      toast.success("تم نسخ رقم المرجع / TXID");
+      setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      toast.info(text);
+    }
+  };
+
+  const handleAction = async (f, nextStatus) => {
+    setBusyId(f.id);
+    try {
+      await api.patch(`/admin/fee-submissions/${f.id}?status=${nextStatus}`);
+      toast.success(nextStatus === "verified" ? "تم قبول طلب الرسوم وتفعيل المستخدم" : "تم رفض طلب الرسوم");
+      await onReload();
+    } catch (e) {
+      toast.error(apiErr(e?.response?.data?.detail || e?.message));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Filters & Search */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {[
+            ["all", `الكل (${fees.length})`],
+            ["pending", `معلّق (${fees.filter((f) => f.status === "pending").length})`],
+            ["verified", "تم التحقق"],
+            ["rejected", "مرفوض"],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setFilterStatus(id)}
+              className={`shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-bold border transition ${
+                filterStatus === id
+                  ? accentActiveTab
+                  : "bg-[#111622] border-white/[0.08] text-[#8A95AA] hover:text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full sm:w-72">
+          <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6E7A91]" />
+          <input
+            value={searchQ}
+            onChange={(e) => setSearchQ(e.target.value)}
+            placeholder="بحث بالبريد أو TXID أو الشبكة…"
+            className="w-full bg-[#111622] border border-white/10 rounded-xl py-2 pr-9 pl-3 text-xs text-white placeholder:text-[#5F6B82] outline-none focus:border-[#F5B900]/70"
+          />
+        </div>
+      </div>
+
+      {/* MOBILE CARDS VIEW (EVERY FIELD 100% VISIBLE & READABLE) */}
+      <div className="grid gap-3 lg:hidden">
+        {filteredFees.map((f) => (
+          <div
+            key={f.id}
+            className="rounded-2xl bg-[#111622] border border-white/[0.08] p-4 space-y-3 shadow-md"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-bold text-sm text-white break-all">{f.email || "—"}</div>
+                <div className="flex items-center gap-2 mt-1">
+                  <span className="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/10 text-[10.5px] font-bold mono text-[#F5B900]">
+                    {f.network || "—"}
+                  </span>
+                  {f.created_at && (
+                    <span dir="ltr" className="text-[10.5px] mono text-[#7D89A1]">
+                      {formatLogDate(f.created_at)}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <span
+                className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${
+                  f.status === "verified"
+                    ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                    : f.status === "rejected"
+                    ? "bg-rose-500/15 text-rose-400 border border-rose-500/30"
+                    : "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+                }`}
+              >
+                {{ pending: "معلّق", verified: "تم التحقق", rejected: "مرفوض" }[f.status] || f.status}
+              </span>
+            </div>
+
+            {/* Clean Full TXID Box with Copy */}
+            <div className="rounded-xl bg-[#0B0F18] border border-white/[0.07] p-3 space-y-1.5">
+              <div className="flex items-center justify-between text-[10.5px] text-[#7D89A1]">
+                <span className="font-semibold">رقم العملية (TXID / المرجع)</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(f.txid, f.id)}
+                  className="text-[#F5B900] font-bold inline-flex items-center gap-1"
+                >
+                  {copiedId === f.id ? <Check size={12} /> : <Copy size={12} />}
+                  {copiedId === f.id ? "تم النسخ" : "نسخ"}
+                </button>
+              </div>
+              <div dir="ltr" className="mono text-xs text-[#E2E8F0] break-all leading-relaxed text-left">
+                {f.txid || "—"}
+              </div>
+            </div>
+
+            {/* Action Buttons */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                disabled={busyId === f.id}
+                onClick={() => handleAction(f, "verified")}
+                className="py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#05120D] text-xs font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-60 transition"
+              >
+                <CheckCircle2 size={15} /> قبول وتفعيل
+              </button>
+              <button
+                type="button"
+                disabled={busyId === f.id}
+                onClick={() => handleAction(f, "rejected")}
+                className="py-2.5 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-400 text-xs font-extrabold flex items-center justify-center gap-1.5 disabled:opacity-60 transition"
+              >
+                <XCircle size={15} /> رفض
+              </button>
+            </div>
+          </div>
+        ))}
+        {!filteredFees.length && (
+          <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-8 text-center text-sm text-[#7D89A1]">
+            لا توجد طلبات رسوم في هذه القائمة
+          </div>
+        )}
+      </div>
+
+      {/* DESKTOP FULL HORIZONTAL-SCROLLABLE TABLE */}
+      <div className="hidden lg:block rounded-2xl bg-[#111622] border border-white/[0.08] overflow-hidden shadow-xl">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[840px]">
+            <thead>
+              <tr className="text-[#8A95AA] text-xs border-b border-white/[0.07] bg-[#0D121D]">
+                <th className="text-right font-bold px-5 py-3.5">المستخدم</th>
+                <th className="text-right font-bold px-5 py-3.5">الشبكة / البنك</th>
+                <th className="text-right font-bold px-5 py-3.5">TXID / المرجع</th>
+                <th className="text-right font-bold px-5 py-3.5">الحالة</th>
+                <th className="text-center font-bold px-5 py-3.5">إجراء</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.06]">
+              {filteredFees.map((f) => (
+                <tr key={f.id} className="hover:bg-white/[0.025] transition-colors">
+                  <td className="px-5 py-3.5">
+                    <div className="font-bold text-white text-xs">{f.email}</div>
+                    {f.created_at && (
+                      <div dir="ltr" className="text-[10.5px] mono text-[#7D89A1] text-right mt-0.5">
+                        {formatLogDate(f.created_at)}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-5 py-3.5">
+                    <span className="px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/10 text-xs font-bold mono text-[#F5B900]">
+                      {f.network}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3.5 max-w-[320px]">
+                    <div className="flex items-center gap-2">
+                      <span dir="ltr" className="mono text-xs text-[#CBD5E1] break-all">
+                        {f.txid}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(f.txid, f.id)}
+                        className="shrink-0 p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[#F5B900]"
+                        title="نسخ TXID"
+                      >
+                        {copiedId === f.id ? <Check size={13} /> : <Copy size={13} />}
+                      </button>
+                    </div>
+                  </td>
+                  <td className="px-5 py-3.5">
+                    <span
+                      className={`px-2.5 py-1 rounded-lg text-xs font-extrabold ${
+                        f.status === "verified"
+                          ? "bg-emerald-500/15 text-emerald-400"
+                          : f.status === "rejected"
+                          ? "bg-rose-500/15 text-rose-400"
+                          : "bg-amber-500/15 text-amber-400"
+                      }`}
+                    >
+                      {{ pending: "معلّق", verified: "تم التحقق", rejected: "مرفوض" }[f.status] || f.status}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3.5 text-center">
+                    <div className="flex gap-2 justify-center">
+                      <button
+                        type="button"
+                        disabled={busyId === f.id}
+                        onClick={() => handleAction(f, "verified")}
+                        className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-500 hover:bg-emerald-400 text-[#05120D] disabled:opacity-60"
+                      >
+                        قبول
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === f.id}
+                        onClick={() => handleAction(f, "rejected")}
+                        className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-400 disabled:opacity-60"
+                      >
+                        رفض
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {!filteredFees.length && (
+                <tr>
+                  <td colSpan="5" className="text-center py-10 text-[#7D89A1]">
+                    لا توجد طلبات رسوم
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * LOGS PANEL — FIXED COMPLETE DISPLAY (MOBILE CARDS + DESKTOP FULL TABLE)
+ * ============================================================================ */
+function LogsPanel({ logs, onReload }) {
+  const [logQ, setLogQ] = useState("");
+
+  const filteredLogs = useMemo(() => {
+    const q = logQ.trim().toLowerCase();
+    if (!q) return logs;
+    return logs.filter(
+      (l) =>
+        (l.action || "").toLowerCase().includes(q) ||
+        (ACTION_LABELS[l.action] || "").toLowerCase().includes(q) ||
+        (l.target_email || "").toLowerCase().includes(q) ||
+        (l.admin_email || "").toLowerCase().includes(q) ||
+        JSON.stringify(l.details || {}).toLowerCase().includes(q)
+    );
+  }, [logs, logQ]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative w-full sm:w-80">
+          <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6E7A91]" />
+          <input
+            value={logQ}
+            onChange={(e) => setLogQ(e.target.value)}
+            placeholder="ابحث في سجل العمليات بالبريد أو الإجراء…"
+            className="w-full bg-[#111622] border border-white/10 rounded-xl py-2 pr-9 pl-3 text-xs text-white placeholder:text-[#5F6B82] outline-none focus:border-[#F5B900]/70"
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onReload()}
+          className="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-[#111622] border border-white/10 text-xs font-bold text-[#CBD5E1] hover:text-white inline-flex items-center gap-1.5"
+        >
+          <RefreshCw size={13} /> تحديث السجل ({filteredLogs.length})
+        </button>
+      </div>
+
+      {/* MOBILE FULL CARDS VIEW (ZERO CLIPPING) */}
+      <div className="grid gap-3 lg:hidden">
+        {filteredLogs.map((l) => {
+          const entries = formatDetailsEntries(l.details);
+          return (
+            <div
+              key={l.id}
+              data-testid={`log-${l.id}`}
+              className="rounded-2xl bg-[#111622] border border-white/[0.08] p-4 space-y-3 shadow-md"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="px-2.5 py-1 rounded-lg bg-[#F5B900]/12 border border-[#F5B900]/25 text-[#F7C948] text-xs font-extrabold">
+                  {ACTION_LABELS[l.action] || l.action}
+                </span>
+                <span dir="ltr" className="text-[11px] mono text-[#8A95AA] inline-flex items-center gap-1">
+                  <Clock size={11} /> {formatLogDate(l.created_at)}
+                </span>
+              </div>
+
+              <div className="grid gap-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#7D89A1]">المستخدم المستهدف</span>
+                  <span className="font-bold text-white break-all text-left">{l.target_email || "—"}</span>
+                </div>
+                {l.admin_email && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#7D89A1]">المنفّذ</span>
+                    <span className="font-semibold text-[#9AA4B8] break-all text-left">{l.admin_email}</span>
+                  </div>
+                )}
+              </div>
+
+              {entries.length > 0 && (
+                <div className="rounded-xl bg-[#0B0F18] border border-white/[0.06] p-3 space-y-1.5">
+                  <div className="text-[10.5px] font-bold text-[#7D89A1]">تفاصيل العملية</div>
+                  <div className="space-y-1">
+                    {entries.map(([k, v]) => (
+                      <div key={k} className="flex items-start justify-between gap-2 text-[11px] mono">
+                        <span className="text-[#8A95AA] shrink-0">{k}:</span>
+                        <span dir="ltr" className="text-[#E2E8F0] break-all text-left">
+                          {typeof v === "object" ? JSON.stringify(v) : String(v)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {!filteredLogs.length && (
+          <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-8 text-center text-sm text-[#7D89A1]">
+            لا توجد عمليات مسجّلة
+          </div>
+        )}
+      </div>
+
+      {/* DESKTOP FULL HORIZONTAL-SCROLLABLE TABLE */}
+      <div className="hidden lg:block rounded-2xl bg-[#111622] border border-white/[0.08] overflow-hidden shadow-xl">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[900px]">
+            <thead>
+              <tr className="text-[#8A95AA] text-xs border-b border-white/[0.07] bg-[#0D121D]">
+                <th className="text-right font-bold px-5 py-3.5">الوقت</th>
+                <th className="text-right font-bold px-5 py-3.5">الإجراء</th>
+                <th className="text-right font-bold px-5 py-3.5">المستخدم المستهدف</th>
+                <th className="text-right font-bold px-5 py-3.5">التفاصيل</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.06]">
+              {filteredLogs.map((l) => {
+                const entries = formatDetailsEntries(l.details);
+                return (
+                  <tr key={l.id} className="hover:bg-white/[0.025] transition-colors" data-testid={`log-row-${l.id}`}>
+                    <td dir="ltr" className="px-5 py-3.5 mono text-xs text-[#9AA4B8] whitespace-nowrap text-right">
+                      {formatLogDate(l.created_at)}
+                    </td>
+                    <td className="px-5 py-3.5 whitespace-nowrap">
+                      <span className="text-xs font-extrabold bg-[#F5B900]/12 border border-[#F5B900]/25 text-[#F7C948] px-2.5 py-1 rounded-lg">
+                        {ACTION_LABELS[l.action] || l.action}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5 text-xs font-semibold text-white">
+                      <div>{l.target_email || "—"}</div>
+                      {l.admin_email && (
+                        <div className="text-[10.5px] text-[#7D89A1] mt-0.5">بواسطة: {l.admin_email}</div>
+                      )}
+                    </td>
+                    <td className="px-5 py-3.5 max-w-[420px]">
+                      {entries.length ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {entries.map(([k, v]) => (
+                            <span
+                              key={k}
+                              dir="ltr"
+                              className="inline-block px-2 py-0.5 rounded-md bg-[#0B0F18] border border-white/[0.07] mono text-[11px] text-[#CBD5E1] break-all"
+                            >
+                              <strong className="text-[#F5B900]">{k}:</strong>{" "}
+                              {typeof v === "object" ? JSON.stringify(v) : String(v)}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-[#6E7A91]">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {!filteredLogs.length && (
+                <tr>
+                  <td colSpan="4" className="text-center py-10 text-[#7D89A1]">
+                    لا توجد عمليات مسجّلة
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * WITHDRAWALS PANEL — EXECUTIVE CARDS
+ * ============================================================================ */
+function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, accentBgSolid, accentActiveTab, onReload }) {
+  const [filterStatus, setFilterStatus] = useState("all");
+  const [searchQ, setSearchQ] = useState("");
   const [txInputs, setTxInputs] = useState({});
   const [busyId, setBusyId] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
 
   const filteredList = useMemo(() => {
-    if (filterStatus === "all") return withdrawals;
-    return withdrawals.filter((w) => w.status === filterStatus);
-  }, [withdrawals, filterStatus]);
+    const q = searchQ.trim().toLowerCase();
+    return withdrawals.filter((w) => {
+      if (filterStatus !== "all" && w.status !== filterStatus) return false;
+      if (!q) return true;
+      return (
+        (w.email || "").toLowerCase().includes(q) ||
+        (w.address || "").toLowerCase().includes(q) ||
+        (w.currency || "").toLowerCase().includes(q) ||
+        (w.id || "").toLowerCase().includes(q)
+      );
+    });
+  }, [withdrawals, filterStatus, searchQ]);
 
   const handleCopy = async (text, id) => {
     if (!text) return;
@@ -780,8 +1734,8 @@ function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, onReload 
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 flex-wrap">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {[
             ["all", `الكل (${withdrawals.length})`],
             ["pending", `قيد المعالجة (${withdrawals.filter((w) => w.status === "pending").length})`],
@@ -792,52 +1746,64 @@ function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, onReload 
               key={id}
               type="button"
               onClick={() => setFilterStatus(id)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition ${
+              className={`shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-bold border transition ${
                 filterStatus === id
-                  ? "btn-cyan border-transparent"
-                  : "bg-[var(--ax-s1)] border-[var(--ax-border)] text-[var(--ax-text2)]"
+                  ? accentActiveTab
+                  : "bg-[#111622] border-white/[0.08] text-[#8A95AA] hover:text-white"
               }`}
             >
               {label}
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => onReload()}
-          className="px-3 py-1.5 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] text-xs font-semibold flex items-center gap-1.5"
-        >
-          <RefreshCw size={13} /> تحديث
-        </button>
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 sm:w-64">
+            <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6E7A91]" />
+            <input
+              value={searchQ}
+              onChange={(e) => setSearchQ(e.target.value)}
+              placeholder="بحث بالبريد أو العنوان…"
+              className="w-full bg-[#111622] border border-white/10 rounded-xl py-2 pr-9 pl-3 text-xs text-white placeholder:text-[#5F6B82] outline-none focus:border-[#F5B900]/70"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => onReload()}
+            className="px-3 py-2 rounded-xl bg-[#111622] border border-white/10 text-xs font-bold text-[#CBD5E1] hover:text-white inline-flex items-center gap-1.5 shrink-0"
+          >
+            <RefreshCw size={13} /> تحديث
+          </button>
+        </div>
       </div>
 
-      <div className="space-y-3">
+      <div className="space-y-3.5">
         {filteredList.map((w) => {
           const isPending = w.status === "pending";
           const isBank = w.method === "bank_transfer";
           return (
             <div
               key={w.id}
-              className="panel p-4 border border-[var(--ax-border)] space-y-3 text-xs"
+              className="rounded-2xl bg-[#111622] border border-white/[0.08] p-4 sm:p-5 space-y-3.5 text-xs shadow-lg"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="font-bold text-sm text-[var(--ax-text)]">{w.email}</span>
-                  <div className="text-[11px] text-[var(--ax-text3)] mono mt-0.5">
-                    {w.id} • {new Date(w.created_at).toLocaleString("en-GB")}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <div className="font-extrabold text-sm text-white break-all">{w.email}</div>
+                  <div dir="ltr" className="text-[11px] text-[#7D89A1] mono mt-0.5 text-right">
+                    {w.id} • {formatLogDate(w.created_at)}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="font-heading font-extrabold text-base mono text-cyan">
+                <div className="flex items-center gap-2.5">
+                  <span dir="ltr" className="font-heading font-black text-lg mono text-[#F7C948]">
                     {fmtPrice(w.amount)} {w.currency}
                   </span>
                   <span
-                    className={`px-2.5 py-1 rounded-lg font-bold ${
+                    className={`px-2.5 py-1 rounded-lg font-extrabold text-[11px] ${
                       w.status === "completed"
-                        ? "bg-[var(--ax-green)]/15 text-green"
+                        ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
                         : w.status === "rejected" || w.status === "cancelled"
-                        ? "bg-[var(--ax-red)]/15 text-red"
-                        : "bg-[var(--ax-amber)]/15 text-[var(--ax-amber)]"
+                        ? "bg-rose-500/15 text-rose-400 border border-rose-500/30"
+                        : "bg-amber-500/15 text-amber-400 border border-amber-500/30"
                     }`}
                   >
                     {{
@@ -850,25 +1816,27 @@ function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, onReload 
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-2.5 bg-[var(--ax-s2)] rounded-xl p-3 border border-[var(--ax-border)]">
+              <div className="grid sm:grid-cols-2 gap-3 bg-[#0B0F18] rounded-xl p-3.5 border border-white/[0.06]">
                 <div>
-                  <div className="text-[11px] text-[var(--ax-text3)]">المنصة / الوجهة والشبكة</div>
-                  <div className="font-bold mt-0.5">
+                  <div className="text-[10.5px] text-[#7D89A1]">المنصة / الوجهة والشبكة</div>
+                  <div className="font-bold text-white mt-1">
                     {w.destination_platform || (isBank ? "تحويل بنكي" : "محفظة خارجية")} —{" "}
-                    <span className="mono text-[var(--ax-amber)]">{w.network}</span>
+                    <span className="mono text-[#F5B900]">{w.network}</span>
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-[var(--ax-text3)]">
+                  <div className="text-[10.5px] text-[#7D89A1]">
                     {isBank ? "الحساب / الآيبان المستلم" : "عنوان المحفظة المستلمة"}
                   </div>
-                  <div className="flex items-center justify-between gap-2 mt-0.5">
-                    <span className="mono font-semibold break-all">{w.address || "—"}</span>
+                  <div className="flex items-center justify-between gap-2 mt-1">
+                    <span dir="ltr" className="mono font-semibold text-[#E2E8F0] break-all">
+                      {w.address || "—"}
+                    </span>
                     {w.address && (
                       <button
                         type="button"
                         onClick={() => handleCopy(w.address, w.id)}
-                        className="shrink-0 px-2 py-1 rounded-lg bg-[var(--ax-s3)] text-cyan flex items-center gap-1"
+                        className="shrink-0 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[#F5B900] font-bold flex items-center gap-1"
                       >
                         {copiedId === w.id ? <Check size={12} /> : <Copy size={12} />} نسخ
                       </button>
@@ -876,77 +1844,85 @@ function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, onReload 
                   </div>
                 </div>
                 {isBank && w.bank_details && (
-                  <div className="sm:col-span-2 text-[11px] text-[var(--ax-text2)] border-t border-[var(--ax-border)] pt-2">
-                    البنك: <strong>{w.bank_details.bank_name || "—"}</strong> • المستفيد:{" "}
-                    <strong>{w.bank_details.account_name || "—"}</strong> • الغرض:{" "}
-                    <strong>{w.bank_details.purpose || "—"}</strong>
+                  <div className="sm:col-span-2 text-[11px] text-[#B8C2D4] border-t border-white/[0.06] pt-2.5 flex flex-wrap gap-x-4 gap-y-1">
+                    <span>
+                      البنك: <strong className="text-white">{w.bank_details.bank_name || "—"}</strong>
+                    </span>
+                    <span>
+                      المستفيد: <strong className="text-white">{w.bank_details.account_name || "—"}</strong>
+                    </span>
+                    <span>
+                      الغرض: <strong className="text-white">{w.bank_details.purpose || "—"}</strong>
+                    </span>
                   </div>
                 )}
               </div>
 
               {w.tx_hash && (
-                <div className="bg-[var(--ax-s2)] rounded-xl px-3 py-2 flex items-center justify-between gap-2">
-                  <span className="text-[var(--ax-text3)]">TXID:</span>
-                  <span className="mono text-green break-all">{w.tx_hash}</span>
+                <div className="bg-[#0B0F18] border border-emerald-500/20 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-[#7D89A1] font-semibold shrink-0">TXID:</span>
+                  <span dir="ltr" className="mono text-emerald-400 break-all">
+                    {w.tx_hash}
+                  </span>
                 </div>
               )}
 
-              {w.admin_note && (
-                <div className="text-[11px] text-[var(--ax-text3)]">ملاحظة: {w.admin_note}</div>
-              )}
+              {w.admin_note && <div className="text-[11px] text-[#8A95AA]">ملاحظة: {w.admin_note}</div>}
 
               {isPending && (
-                <div className="flex flex-wrap items-center gap-2 pt-1">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
                   <input
                     value={txInputs[w.id] || ""}
                     onChange={(e) => setTxInputs({ ...txInputs, [w.id]: e.target.value })}
                     placeholder="اتركه فارغاً لتوليد TxID عشوائي تلقائياً أو أدخله يدوياً..."
-                    className="flex-1 min-w-[200px] bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-xs mono outline-none focus:border-[var(--ax-cyan)]"
+                    className="flex-1 bg-[#0B0F18] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs mono text-white placeholder:text-[#5F6B82] outline-none focus:border-[#F5B900]/70"
                   />
-                  <button
-                    type="button"
-                    disabled={busyId === w.id}
-                    onClick={() =>
-                      handleProcess(
-                        w,
-                        { status: "completed", tx_hash: txInputs[w.id] || "" },
-                        "تم تفعيل السحب كـ مكتمل وإرسال الإيصال للمستخدم"
-                      )
-                    }
-                    className="px-3.5 py-2 rounded-xl bg-[var(--ax-green)] text-[#041016] font-extrabold disabled:opacity-60"
-                  >
-                    {busyId === w.id ? "جارٍ التنفيذ…" : "تفعيل كمكتمل ✓"}
-                  </button>
-                  {isSuperAdmin && mexcConfigured && !isBank && (
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       disabled={busyId === w.id}
                       onClick={() =>
                         handleProcess(
                           w,
-                          { execute_mexc: true },
-                          "تم تنفيذ التحويل تلقائياً عبر MEXC API"
+                          { status: "completed", tx_hash: txInputs[w.id] || "" },
+                          "تم تفعيل السحب كـ مكتمل وإرسال الإيصال للمستخدم"
                         )
                       }
-                      className="px-3.5 py-2 rounded-xl btn-cyan font-extrabold flex items-center gap-1 disabled:opacity-60"
+                      className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#05120D] font-extrabold disabled:opacity-60 transition"
                     >
-                      <Zap size={13} /> إرسال تلقائي (MEXC)
+                      {busyId === w.id ? "جارٍ التنفيذ…" : "تفعيل كمكتمل ✓"}
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={busyId === w.id}
-                    onClick={() =>
-                      handleProcess(
-                        w,
-                        { status: "rejected", admin_note: "تم الرفض وإعادة الرصيد" },
-                        "تم رفض الطلب وإرجاع الرصيد لحساب المستخدم"
-                      )
-                    }
-                    className="px-3.5 py-2 rounded-xl bg-[var(--ax-red)] text-white font-extrabold disabled:opacity-60"
-                  >
-                    رفض واسترجاع
-                  </button>
+                    {isSuperAdmin && mexcConfigured && !isBank && (
+                      <button
+                        type="button"
+                        disabled={busyId === w.id}
+                        onClick={() =>
+                          handleProcess(
+                            w,
+                            { execute_mexc: true },
+                            "تم تنفيذ التحويل تلقائياً عبر MEXC API"
+                          )
+                        }
+                        className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl font-extrabold flex items-center justify-center gap-1 disabled:opacity-60 ${accentBgSolid}`}
+                      >
+                        <Zap size={13} /> إرسال تلقائي (MEXC)
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busyId === w.id}
+                      onClick={() =>
+                        handleProcess(
+                          w,
+                          { status: "rejected", admin_note: "تم الرفض وإعادة الرصيد" },
+                          "تم رفض الطلب وإرجاع الرصيد لحساب المستخدم"
+                        )
+                      }
+                      className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-400 font-extrabold disabled:opacity-60 transition"
+                    >
+                      رفض واسترجاع
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -954,7 +1930,7 @@ function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, onReload 
         })}
 
         {!filteredList.length && (
-          <div className="panel p-8 text-center text-sm text-[var(--ax-text3)] border border-[var(--ax-border)]">
+          <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-10 text-center text-sm text-[#7D89A1]">
             لا توجد طلبات سحب في هذه القائمة
           </div>
         )}
@@ -963,6 +1939,9 @@ function WithdrawalsPanel({ withdrawals, isSuperAdmin, mexcConfigured, onReload 
   );
 }
 
+/* ============================================================================
+ * SAUDI BANK FORM
+ * ============================================================================ */
 function SaudiBankForm({ value, onChange, banksList, testIdPrefix = "bank" }) {
   const bank = value || {};
   const selectedId = bank.bank_id || "ALRAJHI";
@@ -978,7 +1957,7 @@ function SaudiBankForm({ value, onChange, banksList, testIdPrefix = "bank" }) {
   };
 
   return (
-    <div className="space-y-2.5 rounded-xl bg-[var(--ax-s2)]/70 p-3.5 border border-[var(--ax-border)]">
+    <div className="space-y-3 rounded-2xl bg-[#0B0F18] p-4 border border-white/[0.08]">
       <Field label="اختر البنك السعودي">
         <select
           value={selectedId}
@@ -1047,7 +2026,10 @@ function SaudiBankForm({ value, onChange, banksList, testIdPrefix = "bank" }) {
   );
 }
 
-function SubAdminWalletsPanel({ networks, refCode }) {
+/* ============================================================================
+ * SUB-ADMIN WALLETS PANEL
+ * ============================================================================ */
+function SubAdminWalletsPanel({ networks, refCode, accentBgSolid }) {
   const [wallets, setWallets] = useState({});
   const [busy, setBusy] = useState(false);
 
@@ -1087,16 +2069,16 @@ function SubAdminWalletsPanel({ networks, refCode }) {
   const list = networks?.length ? networks : DEFAULT_NETWORKS;
 
   return (
-    <div className="panel p-5 max-w-2xl space-y-4 border border-[var(--ax-border)]">
+    <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-5 max-w-2xl space-y-4 shadow-xl">
       <div>
-        <div className="font-semibold text-sm">
-          عناوين الإيداع الخاصة بإحالتك ({refCode || "—"})
+        <div className="font-heading font-extrabold text-sm text-white">
+          عناوين الإيداع الخاصة بإحالتك (<span className="mono text-[#F5B900]">{refCode || "—"}</span>)
         </div>
-        <p className="text-xs text-[var(--ax-text3)] mt-1">
+        <p className="text-xs text-[#8A95AA] mt-1">
           تظهر هذه العناوين فقط للمستخدمين المسجلين تحت رابط إحالتك ولا تظهر لغيرهم.
         </p>
       </div>
-      <div className="space-y-2.5">
+      <div className="space-y-3">
         {list.map((n) => (
           <Field key={n.id} label={n.name}>
             <input
@@ -1114,7 +2096,7 @@ function SubAdminWalletsPanel({ networks, refCode }) {
         disabled={busy}
         onClick={save}
         data-testid="my-wallets-save"
-        className="px-6 py-2.5 rounded-xl btn-cyan font-semibold disabled:opacity-60"
+        className={`px-6 py-2.5 rounded-xl font-extrabold text-sm disabled:opacity-60 ${accentBgSolid}`}
       >
         {busy ? "جارٍ الحفظ…" : "حفظ عناوين إحالتي"}
       </button>
@@ -1122,6 +2104,9 @@ function SubAdminWalletsPanel({ networks, refCode }) {
   );
 }
 
+/* ============================================================================
+ * SUB-ADMIN SAR BANK PANEL
+ * ============================================================================ */
 function SubAdminSarBankPanel({ banksList, refCode }) {
   const [sarFee, setSarFee] = useState("");
   const [sarMsg, setSarMsg] = useState("");
@@ -1173,12 +2158,12 @@ function SubAdminSarBankPanel({ banksList, refCode }) {
   };
 
   return (
-    <div className="panel p-5 max-w-2xl space-y-4 border border-[var(--ax-border)]">
+    <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-5 max-w-2xl space-y-4 shadow-xl">
       <div>
-        <div className="font-semibold text-sm text-green">
+        <div className="font-heading font-extrabold text-sm text-emerald-400">
           بيانات التحويل البنكي السعودي والرسوم لإحالتك ({refCode || "—"})
         </div>
-        <p className="text-xs text-[var(--ax-text3)] mt-1">
+        <p className="text-xs text-[#8A95AA] mt-1">
           تظهر هذه البيانات فقط للمستخدمين المسجلين تحت رابط إحالتك عند اختيار SAR.
         </p>
       </div>
@@ -1216,7 +2201,7 @@ function SubAdminSarBankPanel({ banksList, refCode }) {
         disabled={busy}
         onClick={save}
         data-testid="my-sar-save"
-        className="px-6 py-2.5 rounded-xl bg-[var(--ax-green)] text-[#041016] font-bold disabled:opacity-60"
+        className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-500 text-[#05120D] font-extrabold text-sm disabled:opacity-60"
       >
         {busy ? "جارٍ الحفظ…" : "حفظ إعدادات SAR لإحالتي"}
       </button>
@@ -1224,7 +2209,10 @@ function SubAdminSarBankPanel({ banksList, refCode }) {
   );
 }
 
-function SettingsPanel({ settings, adminMode, banksList, onSaved }) {
+/* ============================================================================
+ * SETTINGS PANEL
+ * ============================================================================ */
+function SettingsPanel({ settings, adminMode, banksList, accentBgSolid, onSaved }) {
   const [fee, setFee] = useState(settings.verification_fee_amount ?? "");
   const [cur, setCur] = useState(settings.verification_currency || "USDT");
   const [msg, setMsg] = useState(settings.verification_message || "");
@@ -1285,8 +2273,10 @@ function SettingsPanel({ settings, adminMode, banksList, onSaved }) {
     <div className="grid lg:grid-cols-2 gap-4">
       {!isSarMode ? (
         <>
-          <div className="panel p-5 space-y-3 border border-[var(--ax-border)]">
-            <div className="font-semibold text-sm">رسوم التحرير الافتراضية (Crypto)</div>
+          <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-5 space-y-4 shadow-xl">
+            <div className="font-heading font-extrabold text-sm text-[#F7C948]">
+              رسوم التحرير الافتراضية (Crypto)
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <Field label="المبلغ">
                 <input
@@ -1314,15 +2304,15 @@ function SettingsPanel({ settings, adminMode, banksList, onSaved }) {
                 className={inputCls}
               />
             </Field>
-            <div className="mt-2 rounded-lg bg-[var(--ax-s2)] p-3">
-              <label className="flex items-center justify-between cursor-pointer">
-                <span className="text-sm font-medium">التحقق التلقائي من الإيداع</span>
+            <div className="rounded-xl bg-[#0B0F18] border border-white/[0.07] p-3.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-white">التحقق التلقائي من الإيداع</span>
                 <button
                   type="button"
                   onClick={() => setAutoEnabled((v) => !v)}
                   data-testid="settings-auto-verify-toggle"
                   className={`relative w-11 h-6 rounded-full transition-colors ${
-                    autoEnabled ? "bg-[var(--ax-cyan)]" : "bg-[var(--ax-s3)]"
+                    autoEnabled ? "bg-[#F5B900]" : "bg-[#222B3E]"
                   }`}
                 >
                   <span
@@ -1331,8 +2321,8 @@ function SettingsPanel({ settings, adminMode, banksList, onSaved }) {
                     }`}
                   />
                 </button>
-              </label>
-              <p className="text-[11px] text-[var(--ax-text3)] mt-2">
+              </div>
+              <p className="text-[11px] text-[#7D89A1]">
                 عند التفعيل يتم قبول طلبات الرسوم وتفعيل الحساب تلقائياً بعد المهلة المحددة.
               </p>
               {autoEnabled && (
@@ -1347,9 +2337,11 @@ function SettingsPanel({ settings, adminMode, banksList, onSaved }) {
               )}
             </div>
           </div>
-          <div className="panel p-5 space-y-3 border border-[var(--ax-border)]">
-            <div className="font-semibold text-sm">عناوين المحافظ حسب الشبكة</div>
-            <div className="space-y-2 max-h-[360px] overflow-auto pl-1">
+          <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-5 space-y-3 shadow-xl">
+            <div className="font-heading font-extrabold text-sm text-[#F7C948]">
+              عناوين المحافظ حسب الشبكة
+            </div>
+            <div className="space-y-3 max-h-[400px] overflow-auto pl-1">
               {list.map((n) => (
                 <Field key={n.id} label={n.name}>
                   <input
@@ -1366,8 +2358,10 @@ function SettingsPanel({ settings, adminMode, banksList, onSaved }) {
         </>
       ) : (
         <>
-          <div className="panel p-5 space-y-3 border border-[var(--ax-border)]">
-            <div className="font-semibold text-sm text-green">رسوم والرسالة التوضيحية (SAR)</div>
+          <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-5 space-y-4 shadow-xl">
+            <div className="font-heading font-extrabold text-sm text-emerald-400">
+              رسوم والرسالة التوضيحية (SAR)
+            </div>
             <Field label="مبلغ الرسوم (SAR)">
               <input
                 value={sarFee}
@@ -1386,8 +2380,10 @@ function SettingsPanel({ settings, adminMode, banksList, onSaved }) {
               />
             </Field>
           </div>
-          <div className="panel p-5 space-y-3 border border-[var(--ax-border)]">
-            <div className="font-semibold text-sm text-green">بيانات البنك السعودي الافتراضي</div>
+          <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-5 space-y-3 shadow-xl">
+            <div className="font-heading font-extrabold text-sm text-emerald-400">
+              بيانات البنك السعودي الافتراضي
+            </div>
             <SaudiBankForm
               value={sarBank}
               onChange={setSarBank}
@@ -1404,18 +2400,19 @@ function SettingsPanel({ settings, adminMode, banksList, onSaved }) {
           onClick={save}
           disabled={busy}
           data-testid="settings-save"
-          className={`px-6 py-2.5 rounded-xl font-bold disabled:opacity-60 ${
-            isSarMode ? "bg-[var(--ax-green)] text-[#041016]" : "btn-cyan"
-          }`}
+          className={`px-7 py-3 rounded-xl font-extrabold text-sm shadow-lg disabled:opacity-60 ${accentBgSolid}`}
         >
-          {busy ? "جارٍ الحفظ…" : "حفظ الإعدادات"}
+          {busy ? "جارٍ الحفظ…" : "حفظ الإعدادات العامة"}
         </button>
       </div>
     </div>
   );
 }
 
-function BroadcastPanel() {
+/* ============================================================================
+ * BROADCAST PANEL
+ * ============================================================================ */
+function BroadcastPanel({ accentBgSolid }) {
   const [ntype, setNtype] = useState("market");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1428,7 +2425,7 @@ function BroadcastPanel() {
     setBusy(true);
     try {
       await api.post("/admin/notifications", { ntype, message: message.trim() });
-      toast.success("تم بث الإشعار");
+      toast.success("تم بث الإشعار لجميع المستخدمين");
       setMessage("");
     } catch (e) {
       toast.error(apiErr(e?.response?.data?.detail || e?.message));
@@ -1438,7 +2435,8 @@ function BroadcastPanel() {
   };
 
   return (
-    <div className="panel p-5 max-w-xl space-y-3 border border-[var(--ax-border)]">
+    <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-5 max-w-xl space-y-4 shadow-xl">
+      <div className="font-heading font-extrabold text-sm text-white">بث إشعار فوري للمنصة</div>
       <Field label="نوع الإشعار">
         <select
           value={ntype}
@@ -1452,7 +2450,7 @@ function BroadcastPanel() {
           <option value="system">إشعار نظام</option>
         </select>
       </Field>
-      <Field label="النص">
+      <Field label="نص الإشعار">
         <textarea
           value={message}
           onChange={(e) => setMessage(e.target.value)}
@@ -1467,14 +2465,17 @@ function BroadcastPanel() {
         onClick={send}
         disabled={busy}
         data-testid="broadcast-send"
-        className="px-6 py-2.5 rounded-xl btn-cyan font-semibold disabled:opacity-60"
+        className={`px-6 py-2.5 rounded-xl font-extrabold text-sm disabled:opacity-60 ${accentBgSolid}`}
       >
-        {busy ? "جارٍ البث…" : "بث الإشعار"}
+        {busy ? "جارٍ البث…" : "بث الإشعار الآن"}
       </button>
     </div>
   );
 }
 
+/* ============================================================================
+ * EXECUTIVE USER MANAGEMENT DRAWER
+ * ============================================================================ */
 function UserDrawer({
   u,
   settings,
@@ -1482,6 +2483,7 @@ function UserDrawer({
   banksList,
   isSuperAdmin,
   onCopyRef,
+  onRequestDelete,
   onClose,
   onSaved,
 }) {
@@ -1585,8 +2587,7 @@ function UserDrawer({
           add_balance_amount: amt,
           add_balance_network: addNet,
         };
-    const typeLabel =
-      addBalanceType === "withdrawable" ? "أرباح قابلة للسحب" : "رصيد تداول";
+    const typeLabel = addBalanceType === "withdrawable" ? "أرباح قابلة للسحب" : "رصيد تداول";
     const noteMsg = isSuperAdmin
       ? `تم إيداع ${amt} ${curCode} (${typeLabel}) وإصدار إيصال الإيداع للمستخدم`
       : `تم إيداع ${amt} ${curCode} وإصدار إيصال الإيداع للمستخدم`;
@@ -1694,615 +2695,657 @@ function UserDrawer({
   const referralUrl = u.referral_code
     ? `${window.location.origin}/register?ref=${encodeURIComponent(u.referral_code)}`
     : "";
+  const initial = (u.name || u.email || "U").trim().charAt(0).toUpperCase();
 
   return (
-    <div className="fixed inset-0 z-40 flex" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/65" />
+    <div className="fixed inset-0 z-50 flex" onClick={onClose}>
+      <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" />
       <div
-        className="relative mr-auto w-full max-w-md h-full bg-[var(--ax-s1)] border-l border-[var(--ax-border)] overflow-auto p-5"
+        className="relative mr-auto w-full max-w-[460px] h-full bg-[#0D121D] border-r border-white/10 overflow-y-auto shadow-2xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
         data-testid="user-drawer"
       >
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <div className="font-heading font-bold">{u.name || u.email}</div>
-            <div className="text-xs text-[var(--ax-text3)]">{u.email}</div>
+        {/* Sticky Drawer Header */}
+        <div className="sticky top-0 z-20 bg-[#0D121D]/95 backdrop-blur-md border-b border-white/[0.08] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F7C948] to-[#B45309] text-[#090D16] font-heading font-black flex items-center justify-center shrink-0">
+                {initial}
+              </div>
+              <div className="min-w-0">
+                <div className="font-heading font-extrabold text-sm text-white truncate">
+                  {u.name || u.email}
+                </div>
+                <div className="text-xs text-[#8A95AA] truncate">{u.email}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-[#9AA4B8] shrink-0"
+            >
+              <X size={18} />
+            </button>
           </div>
-          <button type="button" onClick={onClose} className="p-2 hover:bg-[var(--ax-s2)] rounded-lg">
-            <X size={18} />
-          </button>
+
+          <div
+            className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#080B12] border border-white/[0.08]"
+            data-testid="user-drawer-tabs"
+          >
+            <button
+              type="button"
+              onClick={() => setUserTab("crypto")}
+              data-testid="user-tab-crypto"
+              className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                userTab === "crypto"
+                  ? "bg-gradient-to-r from-[#F7C948] to-[#E5A900] text-[#090D16] shadow-sm"
+                  : "text-[#8A95AA] hover:text-white"
+              }`}
+            >
+              <Coins size={14} /> كريبتو
+            </button>
+            <button
+              type="button"
+              onClick={() => setUserTab("bank")}
+              data-testid="user-tab-bank"
+              className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                userTab === "bank"
+                  ? "bg-gradient-to-r from-emerald-400 to-teal-500 text-[#05120D] shadow-sm"
+                  : "text-[#8A95AA] hover:text-white"
+              }`}
+            >
+              <Landmark size={14} /> بنكي (SAR)
+            </button>
+          </div>
         </div>
 
-        <div
-          className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] mb-5"
-          data-testid="user-drawer-tabs"
-        >
-          <button
-            type="button"
-            onClick={() => setUserTab("crypto")}
-            data-testid="user-tab-crypto"
-            className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
-              userTab === "crypto"
-                ? "btn-cyan text-[#041016]"
-                : "text-[var(--ax-text2)] hover:text-white"
-            }`}
-          >
-            <Coins size={14} /> كريبتو
-          </button>
-          <button
-            type="button"
-            onClick={() => setUserTab("bank")}
-            data-testid="user-tab-bank"
-            className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
-              userTab === "bank"
-                ? "bg-[var(--ax-green)] text-[#041016]"
-                : "text-[var(--ax-text2)] hover:text-white"
-            }`}
-          >
-            <Landmark size={14} /> بنكي
-          </button>
-        </div>
-
-        {userTab === "crypto" ? (
-          <>
-            {isSuperAdmin && (
-              <Section title="نافذة الرصيد القابل للسحب للمستخدم">
-                <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 border border-[var(--ax-border)] flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-bold flex items-center gap-1.5 text-cyan">
-                      <Wallet size={14} /> إظهار نافذة «رصيد قابل للسحب» للمستخدم
+        {/* Drawer Body */}
+        <div className="p-4 space-y-4">
+          {userTab === "crypto" ? (
+            <>
+              {/* Quick Controls Card */}
+              <Section title="الصلاحيات والتحكم السريع">
+                <div className="space-y-2.5">
+                  {isSuperAdmin && (
+                    <div className="rounded-xl bg-[#090D16] p-3.5 border border-white/[0.07] flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-bold flex items-center gap-1.5 text-[#F7C948]">
+                          <Wallet size={14} /> إظهار نافذة «رصيد قابل للسحب»
+                        </div>
+                        <div className="text-[11px] text-[#7D89A1] mt-0.5 leading-relaxed">
+                          عند التفعيل تظهر للمستخدم نافذة الأرباح القابلة للسحب وزر سحب الأرباح
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        data-testid="drawer-withdrawable-display-toggle"
+                        onClick={async () => {
+                          const nextVal = !withdrawableDisplay;
+                          setWithdrawableDisplay(nextVal);
+                          const updated = await patch(
+                            { withdrawable_display_enabled: nextVal },
+                            nextVal
+                              ? "تم تفعيل ظهور نافذة الرصيد القابل للسحب للمستخدم"
+                              : "تم إخفاء نافذة الرصيد القابل للسحب عن المستخدم",
+                            { withdrawable_display_enabled: nextVal }
+                          );
+                          if (updated && typeof updated.withdrawable_display_enabled === "boolean") {
+                            setWithdrawableDisplay(updated.withdrawable_display_enabled);
+                          }
+                        }}
+                        className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
+                          withdrawableDisplay ? "bg-[#F5B900]" : "bg-[#222B3E]"
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
+                            withdrawableDisplay ? "left-0.5" : "left-[26px]"
+                          }`}
+                        />
+                      </button>
                     </div>
-                    <div className="text-[11px] text-[var(--ax-text3)] mt-0.5">
-                      عند الإيقاف لا يظهر للمستخدم وجود رصيد قابل للسحب في المنصة؛ وعند التفعيل تظهر له نافذة الأرباح القابلة للسحب وزر سحب الأرباح
+                  )}
+
+                  <div className="rounded-xl bg-[#090D16] p-3.5 border border-white/[0.07] flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold flex items-center gap-1.5 text-emerald-400">
+                        <ArrowLeftRight size={14} /> تفعيل زر التبديل (USDT ↔ SAR)
+                      </div>
+                      <div className="text-[11px] text-[#7D89A1] mt-0.5 leading-relaxed">
+                        يسمح للمستخدم بتحويل عرض المنصة والأسعار والعقود بين USDT و SAR
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      data-testid="drawer-currency-switch-toggle"
+                      onClick={async () => {
+                        const nextVal = !currencySwitch;
+                        setCurrencySwitch(nextVal);
+                        const updated = await patch(
+                          { currency_switch_enabled: nextVal },
+                          nextVal ? "تم تفعيل زر التبديل للمستخدم" : "تم إيقاف زر التبديل للمستخدم",
+                          { currency_switch_enabled: nextVal }
+                        );
+                        if (updated && typeof updated.currency_switch_enabled === "boolean") {
+                          setCurrencySwitch(updated.currency_switch_enabled);
+                        }
+                      }}
+                      className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
+                        currencySwitch ? "bg-emerald-500" : "bg-[#222B3E]"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
+                          currencySwitch ? "left-0.5" : "left-[26px]"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+              </Section>
+
+              {/* Balance & Deposit Issuance Card */}
+              <Section
+                title={
+                  isSuperAdmin ? "إضافة وإدارة الرصيد (يصدر إيصال إيداع تلقائياً)" : "إدارة وتصفير الرصيد"
+                }
+              >
+                {isSuperAdmin && (
+                  <div className="grid grid-cols-2 gap-2.5 mb-3">
+                    <Field label="نوع الرصيد المضاف">
+                      <select
+                        value={addBalanceType}
+                        onChange={(e) => setAddBalanceType(e.target.value)}
+                        className={inputCls}
+                      >
+                        <option value="trading">رصيد تداول (غير قابل للسحب)</option>
+                        <option value="withdrawable">أرباح قابلة للسحب</option>
+                      </select>
+                    </Field>
+                    <Field label="المحفظة المستهدفة">
+                      <select
+                        value={addBalanceWallet}
+                        onChange={(e) => setAddBalanceWallet(e.target.value)}
+                        className={inputCls}
+                      >
+                        <option value="spot">الفوري (Spot)</option>
+                        <option value="futures">العقود الآجلة (Futures)</option>
+                      </select>
+                    </Field>
+                  </div>
+                )}
+
+                <div className="mb-3">
+                  <Field label="شبكة إيصال الإيداع">
+                    <select
+                      value={addNet}
+                      onChange={(e) => setAddNet(e.target.value)}
+                      className={inputCls}
+                    >
+                      {networksList.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+
+                <div className="grid grid-cols-[90px_1fr_auto] gap-2 items-end">
+                  <Field label="العملة">
+                    <input
+                      value={addCur}
+                      onChange={(e) => setAddCur(e.target.value.toUpperCase())}
+                      data-testid="drawer-add-currency"
+                      className={`${inputCls} mono text-center font-bold`}
+                    />
+                  </Field>
+                  <Field label="المبلغ">
+                    <input
+                      value={addAmt}
+                      onChange={(e) => setAddAmt(e.target.value)}
+                      data-testid="drawer-add-amount"
+                      className={`${inputCls} mono`}
+                      placeholder="0.00"
+                    />
+                  </Field>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleAddBalance}
+                    data-testid="drawer-add-balance-btn"
+                    className="bg-gradient-to-r from-[#F7C948] to-[#E5A900] text-[#090D16] py-2.5 px-3.5 rounded-xl text-xs font-extrabold flex items-center gap-1 shadow-sm disabled:opacity-60"
+                  >
+                    <PlusCircle size={14} /> إضافة
+                  </button>
+                </div>
+
+                <div className="flex gap-1.5 mt-2.5">
+                  {[100, 500, 1000, 5000].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setAddAmt(String(preset))}
+                      className="px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-[#F5B900]/20 border border-white/10 text-xs mono font-bold text-[#F7C948] transition"
+                    >
+                      +{preset}
+                    </button>
+                  ))}
+                </div>
+
+                {isSuperAdmin && (
+                  <div className="grid grid-cols-[1fr_auto] gap-2 items-end mt-3.5 pt-3.5 border-t border-white/[0.06]">
+                    <Field label={`تعيين الأرباح القابلة للسحب (${addCur || "USDT"})`}>
+                      <input
+                        value={setProfitAmt}
+                        onChange={(e) => setSetProfitAmt(e.target.value)}
+                        placeholder="مثال: 0 أو 150"
+                        className={`${inputCls} mono`}
+                      />
+                    </Field>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleSetWithdrawable}
+                      className="py-2.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#05120D] text-xs font-extrabold"
+                    >
+                      حفظ الربح
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex gap-2 mt-3.5 flex-wrap">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleResetCurrency}
+                    data-testid="drawer-reset-currency-btn"
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/12 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1.5"
+                  >
+                    <RotateCcw size={13} /> تصفير {addCur || "USDT"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleResetAllBalances}
+                    data-testid="drawer-reset-all-btn"
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-500/12 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center gap-1.5"
+                  >
+                    <RotateCcw size={13} /> تصفير جميع الأرصدة
+                  </button>
+                </div>
+
+                {isSuperAdmin ? (
+                  <div className="rounded-xl bg-[#090D16] border border-white/[0.07] p-3 mt-3 space-y-1.5 text-[11px]">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[#7D89A1]">إجمالي الرصيد:</span>
+                      <span dir="ltr" className="mono text-white break-all">{JSON.stringify(u.balances || {})}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-amber-400">رصيد التداول:</span>
+                      <span dir="ltr" className="mono text-[#CBD5E1] break-all">{JSON.stringify(u.trading_balances || {})}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-emerald-400 font-bold">أرباح قابلة للسحب:</span>
+                      <span dir="ltr" className="mono text-emerald-400 font-bold break-all">
+                        {JSON.stringify(u.withdrawable_balances || {})}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-xs text-[#8A95AA] mt-2.5">
+                    الرصيد الحالي: <span dir="ltr" className="mono text-white">{JSON.stringify(u.balances || {})}</span>
+                  </div>
+                )}
+              </Section>
+
+              {/* Release Fee Settings */}
+              <Section title="رسوم التحرير الخاصة بهذا المستخدم">
+                <div className="rounded-xl bg-[#090D16] p-3.5 border border-white/[0.07] flex items-center justify-between gap-3 mb-3">
+                  <div>
+                    <div className="text-xs font-bold text-[#F7C948]">
+                      تفعيل صفحة رسوم التحرير
+                    </div>
+                    <div className="text-[11px] text-[#7D89A1] mt-0.5">
+                      تظهر للمستخدم عند الضغط على سحب بشكل مستقل
                     </div>
                   </div>
                   <button
                     type="button"
                     disabled={busy}
-                    data-testid="drawer-withdrawable-display-toggle"
+                    data-testid="drawer-release-fee-toggle"
                     onClick={async () => {
-                      const nextVal = !withdrawableDisplay;
-                      setWithdrawableDisplay(nextVal);
+                      const nextVal = !releaseFee;
+                      setReleaseFee(nextVal);
                       const updated = await patch(
-                        { withdrawable_display_enabled: nextVal },
-                        nextVal
-                          ? "تم تفعيل ظهور نافذة الرصيد القابل للسحب للمستخدم"
-                          : "تم إخفاء نافذة الرصيد القابل للسحب عن المستخدم",
-                        { withdrawable_display_enabled: nextVal }
+                        {
+                          release_fee_enabled: nextVal,
+                          withdrawal_fee_enabled: nextVal,
+                        },
+                        nextVal ? "تم تفعيل رسوم التحرير لهذا المستخدم" : "تم إيقاف رسوم التحرير لهذا المستخدم",
+                        {
+                          release_fee_enabled: nextVal,
+                          withdrawal_fee_enabled: nextVal,
+                        }
                       );
-                      if (updated && typeof updated.withdrawable_display_enabled === "boolean") {
-                        setWithdrawableDisplay(updated.withdrawable_display_enabled);
+                      if (updated) {
+                        const val = updated.release_fee_enabled ?? updated.withdrawal_fee_enabled;
+                        if (typeof val === "boolean") setReleaseFee(val);
                       }
                     }}
                     className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
-                      withdrawableDisplay ? "bg-[var(--ax-cyan)]" : "bg-[var(--ax-s3)]"
+                      releaseFee ? "bg-[#F5B900]" : "bg-[#222B3E]"
                     }`}
                   >
                     <span
                       className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
-                        withdrawableDisplay ? "left-0.5" : "left-[26px]"
+                        releaseFee ? "left-0.5" : "left-[26px]"
                       }`}
                     />
                   </button>
                 </div>
-              </Section>
-            )}
 
-            <Section title="زر التبديل في صفحة الأصول (USDT ↔ SAR)">
-              <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 border border-[var(--ax-border)] flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-bold flex items-center gap-1.5 text-green">
-                    <ArrowLeftRight size={14} /> تفعيل زر «تبديل» للمستخدم
-                  </div>
-                  <div className="text-[11px] text-[var(--ax-text3)] mt-0.5">
-                    عند التفعيل يظهر زر «تبديل» في صفحة الأصول لتحويل المنصة والأسعار والعقود بين USDT و SAR
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  data-testid="drawer-currency-switch-toggle"
-                  onClick={async () => {
-                    const nextVal = !currencySwitch;
-                    setCurrencySwitch(nextVal);
-                    const updated = await patch(
-                      { currency_switch_enabled: nextVal },
-                      nextVal ? "تم تفعيل زر التبديل للمستخدم" : "تم إيقاف زر التبديل للمستخدم",
-                      { currency_switch_enabled: nextVal }
-                    );
-                    if (updated && typeof updated.currency_switch_enabled === "boolean") {
-                      setCurrencySwitch(updated.currency_switch_enabled);
-                    }
-                  }}
-                  className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
-                    currencySwitch ? "bg-[var(--ax-green)]" : "bg-[var(--ax-s3)]"
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
-                      currencySwitch ? "left-0.5" : "left-[26px]"
-                    }`}
-                  />
-                </button>
-              </div>
-            </Section>
-
-            <Section title="رسوم التحرير الخاصة بهذا المستخدم">
-              <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 border border-[var(--ax-border)] flex items-center justify-between gap-3 mb-3">
-                <div>
-                  <div className="text-xs font-bold text-[var(--ax-amber)]">
-                    تفعيل صفحة رسوم التحرير لهذا المستخدم
-                  </div>
-                  <div className="text-[11px] text-[var(--ax-text3)] mt-0.5">
-                    تظهر للمستخدم عند الضغط على سحب بشكل مستقل لكل مستخدم
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  data-testid="drawer-release-fee-toggle"
-                  onClick={async () => {
-                    const nextVal = !releaseFee;
-                    setReleaseFee(nextVal);
-                    const updated = await patch(
-                      {
-                        release_fee_enabled: nextVal,
-                        withdrawal_fee_enabled: nextVal,
-                      },
-                      nextVal ? "تم تفعيل رسوم التحرير لهذا المستخدم" : "تم إيقاف رسوم التحرير لهذا المستخدم",
-                      {
-                        release_fee_enabled: nextVal,
-                        withdrawal_fee_enabled: nextVal,
-                      }
-                    );
-                    if (updated) {
-                      const val = updated.release_fee_enabled ?? updated.withdrawal_fee_enabled;
-                      if (typeof val === "boolean") setReleaseFee(val);
-                    }
-                  }}
-                  className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
-                    releaseFee ? "bg-[var(--ax-amber)]" : "bg-[var(--ax-s3)]"
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
-                      releaseFee ? "left-0.5" : "left-[26px]"
-                    }`}
-                  />
-                </button>
-              </div>
-
-              <Field label="المبلغ (اتركه فارغاً لاستخدام الافتراضي)">
-                <input
-                  value={fee}
-                  onChange={(e) => setFee(e.target.value)}
-                  data-testid="drawer-fee"
-                  placeholder={`${settings?.verification_fee_amount ?? 0} (افتراضي)`}
-                  className={inputCls}
-                />
-              </Field>
-              <Field label="الرسالة التوضيحية لرسوم التحرير">
-                <textarea
-                  value={msg}
-                  onChange={(e) => setMsg(e.target.value)}
-                  rows={3}
-                  data-testid="drawer-message"
-                  placeholder="اتركها فارغة للرسالة الافتراضية"
-                  className={inputCls}
-                />
-              </Field>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  const parsed = fee === "" ? null : parseFloat(fee);
-                  if (parsed !== null && Number.isNaN(parsed)) {
-                    toast.error("أدخل مبلغاً صحيحاً");
-                    return;
-                  }
-                  patch(
-                    {
-                      verification_fee_amount: parsed,
-                      verification_message: msg || null,
-                    },
-                    "تم حفظ إعدادات رسوم التحرير للمستخدم",
-                    {
-                      verification_fee_amount: parsed,
-                      verification_message: msg || null,
-                    }
-                  );
-                }}
-                data-testid="drawer-save-fee"
-                className="mt-2 py-2 px-4 rounded-lg btn-cyan text-sm font-semibold"
-              >
-                حفظ رسوم التحرير والرسالة
-              </button>
-            </Section>
-
-            <Section title="رابط وإحالات المستخدم">
-              <div className="rounded-lg bg-[var(--ax-s2)] p-3 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--ax-text3)]">كود الإحالة:</span>
-                  <span className="mono text-cyan font-semibold">{u.referral_code || "—"}</span>
-                </div>
-                {referralUrl && (
-                  <div className="mono text-[11px] text-[var(--ax-text2)] break-all bg-[var(--ax-s1)] rounded p-2">
-                    {referralUrl}
-                  </div>
-                )}
-                {u.referred_by && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-[var(--ax-text3)]">مسجل عبر إحالة:</span>
-                    <span className="mono text-[var(--ax-text2)]">{u.referred_by}</span>
-                  </div>
-                )}
-                <div className="flex gap-2">
+                <div className="space-y-3">
+                  <Field label="المبلغ (اتركه فارغاً للافتراضي)">
+                    <input
+                      value={fee}
+                      onChange={(e) => setFee(e.target.value)}
+                      data-testid="drawer-fee"
+                      placeholder={`${settings?.verification_fee_amount ?? 0} (افتراضي)`}
+                      className={inputCls}
+                    />
+                  </Field>
+                  <Field label="الرسالة التوضيحية لرسوم التحرير">
+                    <textarea
+                      value={msg}
+                      onChange={(e) => setMsg(e.target.value)}
+                      rows={3}
+                      data-testid="drawer-message"
+                      placeholder="اتركها فارغة للرسالة الافتراضية"
+                      className={inputCls}
+                    />
+                  </Field>
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={handleGenerateRef}
-                    className="flex-1 py-1.5 px-3 rounded-lg bg-[var(--ax-s3)] text-cyan text-xs font-semibold flex items-center justify-center gap-1.5"
+                    onClick={() => {
+                      const parsed = fee === "" ? null : parseFloat(fee);
+                      if (parsed !== null && Number.isNaN(parsed)) {
+                        toast.error("أدخل مبلغاً صحيحاً");
+                        return;
+                      }
+                      patch(
+                        {
+                          verification_fee_amount: parsed,
+                          verification_message: msg || null,
+                        },
+                        "تم حفظ إعدادات رسوم التحرير للمستخدم",
+                        {
+                          verification_fee_amount: parsed,
+                          verification_message: msg || null,
+                        }
+                      );
+                    }}
+                    data-testid="drawer-save-fee"
+                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#F7C948] to-[#E5A900] text-[#090D16] text-xs font-extrabold"
                   >
-                    <RefreshCw size={13} /> {u.referral_code ? "توليد كود جديد" : "توليد رابط إحالة"}
+                    حفظ رسوم التحرير والرسالة
                   </button>
-                  {u.referral_code && (
+                </div>
+              </Section>
+
+              {/* Referral & Sub-Admin Role */}
+              <Section title="الإحالة وصلاحية الأدمن الفرعي">
+                <div className="rounded-xl bg-[#090D16] border border-white/[0.07] p-3.5 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#7D89A1]">كود الإحالة:</span>
+                    <span className="mono text-[#F7C948] font-black">{u.referral_code || "—"}</span>
+                  </div>
+                  {referralUrl && (
+                    <div dir="ltr" className="mono text-[10.5px] text-[#9AA4B8] break-all bg-[#111622] rounded-lg p-2">
+                      {referralUrl}
+                    </div>
+                  )}
+                  {u.referred_by && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#7D89A1]">مسجل عبر إحالة:</span>
+                      <span className="mono text-white font-bold">{u.referred_by}</span>
+                    </div>
+                  )}
+                  <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={() => onCopyRef(u.referral_code)}
-                      className="flex-1 py-1.5 px-3 rounded-lg bg-[var(--ax-s3)] text-xs font-semibold flex items-center justify-center gap-1.5"
+                      disabled={busy}
+                      onClick={handleGenerateRef}
+                      className="flex-1 py-2 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-[#F7C948] text-xs font-bold flex items-center justify-center gap-1.5"
                     >
-                      <Copy size={13} /> نسخ الرابط
+                      <RefreshCw size={13} /> {u.referral_code ? "توليد جديد" : "توليد رابط"}
                     </button>
-                  )}
-                </div>
-              </div>
-
-              {isSuperAdmin && u.role !== "admin" && (
-                <div className="mt-3 rounded-lg bg-[var(--ax-s2)] p-3 flex items-center justify-between">
-                  <div>
-                    <div className="text-xs font-semibold flex items-center gap-1.5">
-                      <UserCog size={14} className="text-cyan" /> صلاحية الأدمن الفرعي
-                    </div>
-                    <div className="text-[11px] text-[var(--ax-text3)]">
-                      يتحكم بالمستخدمين تحت رابط إحالته فقط
-                    </div>
+                    {u.referral_code && (
+                      <button
+                        type="button"
+                        onClick={() => onCopyRef(u.referral_code)}
+                        className="flex-1 py-2 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                      >
+                        <Copy size={13} /> نسخ الرابط
+                      </button>
+                    )}
                   </div>
+                </div>
+
+                {isSuperAdmin && u.role !== "admin" && (
+                  <div className="mt-3 rounded-xl bg-[#090D16] border border-white/[0.07] p-3.5 flex items-center justify-between">
+                    <div>
+                      <div className="text-xs font-bold flex items-center gap-1.5 text-white">
+                        <UserCog size={14} className="text-[#F5B900]" /> صلاحية الأدمن الفرعي
+                      </div>
+                      <div className="text-[11px] text-[#7D89A1] mt-0.5">
+                        يتحكم بالمستخدمين تحت رابط إحالته فقط
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        const nextVal = !isSubAdmin;
+                        setIsSubAdmin(nextVal);
+                        const updated = await patch(
+                          { sub_admin_enabled: nextVal },
+                          nextVal ? "تم تفعيل صلاحية الأدمن الفرعي للمستخدم" : "تم إلغاء صلاحية الأدمن الفرعي",
+                          { role: nextVal ? "sub_admin" : "user" }
+                        );
+                        if (updated && updated.role) {
+                          setIsSubAdmin(updated.role === "sub_admin");
+                        }
+                      }}
+                      className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
+                        isSubAdmin ? "bg-[#F5B900]" : "bg-[#222B3E]"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
+                          isSubAdmin ? "left-0.5" : "left-[26px]"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                )}
+              </Section>
+
+              {/* Custom Deposit Wallets */}
+              <Section title="عناوين الإيداع الخاصة بالمستخدم (Crypto)">
+                <div className="space-y-2.5">
+                  {networksList.map((n) => (
+                    <Field key={n.id} label={n.name}>
+                      <input
+                        value={wallets[n.id] || ""}
+                        onChange={(e) => setWallets({ ...wallets, [n.id]: e.target.value })}
+                        data-testid={`drawer-wallet-${n.id}`}
+                        placeholder="اتركه فارغاً للعنوان الافتراضي أو عنوان الإحالة"
+                        className={`${inputCls} mono text-xs`}
+                      />
+                    </Field>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    const cleaned = Object.fromEntries(
+                      Object.entries(wallets)
+                        .filter(([, v]) => v && String(v).trim())
+                        .map(([k, v]) => [String(k).trim().toUpperCase(), String(v).trim()])
+                    );
+                    const updated = await patch(
+                      { wallet_addresses: cleaned },
+                      "تم حفظ العناوين",
+                      { wallet_addresses: cleaned }
+                    );
+                    if (updated) {
+                      setWallets({ ...(updated.wallet_addresses || cleaned) });
+                    }
+                  }}
+                  data-testid="drawer-save-wallets"
+                  className="mt-3 w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#F7C948] to-[#E5A900] text-[#090D16] text-xs font-extrabold"
+                >
+                  حفظ عناوين الإيداع
+                </button>
+              </Section>
+
+              {/* Account Status */}
+              <Section title="حالة الحساب والأمان">
+                <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     disabled={busy}
                     onClick={async () => {
-                      const nextVal = !isSubAdmin;
-                      setIsSubAdmin(nextVal);
+                      const nextVal = !frozen;
+                      setFrozen(nextVal);
                       const updated = await patch(
-                        { sub_admin_enabled: nextVal },
-                        nextVal ? "تم تفعيل صلاحية الأدمن الفرعي للمستخدم" : "تم إلغاء صلاحية الأدمن الفرعي",
-                        { role: nextVal ? "sub_admin" : "user" }
+                        { frozen: nextVal },
+                        "تم تحديث حالة التجميد",
+                        { frozen: nextVal }
                       );
-                      if (updated && updated.role) {
-                        setIsSubAdmin(updated.role === "sub_admin");
-                      }
+                      if (updated && typeof updated.frozen === "boolean") setFrozen(updated.frozen);
                     }}
-                    className={`relative w-11 h-6 rounded-full transition-colors ${
-                      isSubAdmin ? "bg-[var(--ax-cyan)]" : "bg-[var(--ax-s3)]"
+                    data-testid="drawer-freeze"
+                    className={`py-2.5 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 ${
+                      frozen
+                        ? "bg-emerald-500 text-[#05120D]"
+                        : "bg-rose-500/15 border border-rose-500/40 text-rose-400"
+                    }`}
+                  >
+                    <Lock size={14} /> {frozen ? "إلغاء التجميد" : "تجميد الحساب"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const nextVal = !verified;
+                      setVerified(nextVal);
+                      const updated = await patch(
+                        { is_verified: nextVal },
+                        "تم تحديث حالة التفعيل",
+                        { is_verified: nextVal }
+                      );
+                      if (updated && typeof updated.is_verified === "boolean") setVerified(updated.is_verified);
+                    }}
+                    data-testid="drawer-verify"
+                    className="py-2.5 px-4 rounded-xl text-xs font-extrabold bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-white"
+                  >
+                    {verified ? "إلغاء التفعيل" : "تفعيل الحساب"}
+                  </button>
+                </div>
+
+                {isSuperAdmin && u.role !== "admin" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onRequestDelete && onRequestDelete(u)}
+                    data-testid="drawer-delete-user-btn"
+                    className="w-full py-2.5 px-4 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/45 text-rose-400 text-xs font-extrabold flex items-center justify-center gap-2 transition"
+                  >
+                    <Trash2 size={14} /> حذف حساب المستخدم نهائياً
+                  </button>
+                )}
+              </Section>
+            </>
+          ) : (
+            <div className="space-y-4" data-testid="user-drawer-bank-tab">
+              <Section title="تفعيل صفحة رسوم السحب البنكي لهذا المستخدم">
+                <div className="rounded-xl bg-[#090D16] p-3.5 border border-white/[0.07] flex items-center justify-between gap-3 mb-3">
+                  <div>
+                    <div className="text-xs font-bold text-emerald-400">
+                      تفعيل صفحة رسوم السحب البنكي
+                    </div>
+                    <div className="text-[11px] text-[#7D89A1] mt-0.5">
+                      يتم التحكم بها لكل مستخدم على حدة وتظهر عند السحب البنكي
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    data-testid="drawer-bank-fee-toggle"
+                    onClick={handleToggleBankFee}
+                    className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
+                      bankFeeEnabled ? "bg-emerald-500" : "bg-[#222B3E]"
                     }`}
                   >
                     <span
                       className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
-                        isSubAdmin ? "left-0.5" : "left-[22px]"
+                        bankFeeEnabled ? "left-0.5" : "left-[26px]"
                       }`}
                     />
                   </button>
                 </div>
-              )}
-            </Section>
 
-            <Section
-              title={
-                isSuperAdmin ? "إدارة رصيد التداول والأرباح القابلة للسحب" : "إدارة وتصفير الرصيد"
-              }
-            >
-              {isSuperAdmin && (
-                <div className="grid grid-cols-2 gap-2 mb-3">
-                  <Field label="نوع الرصيد المضاف">
-                    <select
-                      value={addBalanceType}
-                      onChange={(e) => setAddBalanceType(e.target.value)}
-                      className={inputCls}
-                    >
-                      <option value="trading">رصيد تداول (غير قابل للسحب)</option>
-                      <option value="withdrawable">أرباح قابلة للسحب</option>
-                    </select>
-                  </Field>
-                  <Field label="المحفظة المستهدفة">
-                    <select
-                      value={addBalanceWallet}
-                      onChange={(e) => setAddBalanceWallet(e.target.value)}
-                      className={inputCls}
-                    >
-                      <option value="spot">الفوري (Spot)</option>
-                      <option value="futures">العقود الآجلة (Futures)</option>
-                    </select>
-                  </Field>
-                </div>
-              )}
-
-              <div className="mb-2.5">
-                <Field label="شبكة إيصال الإيداع (تظهر في سجل وتفاصيل الإيداع)">
-                  <select
-                    value={addNet}
-                    onChange={(e) => setAddNet(e.target.value)}
-                    className={inputCls}
-                  >
-                    {networksList.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              </div>
-
-              <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
-                <Field label="العملة">
-                  <input
-                    value={addCur}
-                    onChange={(e) => setAddCur(e.target.value.toUpperCase())}
-                    data-testid="drawer-add-currency"
-                    className={inputCls}
-                  />
-                </Field>
-                <Field label="المبلغ">
-                  <input
-                    value={addAmt}
-                    onChange={(e) => setAddAmt(e.target.value)}
-                    data-testid="drawer-add-amount"
-                    className={inputCls}
-                    placeholder="0.00"
-                  />
-                </Field>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleAddBalance}
-                  data-testid="drawer-add-balance-btn"
-                  className="btn-cyan py-2 px-3 rounded-lg text-sm font-semibold mb-[1px] flex items-center gap-1"
-                >
-                  <PlusCircle size={14} /> إضافة
-                </button>
-              </div>
-
-              <div className="flex gap-1.5 mt-2">
-                {[100, 500, 1000].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setAddAmt(String(preset))}
-                    className="px-2.5 py-1 rounded bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-xs mono text-cyan"
-                  >
-                    +{preset}
-                  </button>
-                ))}
-              </div>
-
-              {isSuperAdmin && (
-                <div className="grid grid-cols-[1fr_auto] gap-2 items-end mt-3">
-                  <Field label={`تعيين رصيد الأرباح القابل للسحب (${addCur || "USDT"})`}>
+                <div className="space-y-3">
+                  <Field label="مبلغ رسوم السحب البنكي (SAR)">
                     <input
-                      value={setProfitAmt}
-                      onChange={(e) => setSetProfitAmt(e.target.value)}
-                      placeholder="مثال: 0 أو 150"
+                      value={bankFeeAmount}
+                      onChange={(e) => setBankFeeAmount(e.target.value)}
+                      data-testid="drawer-bank-fee-amount"
+                      placeholder={`${settings?.sar_fee_amount ?? settings?.bank_release_fee_amount ?? 0} (افتراضي)`}
                       className={`${inputCls} mono`}
                     />
                   </Field>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleSetWithdrawable}
-                    className="py-2 px-3 rounded-lg bg-[var(--ax-green)] text-[#041016] text-xs font-extrabold mb-[1px]"
-                  >
-                    حفظ الربح
-                  </button>
-                </div>
-              )}
 
-              <div className="flex gap-2 mt-3 flex-wrap">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleResetCurrency}
-                  data-testid="drawer-reset-currency-btn"
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-amber)] border border-[var(--ax-border)] flex items-center gap-1.5"
-                >
-                  <RotateCcw size={13} /> تصفير {addCur || "USDT"}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleResetAllBalances}
-                  data-testid="drawer-reset-all-btn"
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--ax-red)]/15 hover:bg-[var(--ax-red)]/25 text-red border border-[var(--ax-red)]/40 flex items-center gap-1.5"
-                >
-                  <RotateCcw size={13} /> تصفير جميع الأرصدة
-                </button>
-              </div>
-
-              {isSuperAdmin ? (
-                <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3 mt-3 space-y-1.5 text-xs">
-                  <div className="flex justify-between gap-2">
-                    <span className="text-[var(--ax-text3)]">إجمالي الرصيد:</span>
-                    <span className="mono">{JSON.stringify(u.balances || {})}</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-[var(--ax-amber)]">رصيد التداول (غير قابل للسحب):</span>
-                    <span className="mono">{JSON.stringify(u.trading_balances || {})}</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-green font-semibold">أرباح قابلة للسحب:</span>
-                    <span className="mono text-green font-bold">
-                      {JSON.stringify(u.withdrawable_balances || {})}
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div className="text-xs text-[var(--ax-text3)] mt-2">
-                  الرصيد الحالي: <span className="mono">{JSON.stringify(u.balances || {})}</span>
-                </div>
-              )}
-            </Section>
-
-            <Section title="عناوين الإيداع الخاصة بالمستخدم (Crypto)">
-              <div className="space-y-2">
-                {networksList.map((n) => (
-                  <Field key={n.id} label={n.name}>
-                    <input
-                      value={wallets[n.id] || ""}
-                      onChange={(e) => setWallets({ ...wallets, [n.id]: e.target.value })}
-                      data-testid={`drawer-wallet-${n.id}`}
-                      placeholder="اتركه فارغاً للعنوان الافتراضي أو عنوان الإحالة"
-                      className={`${inputCls} mono text-xs`}
+                  <Field label="رسالة رسوم السحب البنكي">
+                    <textarea
+                      value={bankFeeMessage}
+                      onChange={(e) => setBankFeeMessage(e.target.value)}
+                      rows={3}
+                      data-testid="drawer-bank-fee-message"
+                      placeholder="اكتب الرسالة التي تظهر للمستخدم عند رسوم السحب البنكي…"
+                      className={inputCls}
                     />
                   </Field>
-                ))}
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  const cleaned = Object.fromEntries(
-                    Object.entries(wallets)
-                      .filter(([, v]) => v && String(v).trim())
-                      .map(([k, v]) => [String(k).trim().toUpperCase(), String(v).trim()])
-                  );
-                  const updated = await patch(
-                    { wallet_addresses: cleaned },
-                    "تم حفظ العناوين",
-                    { wallet_addresses: cleaned }
-                  );
-                  if (updated) {
-                    setWallets({ ...(updated.wallet_addresses || cleaned) });
-                  }
-                }}
-                data-testid="drawer-save-wallets"
-                className="mt-2 py-2 px-4 rounded-lg btn-cyan text-sm font-semibold"
-              >
-                حفظ العناوين
-              </button>
-            </Section>
-
-            <Section title="حالة الحساب">
-              <div className="flex gap-2 flex-wrap">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    const nextVal = !frozen;
-                    setFrozen(nextVal);
-                    const updated = await patch(
-                      { frozen: nextVal },
-                      "تم تحديث التجميد",
-                      { frozen: nextVal }
-                    );
-                    if (updated && typeof updated.frozen === "boolean") setFrozen(updated.frozen);
-                  }}
-                  data-testid="drawer-freeze"
-                  className={`px-4 py-2 rounded-lg text-sm font-semibold ${
-                    frozen ? "bg-[var(--ax-green)] text-[#041016]" : "bg-[var(--ax-red)] text-white"
-                  }`}
-                >
-                  {frozen ? "إلغاء التجميد" : "تجميد الحساب"}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    const nextVal = !verified;
-                    setVerified(nextVal);
-                    const updated = await patch(
-                      { is_verified: nextVal },
-                      "تم تحديث التفعيل",
-                      { is_verified: nextVal }
-                    );
-                    if (updated && typeof updated.is_verified === "boolean") setVerified(updated.is_verified);
-                  }}
-                  data-testid="drawer-verify"
-                  className="px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--ax-s2)]"
-                >
-                  {verified ? "إلغاء التفعيل" : "تفعيل الحساب"}
-                </button>
-              </div>
-            </Section>
-          </>
-        ) : (
-          <div className="space-y-5" data-testid="user-drawer-bank-tab">
-            <Section title="تفعيل صفحة رسوم السحب البنكي لهذا المستخدم">
-              <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 border border-[var(--ax-border)] flex items-center justify-between gap-3 mb-3">
-                <div>
-                  <div className="text-xs font-bold text-green">
-                    تفعيل صفحة رسوم السحب البنكي
-                  </div>
-                  <div className="text-[11px] text-[var(--ax-text3)] mt-0.5">
-                    يتم التحكم بها لكل مستخدم على حدة وتظهر عند السحب البنكي للمستخدم
-                  </div>
                 </div>
+              </Section>
+
+              <Section title="بيانات الحساب البنكي الخاصة بالمستخدم">
+                <SaudiBankForm
+                  value={userBank}
+                  onChange={setUserBank}
+                  banksList={banksList}
+                  testIdPrefix="drawer-user-bank"
+                />
+
                 <button
                   type="button"
                   disabled={busy}
-                  data-testid="drawer-bank-fee-toggle"
-                  onClick={handleToggleBankFee}
-                  className={`relative w-12 h-6 rounded-full shrink-0 transition-colors ${
-                    bankFeeEnabled ? "bg-[var(--ax-green)]" : "bg-[var(--ax-s3)]"
-                  }`}
+                  onClick={handleSaveBankTab}
+                  data-testid="drawer-save-bank-tab"
+                  className="mt-4 w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-500 text-[#05120D] text-xs font-extrabold disabled:opacity-60"
                 >
-                  <span
-                    className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
-                      bankFeeEnabled ? "left-0.5" : "left-[26px]"
-                    }`}
-                  />
+                  {busy ? "جارٍ الحفظ…" : "حفظ بيانات الحساب البنكي ورسوم السحب"}
                 </button>
-              </div>
-
-              <Field label="مبلغ رسوم السحب البنكي (SAR)">
-                <input
-                  value={bankFeeAmount}
-                  onChange={(e) => setBankFeeAmount(e.target.value)}
-                  data-testid="drawer-bank-fee-amount"
-                  placeholder={`${settings?.sar_fee_amount ?? settings?.bank_release_fee_amount ?? 0} (افتراضي)`}
-                  className={`${inputCls} mono`}
-                />
-              </Field>
-
-              <Field label="رسالة رسوم السحب البنكي">
-                <textarea
-                  value={bankFeeMessage}
-                  onChange={(e) => setBankFeeMessage(e.target.value)}
-                  rows={3}
-                  data-testid="drawer-bank-fee-message"
-                  placeholder="اكتب الرسالة التي تظهر للمستخدم عند رسوم السحب البنكي…"
-                  className={inputCls}
-                />
-              </Field>
-            </Section>
-
-            <Section title="بيانات الحساب البنكي الخاصة بالمستخدم (تظهر عند الإيداع)">
-              <SaudiBankForm
-                value={userBank}
-                onChange={setUserBank}
-                banksList={banksList}
-                testIdPrefix="drawer-user-bank"
-              />
-
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleSaveBankTab}
-                data-testid="drawer-save-bank-tab"
-                className="mt-4 w-full py-2.5 px-4 rounded-xl bg-[var(--ax-green)] text-[#041016] text-sm font-extrabold disabled:opacity-60"
-              >
-                {busy ? "جارٍ الحفظ…" : "حفظ بيانات الحساب البنكي ورسوم السحب"}
-              </button>
-            </Section>
-          </div>
-        )}
+              </Section>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -2310,8 +3353,11 @@ function UserDrawer({
 
 function Section({ title, children }) {
   return (
-    <div className="mb-5 pb-5 border-b border-[var(--ax-border)]">
-      <div className="text-sm font-semibold mb-3">{title}</div>
+    <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-4 space-y-3">
+      <div className="text-xs font-extrabold text-white tracking-wide flex items-center gap-2">
+        <span className="w-1.5 h-4 rounded-full bg-[#F5B900]" />
+        <span>{title}</span>
+      </div>
       {children}
     </div>
   );

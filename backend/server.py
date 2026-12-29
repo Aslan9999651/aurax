@@ -170,6 +170,7 @@ SUPABASE_PUBLISHABLE_KEY = os.environ.get(
     "SUPABASE_PUBLISHABLE_KEY",
     os.environ.get("SUPABASE_ANON_KEY", "sb_publishable_E7bbkcNhvU0Wd1xpMthbg_eYJETwu"),
 )
+SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 
 VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "").strip()
 VAPID_PRIVATE_KEY_RAW = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
@@ -643,6 +644,30 @@ async def supabase_current_user(access_token: str) -> Optional[dict]:
             return r.json()
     except Exception:
         return None
+
+
+async def delete_supabase_auth_user_by_email(email: str):
+    """Best-effort removal from Supabase Auth if SUPABASE_SERVICE_ROLE_KEY is configured."""
+    if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY or not email:
+        return
+    target = email.strip().lower()
+    headers = {
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=10) as c:
+            r = await c.get(f"{SUPABASE_URL}/auth/v1/admin/users", params={"per_page": 200}, headers=headers)
+            if r.status_code != 200:
+                return
+            payload = r.json() or {}
+            users_list = payload.get("users") if isinstance(payload, dict) else payload
+            for su in (users_list or []):
+                if (su.get("email") or "").strip().lower() == target and su.get("id"):
+                    await c.delete(f"{SUPABASE_URL}/auth/v1/admin/users/{su['id']}", headers=headers)
+                    break
+    except Exception as exc:
+        logger.warning(f"Supabase Auth admin delete skipped for {target}: {exc}")
 
 
 # ================================================================== AUTH, WALLET & CURRENCY HELPERS
@@ -1655,6 +1680,9 @@ async def login(body: LoginIn):
     if not bool((su or {}).get("email_confirmed_at")):
         raise HTTPException(status_code=403, detail="الحساب غير مفعّل، فعّل بريدك أولاً")
     if not u:
+        deleted_row = await db_fetchrow("SELECT email FROM deleted_accounts WHERE email = $1", email)
+        if deleted_row:
+            raise HTTPException(status_code=403, detail="تم حذف هذا الحساب نهائياً من قبل الإدارة")
         user_id = f"user_{uuid.uuid4().hex[:12]}"
         name_val = ((su or {}).get("user_metadata") or {}).get("name", "")
         await db_execute(
@@ -1695,6 +1723,9 @@ async def google_session(body: GoogleSessionIn):
     u = await get_user_by_email(email)
     meta = su.get("user_metadata", {})
     if not u:
+        deleted_row = await db_fetchrow("SELECT email FROM deleted_accounts WHERE email = $1", email)
+        if deleted_row:
+            raise HTTPException(status_code=403, detail="تم حذف هذا الحساب نهائياً من قبل الإدارة")
         user_id = f"user_{uuid.uuid4().hex[:12]}"
         full_name = meta.get("full_name", meta.get("name", ""))
         await db_execute(
@@ -3722,6 +3753,65 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
     return payload_out
 
 
+@api_router.delete("/admin/users/{user_id}")
+async def admin_delete_user(user_id: str, admin: dict = Depends(get_admin_user)):
+    await require_super_admin(admin)
+    u = await get_user_by_id(user_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="المستخدم غير موجود")
+    if u.get("role") == "admin" or u["user_id"] == admin["user_id"]:
+        raise HTTPException(status_code=400, detail="لا يمكن حذف حساب الأدمن الرئيسي")
+
+    target_email = (u.get("email") or "").strip().lower()
+    target_name = u.get("name") or ""
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    pool = await get_pool()
+    async with pool.acquire() as c:
+        async with c.transaction():
+            await c.execute("DELETE FROM user_sessions WHERE user_id = $1", user_id)
+            await c.execute("DELETE FROM push_subscriptions WHERE user_id = $1", user_id)
+            await c.execute("DELETE FROM orders WHERE user_id = $1", user_id)
+            await c.execute("DELETE FROM positions WHERE user_id = $1", user_id)
+            await c.execute("DELETE FROM futures_trades WHERE user_id = $1", user_id)
+            await c.execute("DELETE FROM deposits WHERE user_id = $1", user_id)
+            await c.execute("DELETE FROM withdrawals WHERE user_id = $1", user_id)
+            await c.execute("DELETE FROM fee_submissions WHERE user_id = $1", user_id)
+            if target_email:
+                await c.execute("DELETE FROM verification_codes WHERE LOWER(email) = $1", target_email)
+                await c.execute(
+                    "INSERT INTO deleted_accounts (email, deleted_at, deleted_by) VALUES ($1,$2,$3) "
+                    "ON CONFLICT (email) DO UPDATE SET deleted_at = EXCLUDED.deleted_at, deleted_by = EXCLUDED.deleted_by",
+                    target_email,
+                    now_iso,
+                    admin.get("email") or "",
+                )
+            await c.execute("DELETE FROM users WHERE user_id = $1", user_id)
+
+    await log_admin(
+        admin,
+        "delete_user",
+        user_id,
+        target_email,
+        {"name": target_name, "email": target_email, "deleted_at": now_iso},
+    )
+
+    asyncio.create_task(
+        ws_manager.broadcast(
+            {
+                "type": "account_deleted",
+                "target_user_id": user_id,
+                "email": target_email,
+                "message": "تم حذف حسابك من قبل الإدارة",
+            }
+        )
+    )
+    if target_email:
+        asyncio.create_task(delete_supabase_auth_user_by_email(target_email))
+
+    return {"status": "deleted", "user_id": user_id, "email": target_email}
+
+
 @api_router.get("/admin/withdrawals")
 async def admin_list_withdrawals(admin: dict = Depends(get_admin_user)):
     if admin.get("role") == "admin":
@@ -4211,6 +4301,11 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   updated_at TEXT
 );
 CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx ON push_subscriptions(user_id);
+CREATE TABLE IF NOT EXISTS deleted_accounts (
+  email TEXT PRIMARY KEY,
+  deleted_at TEXT,
+  deleted_by TEXT DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS admin_logs (
   id TEXT PRIMARY KEY,
   admin_email TEXT,

@@ -36,6 +36,7 @@ import {
   Trash2,
   AlertTriangle,
   Loader2,
+  ArrowRight,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
@@ -66,6 +67,7 @@ const DEFAULT_SAUDI_BANKS = [
 const ALL_TABS = [
   { id: "overview", label: "نظرة عامة", icon: LayoutDashboard, superOnly: false, subAdminOnly: false },
   { id: "users", label: "المستخدمون", icon: Users, superOnly: false, subAdminOnly: false },
+  { id: "sub_admins", label: "الأدمنات الفرعيون", icon: UserCog, superOnly: true, subAdminOnly: false },
   { id: "withdrawals", label: "طلبات السحب", icon: Send, superOnly: false, subAdminOnly: false },
   { id: "fees", label: "طلبات الرسوم", icon: Receipt, superOnly: false, subAdminOnly: false },
   { id: "my_wallets", label: "عناوين إحالتي", icon: Wallet, superOnly: false, subAdminOnly: true, modeOnly: "crypto" },
@@ -168,10 +170,18 @@ export default function Admin() {
   const [fees, setFees] = useState([]);
   const [logs, setLogs] = useState([]);
   const [sel, setSel] = useState(null);
+  const [selectedSubAdminId, setSelectedSubAdminId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [q, setQ] = useState("");
-  const [userFilter, setUserFilter] = useState("all");
+  const [userFilter, setUserFilter] = useState(() => (isSuperAdmin ? "direct" : "all"));
+  const userFilterTouchedRef = React.useRef(false);
+
+  useEffect(() => {
+    if (!userFilterTouchedRef.current) {
+      setUserFilter(isSuperAdmin ? "direct" : "all");
+    }
+  }, [isSuperAdmin]);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadAll = useCallback(
@@ -240,6 +250,9 @@ export default function Admin() {
       if (sel?.user_id === removedId) {
         setSel(null);
       }
+      if (selectedSubAdminId === removedId) {
+        setSelectedSubAdminId(null);
+      }
       setDeleteTarget(null);
       toast.success(`تم حذف حساب ${deleteTarget.email || deleteTarget.name} نهائياً`);
       loadAll();
@@ -261,9 +274,74 @@ export default function Admin() {
     }
   };
 
+  const subAdminsData = useMemo(() => {
+    const subAdmins = users.filter((u) => u.role === "sub_admin");
+    return subAdmins.map((sa) => {
+      const code = (sa.referral_code || "").trim().toUpperCase();
+      const referredUsers = code
+        ? users.filter(
+            (u) =>
+              u.user_id !== sa.user_id &&
+              (u.referred_by || "").trim().toUpperCase() === code
+          )
+        : [];
+      const refIds = new Set(referredUsers.map((u) => u.user_id));
+      const verifiedCount = referredUsers.filter((u) => u.is_verified).length;
+      const totalUsdt = referredUsers.reduce((acc, u) => acc + Number(u.balances?.USDT || 0), 0);
+      const totalSar = referredUsers.reduce((acc, u) => acc + Number(u.balances?.SAR || 0), 0);
+      const pendingWdr = withdrawals.filter((w) => w.status === "pending" && refIds.has(w.user_id)).length;
+      return {
+        subAdmin: sa,
+        code,
+        referredUsers,
+        verifiedCount,
+        totalUsdt,
+        totalSar,
+        pendingWdr,
+      };
+    });
+  }, [users, withdrawals]);
+
+  const subAdminByRefCode = useMemo(() => {
+    const map = {};
+    subAdminsData.forEach((entry) => {
+      if (entry.code) map[entry.code] = entry.subAdmin;
+    });
+    return map;
+  }, [subAdminsData]);
+
+  const totalReferredBySubAdmins = useMemo(
+    () => subAdminsData.reduce((acc, entry) => acc + entry.referredUsers.length, 0),
+    [subAdminsData]
+  );
+
+  const directUsersCount = useMemo(
+    () =>
+      users.filter((u) => {
+        const refBy = (u.referred_by || "").trim().toUpperCase();
+        return u.role !== "sub_admin" && !(refBy && subAdminByRefCode[refBy]);
+      }).length,
+    [users, subAdminByRefCode]
+  );
+
+  const selectedSubAdminEntry = useMemo(
+    () => subAdminsData.find((entry) => entry.subAdmin.user_id === selectedSubAdminId) || null,
+    [subAdminsData, selectedSubAdminId]
+  );
+
+  const openSubAdminUsersPage = (subAdminUserId = null) => {
+    setSelectedSubAdminId(subAdminUserId);
+    setTab("sub_admins");
+    setDrawerOpen(false);
+  };
+
   const filtered = useMemo(() => {
     const query = q.trim().toLowerCase();
     return users.filter((u) => {
+      const refBy = (u.referred_by || "").trim().toUpperCase();
+      if (isSuperAdmin && userFilter === "direct" && (u.role === "sub_admin" || Boolean(refBy && subAdminByRefCode[refBy]))) {
+        return false;
+      }
       if (userFilter === "verified" && !u.is_verified) return false;
       if (userFilter === "unverified" && u.is_verified) return false;
       if (userFilter === "sub_admin" && u.role !== "sub_admin") return false;
@@ -272,10 +350,11 @@ export default function Admin() {
       return (
         (u.email || "").toLowerCase().includes(query) ||
         (u.name || "").toLowerCase().includes(query) ||
-        (u.referral_code || "").toLowerCase().includes(query)
+        (u.referral_code || "").toLowerCase().includes(query) ||
+        (u.referred_by || "").toLowerCase().includes(query)
       );
     });
-  }, [users, q, userFilter]);
+  }, [users, q, userFilter, subAdminByRefCode, isSuperAdmin]);
 
   const activeRefCode = user?.referral_code || stats?.referral_code;
   const banksList = stats?.saudi_banks?.length ? stats.saudi_banks : DEFAULT_SAUDI_BANKS;
@@ -360,12 +439,15 @@ export default function Admin() {
               ? pendingWithdrawalsCount
               : t.id === "fees"
               ? pendingFeesCount
+              : t.id === "sub_admins"
+              ? subAdminsData.length
               : 0;
           return (
             <button
               key={t.id}
               type="button"
               onClick={() => {
+                if (t.id === "sub_admins") setSelectedSubAdminId(null);
                 setTab(t.id);
                 setDrawerOpen(false);
               }}
@@ -541,12 +623,17 @@ export default function Admin() {
                     ? pendingWithdrawalsCount
                     : t.id === "fees"
                     ? pendingFeesCount
+                    : t.id === "sub_admins"
+                    ? subAdminsData.length
                     : 0;
                 return (
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setTab(t.id)}
+                    onClick={() => {
+                      if (t.id === "sub_admins") setSelectedSubAdminId(null);
+                      setTab(t.id);
+                    }}
                     className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
                       isActive
                         ? accentActiveTab
@@ -594,7 +681,7 @@ export default function Admin() {
           {/* ================================================================= */}
           {tab === "overview" && stats && (
             <div className="space-y-6">
-              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+              <div className={`grid grid-cols-2 ${isSuperAdmin ? "lg:grid-cols-3 xl:grid-cols-6" : "lg:grid-cols-5"} gap-3.5`}>
                 {[
                   {
                     label: "إجمالي المستخدمين",
@@ -639,11 +726,27 @@ export default function Admin() {
                       : "bg-[#F5B900]/12 border-[#F5B900]/25",
                     go: "users",
                   },
+                  ...(isSuperAdmin
+                    ? [
+                        {
+                          label: "الأدمنات الفرعيون",
+                          val: subAdminsData.length,
+                          sub: `${totalReferredBySubAdmins} مستخدم تحت إحالاتهم`,
+                          icon: UserCog,
+                          color: "text-purple-400",
+                          bg: "bg-purple-500/12 border-purple-500/30",
+                          go: "sub_admins",
+                        },
+                      ]
+                    : []),
                 ].map((card) => (
                   <button
                     key={card.label}
                     type="button"
-                    onClick={() => setTab(card.go)}
+                    onClick={() => {
+                      if (card.go === "sub_admins") setSelectedSubAdminId(null);
+                      setTab(card.go);
+                    }}
                     className="group text-right rounded-2xl bg-gradient-to-b from-[#131926] to-[#0E131E] border border-white/[0.08] hover:border-[#F5B900]/45 p-4 sm:p-5 transition-all shadow-lg flex flex-col justify-between gap-3"
                   >
                     <div className="flex items-center justify-between gap-2 w-full">
@@ -666,7 +769,97 @@ export default function Admin() {
                 ))}
               </div>
 
-              {/* Quick Executive Insights Grid */}
+              {/* Dedicated Sub-Admins Window in Overview (Super Admin Only) */}
+              {isSuperAdmin && (
+                <section
+                  data-testid="overview-subadmins-window"
+                  className="rounded-2xl bg-gradient-to-br from-[#131928] via-[#111622] to-[#0E131E] border border-[#F5B900]/25 p-4 sm:p-5 space-y-4 shadow-xl"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-10 h-10 rounded-xl bg-[#F5B900]/15 border border-[#F5B900]/30 text-[#F7C948] flex items-center justify-center shrink-0">
+                        <UserCog size={19} />
+                      </span>
+                      <div>
+                        <h2 className="font-heading text-sm sm:text-base font-black text-white">
+                          نافذة الأدمنات الفرعيين وإحالاتهم
+                        </h2>
+                        <p className="text-[11px] text-[#8A95AA] mt-0.5">
+                          اضغط على أي أدمن فرعي لفتح صفحة مستخدميه المعزولة تحت إحالته فقط
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => openSubAdminUsersPage(null)}
+                      data-testid="overview-open-subadmins-btn"
+                      className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm ${accentBgSolid}`}
+                    >
+                      <span>عرض كل الأدمنات ({subAdminsData.length})</span>
+                      <ChevronLeft size={14} />
+                    </button>
+                  </div>
+
+                  {subAdminsData.length > 0 ? (
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {subAdminsData.map((entry) => {
+                        const sa = entry.subAdmin;
+                        const initial = (sa.name || sa.email || "S").trim().charAt(0).toUpperCase();
+                        return (
+                          <button
+                            key={sa.user_id}
+                            type="button"
+                            onClick={() => openSubAdminUsersPage(sa.user_id)}
+                            data-testid={`overview-subadmin-card-${sa.user_id}`}
+                            className="group text-right rounded-2xl bg-[#0B0F18]/90 hover:bg-[#0E1422] border border-white/[0.08] hover:border-[#F5B900]/50 p-3.5 space-y-3 transition-all shadow-md"
+                          >
+                            <div className="flex items-center justify-between gap-2.5">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F7C948]/25 to-amber-600/10 border border-[#F5B900]/30 text-[#F7C948] font-heading font-black text-sm flex items-center justify-center shrink-0">
+                                  {initial}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="font-extrabold text-xs sm:text-sm text-white truncate">
+                                    {sa.name || "أدمن فرعي"}
+                                  </div>
+                                  <div className="text-[11px] text-[#7D89A1] truncate">{sa.email}</div>
+                                </div>
+                              </div>
+                              <ChevronLeft
+                                size={16}
+                                className="text-[#6E7A91] group-hover:text-[#F5B900] group-hover:-translate-x-0.5 transition shrink-0"
+                              />
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-white/[0.06]">
+                              <span className="px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/10 mono font-bold text-[#F5B900]">
+                                {entry.code || "—"}
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="px-2.5 py-0.5 rounded-full bg-[#F5B900]/15 text-[#F7C948] font-extrabold mono">
+                                  {entry.referredUsers.length} مستخدم
+                                </span>
+                                {entry.pendingWdr > 0 && (
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-extrabold mono">
+                                    {entry.pendingWdr} سحب
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl bg-[#0B0F18] border border-white/[0.06] p-5 text-center text-xs text-[#7D89A1]">
+                      لا يوجد أدمنات فرعيون حالياً. يمكنك تفعيل صلاحية «أدمن فرعي» لأي مستخدم من صفحة المستخدمين وسيظهر هنا تلقائياً مع قائمة مستخدميه.
+                    </div>
+                  )}
+                </section>
+              )}
+
+                            {/* Quick Executive Insights Grid */}
               <div className="grid lg:grid-cols-2 gap-4">
                 {/* Pending Withdrawals Preview */}
                 <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-4 sm:p-5 space-y-3">
@@ -784,16 +977,21 @@ export default function Admin() {
 
                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                   {[
+                    ...(isSuperAdmin ? [["direct", `مباشرون (${directUsersCount})`]] : []),
                     ["all", `الكل (${users.length})`],
                     ["verified", "مفعّل"],
                     ["unverified", "غير مفعّل"],
-                    ...(isSuperAdmin ? [["sub_admin", "آدمن فرعي"]] : []),
+                    ...(isSuperAdmin ? [["sub_admin", `آدمن فرعي (${subAdminsData.length})`]] : []),
                     ["frozen", "مجمّد"],
                   ].map(([id, label]) => (
                     <button
                       key={id}
                       type="button"
-                      onClick={() => setUserFilter(id)}
+                      data-testid={`user-filter-${id}`}
+                      onClick={() => {
+                        userFilterTouchedRef.current = true;
+                        setUserFilter(id);
+                      }}
                       className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
                         userFilter === id
                           ? accentActiveTab
@@ -901,6 +1099,19 @@ export default function Admin() {
                           <span className="text-[10px] font-bold bg-emerald-500/15 text-emerald-300 px-2 py-0.5 rounded-md">
                             رسوم بنكية
                           </span>
+                        )}
+                        {isSuperAdmin && u.referred_by && subAdminByRefCode[(u.referred_by || "").trim().toUpperCase()] && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openSubAdminUsersPage(
+                                subAdminByRefCode[(u.referred_by || "").trim().toUpperCase()].user_id
+                              )
+                            }
+                            className="text-[10px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30 px-2 py-0.5 rounded-md hover:bg-purple-500/25 transition"
+                          >
+                            إحالة: {subAdminByRefCode[(u.referred_by || "").trim().toUpperCase()].name || u.referred_by}
+                          </button>
                         )}
                       </div>
 
@@ -1046,6 +1257,19 @@ export default function Admin() {
                                     مجمّد
                                   </span>
                                 )}
+                                {isSuperAdmin && u.referred_by && subAdminByRefCode[(u.referred_by || "").trim().toUpperCase()] && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openSubAdminUsersPage(
+                                        subAdminByRefCode[(u.referred_by || "").trim().toUpperCase()].user_id
+                                      )
+                                    }
+                                    className="text-[10.5px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30 px-2 py-0.5 rounded-md hover:bg-purple-500/25 transition"
+                                  >
+                                    إحالة: {subAdminByRefCode[(u.referred_by || "").trim().toUpperCase()].name || u.referred_by}
+                                  </button>
+                                )}
                               </div>
                             </td>
                             {isSuperAdmin ? (
@@ -1105,6 +1329,24 @@ export default function Admin() {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* ================================================================= */}
+          {/* TAB 2B: DEDICATED SUB-ADMINS & ISOLATED REFERRED USERS PAGE       */}
+          {/* ================================================================= */}
+          {tab === "sub_admins" && isSuperAdmin && (
+            <SubAdminsPanel
+              subAdminsData={subAdminsData}
+              selectedEntry={selectedSubAdminEntry}
+              isSarMode={isSarMode}
+              accentText={accentText}
+              accentBgSolid={accentBgSolid}
+              accentActiveTab={accentActiveTab}
+              onSelectSubAdmin={(saId) => setSelectedSubAdminId(saId)}
+              onManageUser={(targetU) => setSel(targetU)}
+              onDeleteUser={(targetU) => setDeleteTarget(targetU)}
+              onCopyRef={copyReferralLink}
+            />
           )}
 
           {/* ================================================================= */}
@@ -1254,6 +1496,546 @@ export default function Admin() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ============================================================================
+ * SUB-ADMINS PANEL — DEDICATED LIST + ISOLATED REFERRED USERS PAGE
+ * ============================================================================ */
+function SubAdminsPanel({
+  subAdminsData,
+  selectedEntry,
+  isSarMode,
+  accentText,
+  accentBgSolid,
+  accentActiveTab,
+  onSelectSubAdmin,
+  onManageUser,
+  onDeleteUser,
+  onCopyRef,
+}) {
+  const [saQuery, setSaQuery] = useState("");
+  const [refQuery, setRefQuery] = useState("");
+  const [refFilter, setRefFilter] = useState("all");
+
+  useEffect(() => {
+    setRefQuery("");
+    setRefFilter("all");
+  }, [selectedEntry?.subAdmin?.user_id]);
+
+  const filteredSubAdmins = useMemo(() => {
+    const q = saQuery.trim().toLowerCase();
+    if (!q) return subAdminsData;
+    return subAdminsData.filter((entry) => {
+      const sa = entry.subAdmin;
+      return (
+        (sa.name || "").toLowerCase().includes(q) ||
+        (sa.email || "").toLowerCase().includes(q) ||
+        (entry.code || "").toLowerCase().includes(q)
+      );
+    });
+  }, [subAdminsData, saQuery]);
+
+  const filteredReferred = useMemo(() => {
+    if (!selectedEntry) return [];
+    const q = refQuery.trim().toLowerCase();
+    return selectedEntry.referredUsers.filter((u) => {
+      if (refFilter === "verified" && !u.is_verified) return false;
+      if (refFilter === "unverified" && u.is_verified) return false;
+      if (refFilter === "frozen" && !u.frozen) return false;
+      if (!q) return true;
+      return (
+        (u.name || "").toLowerCase().includes(q) ||
+        (u.email || "").toLowerCase().includes(q) ||
+        (u.referral_code || "").toLowerCase().includes(q)
+      );
+    });
+  }, [selectedEntry, refQuery, refFilter]);
+
+  const curKey = isSarMode ? "SAR" : "USDT";
+
+  // LEVEL 2: ISOLATED PAGE FOR ONE SPECIFIC SUB-ADMIN'S REFERRED USERS ONLY
+  if (selectedEntry) {
+    const sa = selectedEntry.subAdmin;
+    const saInitial = (sa.name || sa.email || "S").trim().charAt(0).toUpperCase();
+
+    return (
+      <div className="space-y-5" data-testid="subadmin-isolated-users-page">
+        {/* Back Button Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <button
+            type="button"
+            onClick={() => onSelectSubAdmin(null)}
+            data-testid="back-to-subadmins-btn"
+            className="px-4 py-2 rounded-xl bg-[#111622] hover:bg-[#171E2E] border border-white/10 text-xs font-extrabold text-white inline-flex items-center gap-2 transition"
+          >
+            <ArrowRight size={15} className={accentText} />
+            <span>العودة لقائمة الأدمنات الفرعيين</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onManageUser(sa)}
+            className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-[#F7C948] inline-flex items-center gap-1.5 transition"
+          >
+            <UserCog size={14} /> إدارة حساب هذا الأدمن
+          </button>
+        </div>
+
+        {/* Selected Sub-Admin Profile & Scoped KPIs */}
+        <div className="rounded-2xl bg-gradient-to-br from-[#141B2B] via-[#111622] to-[#0D121D] border border-[#F5B900]/30 p-4 sm:p-5 space-y-4 shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#F7C948] to-[#B45309] text-[#090D16] font-heading font-black text-lg flex items-center justify-center shrink-0 shadow-md">
+                {saInitial}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="font-heading text-base sm:text-lg font-black text-white truncate">
+                    {sa.name || "أدمن فرعي"}
+                  </h2>
+                  <span className="text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                    آدمن فرعي
+                  </span>
+                </div>
+                <div className="text-xs text-[#8A95AA] truncate mt-0.5">{sa.email}</div>
+              </div>
+            </div>
+
+            {selectedEntry.code && (
+              <div className="flex items-center gap-2 bg-[#090D16] border border-white/10 rounded-xl px-3 py-2">
+                <div className="text-right">
+                  <div className="text-[10px] text-[#7D89A1]">كود الإحالة</div>
+                  <div className={`mono text-xs font-black ${accentText}`}>{selectedEntry.code}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onCopyRef(selectedEntry.code)}
+                  className="p-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[#F5B900]"
+                  title="نسخ رابط الإحالة"
+                >
+                  <Copy size={13} />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div className="rounded-xl bg-[#090D16] border border-white/[0.07] p-3">
+              <div className="text-[10.5px] text-[#7D89A1]">المستخدمون تحت إحالته</div>
+              <div className="font-heading text-xl font-black mono text-[#F7C948] mt-1">
+                {selectedEntry.referredUsers.length}
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#090D16] border border-white/[0.07] p-3">
+              <div className="text-[10.5px] text-[#7D89A1]">الحسابات المفعّلة</div>
+              <div className="font-heading text-xl font-black mono text-emerald-400 mt-1">
+                {selectedEntry.verifiedCount}
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#090D16] border border-white/[0.07] p-3">
+              <div className="text-[10.5px] text-[#7D89A1]">إجمالي أرصدة مستخدميه</div>
+              <div dir="ltr" className="font-heading text-lg font-black mono text-white mt-1 text-right">
+                {isSarMode
+                  ? `${fmtPrice(selectedEntry.totalSar)} SAR`
+                  : `${fmtPrice(selectedEntry.totalUsdt)} USDT`}
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#090D16] border border-white/[0.07] p-3">
+              <div className="text-[10.5px] text-[#7D89A1]">سحوبات معلّقة لمستخدميه</div>
+              <div className="font-heading text-xl font-black mono text-amber-400 mt-1">
+                {selectedEntry.pendingWdr}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Search & Filters Scoped Strictly to This Sub-Admin's Users */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative w-full sm:w-80">
+            <Search size={16} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#6E7A91]" />
+            <input
+              value={refQuery}
+              onChange={(e) => setRefQuery(e.target.value)}
+              placeholder={`ابحث في مستخدمي ${sa.name || "هذا الأدمن"}…`}
+              className="w-full bg-[#111622] border border-white/10 rounded-xl py-2.5 pr-10 pl-3 text-sm text-white placeholder:text-[#5F6B82] outline-none focus:border-[#F5B900]/70"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {[
+              ["all", `الكل (${selectedEntry.referredUsers.length})`],
+              ["verified", "مفعّل"],
+              ["unverified", "غير مفعّل"],
+              ["frozen", "مجمّد"],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setRefFilter(id)}
+                className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                  refFilter === id
+                    ? accentActiveTab
+                    : "bg-[#111622] border-white/[0.08] text-[#8A95AA] hover:text-white"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Mobile Cards for Sub-Admin's Referred Users */}
+        <div className="grid gap-3 lg:hidden">
+          {filteredReferred.map((u) => {
+            const hasReleaseFee = Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled);
+            const hasBankFee = getBankReleaseFeeEnabled(u);
+            const tradingBal = Number(u.trading_balances?.[curKey] ?? u.balances?.[curKey] ?? 0);
+            const profitBal = Number(u.withdrawable_balances?.[curKey] ?? 0);
+            const uInitial = (u.name || u.email || "U").trim().charAt(0).toUpperCase();
+
+            return (
+              <div
+                key={u.user_id}
+                className="rounded-2xl bg-[#111622] border border-white/[0.08] p-4 space-y-3 shadow-md"
+              >
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#F5B900]/15 border border-[#F5B900]/30 text-[#F7C948] font-heading font-black text-sm flex items-center justify-center shrink-0">
+                      {uInitial}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm text-white truncate">{u.name || "—"}</div>
+                      <div className="text-xs text-[#8A95AA] truncate">{u.email}</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onManageUser(u)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-sm ${accentBgSolid}`}
+                    >
+                      إدارة
+                    </button>
+                    {u.role !== "admin" && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteUser(u)}
+                        title="حذف الحساب نهائياً"
+                        className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-400 transition"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {u.is_verified ? (
+                    <span className="text-[10px] font-bold bg-emerald-500/15 text-emerald-400 px-2 py-0.5 rounded-md">
+                      مفعّل
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-bold bg-amber-500/15 text-amber-400 px-2 py-0.5 rounded-md">
+                      غير مفعّل
+                    </span>
+                  )}
+                  {u.frozen && (
+                    <span className="text-[10px] font-bold bg-rose-500/15 text-rose-400 px-2 py-0.5 rounded-md">
+                      مجمّد
+                    </span>
+                  )}
+                  {u.currency_switch_enabled && (
+                    <span className="text-[10px] font-bold bg-teal-500/15 text-teal-300 px-2 py-0.5 rounded-md">
+                      تبديل مفعّل
+                    </span>
+                  )}
+                  {u.withdrawable_display_enabled && (
+                    <span className="text-[10px] font-bold bg-sky-500/15 text-sky-300 px-2 py-0.5 rounded-md">
+                      نافذة السحب مفعّلة
+                    </span>
+                  )}
+                  {hasReleaseFee && (
+                    <span className="text-[10px] font-bold bg-amber-500/15 text-amber-300 px-2 py-0.5 rounded-md">
+                      رسوم التحرير
+                    </span>
+                  )}
+                  {hasBankFee && (
+                    <span className="text-[10px] font-bold bg-emerald-500/15 text-emerald-300 px-2 py-0.5 rounded-md">
+                      رسوم بنكية
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
+                  <div className="rounded-xl bg-[#0B0F18] border border-white/[0.06] px-3 py-2">
+                    <div className="text-[10px] text-[#7D89A1]">رصيد التداول ({curKey})</div>
+                    <div dir="ltr" className="font-extrabold mono text-white mt-0.5 text-right">
+                      {fmtPrice(tradingBal)} {curKey}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[#0B0F18] border border-emerald-500/20 px-3 py-2">
+                    <div className="text-[10px] text-emerald-400/90">أرباح قابلة للسحب</div>
+                    <div dir="ltr" className="font-extrabold mono text-emerald-400 mt-0.5 text-right">
+                      {fmtPrice(profitBal)} {curKey}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          {!filteredReferred.length && (
+            <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-8 text-center text-sm text-[#7D89A1]">
+              لا يوجد مستخدمون مسجلون تحت إحالة هذا الأدمن الفرعي حالياً
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Table for Sub-Admin's Referred Users */}
+        <div className="hidden lg:block rounded-2xl bg-[#111622] border border-white/[0.08] overflow-hidden shadow-xl">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[820px]">
+              <thead>
+                <tr className="text-[#8A95AA] text-xs border-b border-white/[0.07] bg-[#0D121D]">
+                  <th className="text-right font-bold px-5 py-3.5">المستخدم</th>
+                  <th className="text-right font-bold px-5 py-3.5">الحالة والصلاحيات</th>
+                  <th className="text-left font-bold px-5 py-3.5">رصيد التداول ({curKey})</th>
+                  <th className="text-left font-bold px-5 py-3.5">أرباح قابلة للسحب ({curKey})</th>
+                  <th className="text-center font-bold px-5 py-3.5">إجراء</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06]">
+                {filteredReferred.map((u) => {
+                  const hasReleaseFee = Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled);
+                  const hasBankFee = getBankReleaseFeeEnabled(u);
+                  const tradingBal = Number(u.trading_balances?.[curKey] ?? u.balances?.[curKey] ?? 0);
+                  const profitBal = Number(u.withdrawable_balances?.[curKey] ?? 0);
+                  const uInitial = (u.name || u.email || "U").trim().charAt(0).toUpperCase();
+
+                  return (
+                    <tr key={u.user_id} className="hover:bg-white/[0.025] transition-colors">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-[#F5B900]/12 border border-[#F5B900]/25 text-[#F7C948] font-heading font-black text-xs flex items-center justify-center shrink-0">
+                            {uInitial}
+                          </div>
+                          <div>
+                            <div className="font-bold text-white">{u.name || "—"}</div>
+                            <div className="text-xs text-[#8A95AA]">{u.email}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <div className="flex flex-wrap gap-1.5">
+                          <span
+                            className={`text-[10.5px] font-bold px-2 py-0.5 rounded-md ${
+                              u.is_verified
+                                ? "bg-emerald-500/12 text-emerald-400"
+                                : "bg-amber-500/12 text-amber-400"
+                            }`}
+                          >
+                            {u.is_verified ? "مفعّل" : "غير مفعّل"}
+                          </span>
+                          {u.frozen && (
+                            <span className="text-[10.5px] font-bold bg-rose-500/15 text-rose-400 px-2 py-0.5 rounded-md">
+                              مجمّد
+                            </span>
+                          )}
+                          {u.currency_switch_enabled && (
+                            <span className="text-[10.5px] font-bold bg-teal-500/15 text-teal-300 px-2 py-0.5 rounded-md">
+                              تبديل مفعّل
+                            </span>
+                          )}
+                          {u.withdrawable_display_enabled && (
+                            <span className="text-[10.5px] font-bold bg-sky-500/15 text-sky-300 px-2 py-0.5 rounded-md">
+                              نافذة السحب
+                            </span>
+                          )}
+                          {hasReleaseFee && (
+                            <span className="text-[10.5px] font-bold bg-amber-500/15 text-amber-300 px-2 py-0.5 rounded-md">
+                              رسوم التحرير
+                            </span>
+                          )}
+                          {hasBankFee && (
+                            <span className="text-[10.5px] font-bold bg-emerald-500/15 text-emerald-300 px-2 py-0.5 rounded-md">
+                              رسوم بنكية
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-5 py-3.5 text-left mono font-semibold text-[#CBD5E1]">
+                        {fmtPrice(tradingBal)} {curKey}
+                      </td>
+                      <td className="px-5 py-3.5 text-left mono font-extrabold text-emerald-400">
+                        {fmtPrice(profitBal)} {curKey}
+                      </td>
+                      <td className="px-5 py-3.5 text-center">
+                        <div className="inline-flex items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onManageUser(u)}
+                            className={`px-4 py-1.5 rounded-xl text-xs font-extrabold shadow-sm hover:opacity-95 transition ${accentBgSolid}`}
+                          >
+                            إدارة
+                          </button>
+                          {u.role !== "admin" && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteUser(u)}
+                              title="حذف الحساب نهائياً"
+                              className="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-400 text-xs font-bold inline-flex items-center gap-1 transition"
+                            >
+                              <Trash2 size={13} /> حذف
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!filteredReferred.length && (
+                  <tr>
+                    <td colSpan="5" className="text-center py-10 text-[#7D89A1]">
+                      لا يوجد مستخدمون مسجلون تحت إحالة هذا الأدمن الفرعي حالياً
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // LEVEL 1: SUB-ADMINS DIRECTORY PAGE
+  return (
+    <div className="space-y-4" data-testid="subadmins-directory-page">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative w-full sm:w-80">
+          <Search size={16} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#6E7A91]" />
+          <input
+            value={saQuery}
+            onChange={(e) => setSaQuery(e.target.value)}
+            placeholder="ابحث عن أدمن فرعي بالاسم، البريد، أو الكود…"
+            className="w-full bg-[#111622] border border-white/10 rounded-xl py-2.5 pr-10 pl-3 text-sm text-white placeholder:text-[#5F6B82] outline-none focus:border-[#F5B900]/70"
+          />
+        </div>
+        <div className="text-xs font-bold text-[#8A95AA]">
+          إجمالي الأدمنات الفرعيين:{" "}
+          <span className={`mono font-black ${accentText}`}>{filteredSubAdmins.length}</span>
+        </div>
+      </div>
+
+      {filteredSubAdmins.length > 0 ? (
+        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {filteredSubAdmins.map((entry) => {
+            const sa = entry.subAdmin;
+            const initial = (sa.name || sa.email || "S").trim().charAt(0).toUpperCase();
+            return (
+              <div
+                key={sa.user_id}
+                data-testid={`subadmin-directory-card-${sa.user_id}`}
+                className="rounded-2xl bg-gradient-to-b from-[#131926] to-[#0E131E] border border-white/[0.08] hover:border-[#F5B900]/45 p-5 space-y-4 shadow-lg transition-all flex flex-col justify-between"
+              >
+                <div className="space-y-3.5">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#F7C948]/25 to-amber-600/10 border border-[#F5B900]/30 text-[#F7C948] font-heading font-black text-base flex items-center justify-center shrink-0">
+                        {initial}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-heading font-extrabold text-sm text-white truncate">
+                          {sa.name || "أدمن فرعي"}
+                        </div>
+                        <div className="text-xs text-[#8A95AA] truncate">{sa.email}</div>
+                      </div>
+                    </div>
+                    <span className="shrink-0 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-extrabold">
+                      آدمن فرعي
+                    </span>
+                  </div>
+
+                  {/* Referral Code Row */}
+                  <div className="rounded-xl bg-[#090D16] border border-white/[0.07] px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-[#7D89A1] font-semibold">كود الإحالة</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className={`mono font-black ${accentText}`}>{entry.code || "—"}</span>
+                      {entry.code && (
+                        <button
+                          type="button"
+                          onClick={() => onCopyRef(entry.code)}
+                          className="p-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-[#F5B900]"
+                          title="نسخ رابط الإحالة"
+                        >
+                          <Copy size={12} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Sub-Admin Stats Grid */}
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-xl bg-[#090D16] border border-white/[0.06] p-2.5">
+                      <div className="text-[10px] text-[#7D89A1]">المستخدمون تحت إحالته</div>
+                      <div className="font-heading text-lg font-black mono text-[#F7C948] mt-0.5">
+                        {entry.referredUsers.length}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-[#090D16] border border-white/[0.06] p-2.5">
+                      <div className="text-[10px] text-[#7D89A1]">مفعّلون / سحوبات معلّقة</div>
+                      <div className="font-heading text-sm font-black mono mt-1">
+                        <span className="text-emerald-400">{entry.verifiedCount}</span>
+                        <span className="text-[#4B5568] mx-1">/</span>
+                        <span className="text-amber-400">{entry.pendingWdr}</span>
+                      </div>
+                    </div>
+                    <div className="col-span-2 rounded-xl bg-[#090D16] border border-white/[0.06] px-3 py-2 flex items-center justify-between">
+                      <span className="text-[10.5px] text-[#7D89A1]">إجمالي أرصدة مستخدميه</span>
+                      <span dir="ltr" className="mono font-extrabold text-white">
+                        {isSarMode
+                          ? `${fmtPrice(entry.totalSar)} SAR`
+                          : `${fmtPrice(entry.totalUsdt)} USDT`}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Card Actions */}
+                <div className="flex items-center gap-2 pt-2 border-t border-white/[0.06]">
+                  <button
+                    type="button"
+                    onClick={() => onSelectSubAdmin(sa.user_id)}
+                    data-testid={`open-subadmin-users-${sa.user_id}`}
+                    className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm hover:opacity-95 transition ${accentBgSolid}`}
+                  >
+                    <Users size={14} />
+                    <span>عرض مستخدميه ({entry.referredUsers.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onManageUser(sa)}
+                    className="py-2.5 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-white transition"
+                    title="إدارة حساب الأدمن الفرعي"
+                  >
+                    إدارة
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="rounded-2xl bg-[#111622] border border-white/[0.08] p-10 text-center space-y-2">
+          <UserCog size={28} className="mx-auto text-[#6E7A91]" />
+          <div className="text-sm font-extrabold text-white">لا يوجد أدمنات فرعيون حالياً</div>
+          <p className="text-xs text-[#7D89A1] max-w-md mx-auto leading-relaxed">
+            لتعيين أدمن فرعي، افتح صفحة «المستخدمون» واضغط «إدارة» على أي مستخدم ثم فعّل خيار «صلاحية الأدمن الفرعي»، وسيظهر هنا تلقائياً مع صفحة خاصة بمستخدميه.
+          </p>
         </div>
       )}
     </div>

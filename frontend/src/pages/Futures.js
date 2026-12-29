@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useCrypto } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
@@ -105,8 +106,99 @@ const FLOW_TYPE_LABELS = {
   margin_reduce: "تقليل هامش",
   liquidation: "تصفية تلقائية",
   transfer_in: "تحويل وارد للعقود",
-  transfer_out: "تحويل صادر للفوري",
+  transfer_out: "تحويل صادر من العقود",
+  transfer_internal: "نقل بين المحافظ",
 };
+
+const TRANSFER_ACCOUNTS = [
+  { id: "spot", label: "العقود الفورية", alertName: "الفوري" },
+  { id: "futures", label: "العقود الآجلة", alertName: "العقود الآجلة" },
+  { id: "fiat", label: "الفيات", alertName: "الفيات" },
+  { id: "prediction", label: "سوق التوقعات", alertName: "سوق التوقعات" },
+];
+
+const TRANSFER_PROMO_SLIDES = [
+  {
+    badge: "0%",
+    title: "مزايا ميجا: تحدي بدون رسوم",
+    sub: "عقود أسهم غير محدودة بدون رسوم، مدخرات بدون حدود",
+  },
+  {
+    badge: "0%",
+    title: "نقل فوري بين الحسابات",
+    sub: "تحويل فوري بدون أي رسوم بين الفوري والعقود والفيات",
+  },
+  {
+    badge: "50%",
+    title: "خصم رسوم العقود الآجلة",
+    sub: "استمتع بخصم يصل إلى 50% على رسوم التداول الدائمة",
+  },
+  {
+    badge: "200X",
+    title: "سيولة عالية ورافعة مرنة",
+    sub: "تحكم كامل بالوضع المتبادل والمعزول وحجز الأرباح",
+  },
+  {
+    badge: "24/7",
+    title: "إدارة فورية للمحفظة",
+    sub: "انقل أرصدتك واستخدمها في التداول في أي لحظة",
+  },
+];
+
+function ModalPortal({ children }) {
+  if (typeof document === "undefined") return null;
+  return createPortal(children, document.body);
+}
+
+function TransferAccountIcon({ accountId }) {
+  if (accountId === "spot") {
+    return (
+      <span className="w-6 h-6 rounded-full bg-white flex items-center justify-center shrink-0">
+        <span className="w-2.5 h-2.5 rotate-45 bg-[#0B0D12] rounded-[1px]" />
+      </span>
+    );
+  }
+  if (accountId === "futures") {
+    return (
+      <span className="w-6 h-6 rounded-[6px] bg-white flex items-center justify-center shrink-0">
+        <span className="w-3 h-3 rounded-full border-2 border-[#0B0D12] relative">
+          <span className="absolute -bottom-[3px] inset-x-0 h-[2px] bg-[#0B0D12]" />
+        </span>
+      </span>
+    );
+  }
+  if (accountId === "fiat") {
+    return (
+      <span className="w-6 h-6 rounded-full bg-[#26A17B]/20 border border-[#26A17B]/50 text-[#26A17B] flex items-center justify-center text-[11px] font-black shrink-0">
+        $
+      </span>
+    );
+  }
+  return (
+    <span className="w-6 h-6 rounded-full bg-[#3B82F6]/20 border border-[#3B82F6]/50 text-[#60A5FA] flex items-center justify-center text-[11px] font-black shrink-0">
+      ◎
+    </span>
+  );
+}
+
+function TransferCoinIcon({ symbol, image }) {
+  const sym = String(symbol || "USDT").toUpperCase();
+  if (sym === "USDT") {
+    return (
+      <span className="w-6 h-6 rounded-full bg-[#26A17B] text-white flex items-center justify-center text-[13px] font-black shrink-0">
+        ₮
+      </span>
+    );
+  }
+  if (image) {
+    return <img src={image} alt={sym} className="w-6 h-6 rounded-full shrink-0" />;
+  }
+  return (
+    <span className="w-6 h-6 rounded-full bg-[#F5B900]/20 border border-[#F5B900]/40 text-[#F5B900] flex items-center justify-center text-[9.5px] font-black mono shrink-0">
+      {sym.slice(0, 2)}
+    </span>
+  );
+}
 
 function cleanSymbol(raw) {
   return String(raw || "")
@@ -432,6 +524,11 @@ export default function Futures() {
   const [transferTo, setTransferTo] = useState("futures");
   const [transferAmount, setTransferAmount] = useState("");
   const [transferring, setTransferring] = useState(false);
+  const [transferCoin, setTransferCoin] = useState("USDT");
+  const [transferPickerMode, setTransferPickerMode] = useState(null); // null | "from" | "to" | "coin"
+  const [transferCoinQuery, setTransferCoinQuery] = useState("");
+  const [showTransferHistory, setShowTransferHistory] = useState(false);
+  const [promoSlideIdx, setPromoSlideIdx] = useState(0);
 
   // Full-screen MEXC Orders & History page
   const [showOrdersHistoryModal, setShowOrdersHistoryModal] = useState(false);
@@ -525,7 +622,22 @@ export default function Futures() {
     return user?.balances || {};
   }, [user]);
 
-  const availableUsdt = Number(futuresBalances?.USDT ?? 0);
+  const fiatBalances = useMemo(
+    () => (user?.fiat_balances && typeof user.fiat_balances === "object" ? user.fiat_balances : {}),
+    [user]
+  );
+
+  const predictionBalances = useMemo(
+    () => (user?.prediction_balances && typeof user.prediction_balances === "object" ? user.prediction_balances : {}),
+    [user]
+  );
+
+  const rateSafe = Number(sarRate) > 0 ? Number(sarRate) : 3.75;
+  const useSarFuturesWallet =
+    isSar && Number(futuresBalances?.SAR ?? 0) > 0 && Number(futuresBalances?.USDT ?? 0) <= 0;
+  const availableUsdt = useSarFuturesWallet
+    ? Number(futuresBalances?.SAR ?? 0) / rateSafe
+    : Number(futuresBalances?.USDT ?? 0);
   const availableDisplay = convertVal(availableUsdt);
 
   // Live Depth WebSocket
@@ -664,10 +776,13 @@ export default function Futures() {
       const mode = String(p?.margin_mode || "cross").toLowerCase();
       if (mode !== "cross") return;
       const sym = resolvePositionSymbol(p);
-      const entry = Number(p.entry_price || 0);
+      const isPosSar = String(p?.pair || "").toUpperCase().endsWith("/SAR");
+      const entryRaw = Number(p.entry_price || 0);
+      const entry = isPosSar ? entryRaw / rateSafe : entryRaw;
       const qty = Number(p.amount || 0);
       const lev = Math.max(1, Number(p.leverage || 1));
-      const margin = Number(p.margin || (entry * qty) / lev || 0);
+      const marginRaw = Number(p.margin || (entryRaw * qty) / lev || 0);
+      const margin = isPosSar ? marginRaw / rateSafe : marginRaw;
       const mark = getMarketPriceForSymbol(sym, entry) || entry;
       const isLong = ["buy", "long"].includes((p.side || "").toLowerCase());
       const upnl = isLong ? (mark - entry) * qty : (entry - mark) * qty;
@@ -679,15 +794,18 @@ export default function Futures() {
 
     const crossEquity = availableUsdt + totalCrossMargin + totalCrossUpnl;
     return { totalCrossMargin, totalCrossUpnl, totalCrossMaint, crossEquity };
-  }, [positions, availableUsdt, resolvePositionSymbol, getMarketPriceForSymbol]);
+  }, [positions, availableUsdt, resolvePositionSymbol, getMarketPriceForSymbol, rateSafe]);
 
   const calcPositionPnl = useCallback(
     (pos) => {
       const posSym = resolvePositionSymbol(pos);
-      const entry = Number(pos.entry_price ?? pos.price ?? 0);
+      const isPosSar = String(pos?.pair || "").toUpperCase().endsWith("/SAR");
+      const entryRaw = Number(pos.entry_price ?? pos.price ?? 0);
+      const entry = isPosSar ? entryRaw / rateSafe : entryRaw;
       const qty = Number(pos.amount ?? pos.quantity ?? pos.size ?? 0);
       const lev = Math.max(1, Number(pos.leverage || 1));
-      const margin = Number(pos.margin || (entry * qty) / lev || 0);
+      const marginRaw = Number(pos.margin || (entryRaw * qty) / lev || 0);
+      const margin = isPosSar ? marginRaw / rateSafe : marginRaw;
       const mktPrice = getMarketPriceForSymbol(posSym, entry) || entry;
       const isLong = ["buy", "long"].includes((pos.side || "").toLowerCase());
       const posMarginMode = String(pos.margin_mode || "cross").toLowerCase() === "isolated" ? "isolated" : "cross";
@@ -741,7 +859,7 @@ export default function Futures() {
         posMarginMode,
       };
     },
-    [resolvePositionSymbol, getMarketPriceForSymbol, liveCrossPool, availableUsdt]
+    [resolvePositionSymbol, getMarketPriceForSymbol, liveCrossPool, availableUsdt, rateSafe]
   );
 
   // Order form live estimates
@@ -956,22 +1074,25 @@ export default function Futures() {
           : parseFloat(triggerPriceInput)
         : null;
 
+    const orderQuote = useSarFuturesWallet ? "SAR" : "USDT";
+    const priceScale = useSarFuturesWallet ? rateSafe : 1;
+
     setSubmittingSide(sideDir);
     try {
       const { data } = await api.post("/orders", {
-        pair: `${symbolUpper}/USDT`,
+        pair: `${symbolUpper}/${orderQuote}`,
         symbol: symbolUpper,
         market: "futures",
         side: sideDir,
         order_type: orderType,
-        price: targetPriceUsdt,
-        entry_price: targetPriceUsdt,
+        price: targetPriceUsdt * priceScale,
+        entry_price: targetPriceUsdt * priceScale,
         amount: qtyNum,
         leverage: leverageNum,
         margin_mode: marginType === "Cross" ? "cross" : "isolated",
-        take_profit: tpParsed,
-        stop_loss: slParsed,
-        trigger_price: trigParsed,
+        take_profit: tpParsed ? tpParsed * priceScale : null,
+        stop_loss: slParsed ? slParsed * priceScale : null,
+        trigger_price: trigParsed ? trigParsed * priceScale : null,
         callback_rate: orderType === "trailing_stop" ? parseFloat(callbackRateInput) || 1.0 : null,
       });
       if (typeof refresh === "function") await refresh();
@@ -997,12 +1118,15 @@ export default function Futures() {
     setClosingId(pos.id);
     try {
       const posSym = resolvePositionSymbol(pos);
-      const posMktPrice = overridePrice || getMarketPriceForSymbol(posSym, pos.entry_price);
+      const isPosSar = String(pos?.pair || "").toUpperCase().endsWith("/SAR");
+      const baseUsd = overridePrice || getMarketPriceForSymbol(posSym, isPosSar ? Number(pos.entry_price || 0) / rateSafe : pos.entry_price);
+      const posMktPrice = isPosSar ? baseUsd * rateSafe : baseUsd;
       const { data } = await api.post(`/positions/${pos.id}/close`, {
         close_price: posMktPrice > 0 ? posMktPrice : undefined,
         close_pct: Number(closePct) || 100,
       });
-      const pnlVal = convertVal(Number(data?.pnl || 0));
+      const rawPnlNum = Number(data?.pnl || 0);
+      const pnlVal = isPosSar ? (isSar ? rawPnlNum : rawPnlNum / rateSafe) : convertVal(rawPnlNum);
       if (typeof refresh === "function") await refresh();
       await loadPositions();
       const sign = pnlVal >= 0 ? "+" : "";
@@ -1039,7 +1163,10 @@ export default function Futures() {
     const isLong = ["buy", "long"].includes((pos.side || "").toLowerCase());
     const nextSide = isLong ? "short" : "long";
     const posSym = resolvePositionSymbol(pos);
-    const posMktPrice = getMarketPriceForSymbol(posSym, pos.entry_price);
+    const isPosSar = String(pos?.pair || "").toUpperCase().endsWith("/SAR");
+    const posQuote = isPosSar ? "SAR" : "USDT";
+    const baseUsd = getMarketPriceForSymbol(posSym, isPosSar ? Number(pos.entry_price || 0) / rateSafe : pos.entry_price);
+    const posMktPrice = isPosSar ? baseUsd * rateSafe : baseUsd;
     const posLev = Math.max(1, Number(pos.leverage || leverageNum || 20));
     const posMargin = Number(pos.margin || 10);
     const nextQty = posMktPrice > 0 ? (posMargin * posLev) / posMktPrice : Number(pos.amount || 0.01);
@@ -1051,7 +1178,7 @@ export default function Futures() {
         close_pct: 100,
       });
       await api.post("/orders", {
-        pair: `${posSym}/USDT`,
+        pair: `${posSym}/${posQuote}`,
         symbol: posSym,
         market: "futures",
         side: nextSide,
@@ -1170,18 +1297,95 @@ export default function Futures() {
     }
   };
 
-  const getSourceTransferUsdt = () =>
-    transferFrom === "futures" ? Number(futuresBalances?.USDT ?? 0) : Number(spotBalances?.USDT ?? 0);
+  const getAccountCoinBalance = useCallback(
+    (accountId, coinSym = transferCoin) => {
+      const sym = String(coinSym || "USDT").toUpperCase();
+      if (accountId === "spot") return Number(spotBalances?.[sym] ?? 0);
+      if (accountId === "futures") return Number(futuresBalances?.[sym] ?? 0);
+      if (accountId === "fiat") return Number(fiatBalances?.[sym] ?? 0);
+      if (accountId === "prediction") return Number(predictionBalances?.[sym] ?? 0);
+      return 0;
+    },
+    [spotBalances, futuresBalances, fiatBalances, predictionBalances, transferCoin]
+  );
 
-  const handleConfirmTransfer = async () => {
-    const rawAmt = parseFloat(transferAmount);
-    if (!Number.isFinite(rawAmt) || rawAmt <= 0) {
-      toast.error("أدخل مبلغاً صحيحاً");
+  const transferCoinOptions = useMemo(() => {
+    const seen = new Map();
+    const pushCoin = (sym, name, image = "") => {
+      const clean = cleanSymbol(sym);
+      if (!clean) return;
+      if (!seen.has(clean)) seen.set(clean, { symbol: clean, name: name || clean, image });
+    };
+    pushCoin("USDT", "Tether");
+    pushCoin("SAR", "Saudi Riyal");
+    Object.keys(spotBalances || {}).forEach((k) => pushCoin(k, k));
+    Object.keys(futuresBalances || {}).forEach((k) => pushCoin(k, k));
+    Object.keys(fiatBalances || {}).forEach((k) => pushCoin(k, k));
+    Object.keys(predictionBalances || {}).forEach((k) => pushCoin(k, k));
+    (liveMarkets || []).slice(0, 60).forEach((m) => pushCoin(m.symbol, m.name, m.image));
+
+    const q = transferCoinQuery.trim().toLowerCase();
+    const all = Array.from(seen.values());
+    return q
+      ? all.filter((c) => c.symbol.toLowerCase().includes(q) || c.name.toLowerCase().includes(q))
+      : all;
+  }, [spotBalances, futuresBalances, fiatBalances, predictionBalances, liveMarkets, transferCoinQuery]);
+
+  const transferHistoryItems = useMemo(
+    () =>
+      (capitalFlow || []).filter((cf) =>
+        ["transfer_in", "transfer_out", "transfer_internal"].includes(String(cf.flow_type || ""))
+      ),
+    [capitalFlow]
+  );
+
+  const sourceTransferAvail = getAccountCoinBalance(transferFrom, transferCoin);
+  const parsedTransferAmt = parseFloat(transferAmount) || 0;
+  const canSubmitTransfer =
+    !transferring &&
+    transferFrom !== transferTo &&
+    parsedTransferAmt > 0 &&
+    parsedTransferAmt <= sourceTransferAvail + 1e-9;
+
+  useEffect(() => {
+    if (!showTransferModal) return undefined;
+    const id = window.setInterval(
+      () => setPromoSlideIdx((i) => (i + 1) % TRANSFER_PROMO_SLIDES.length),
+      5500
+    );
+    return () => window.clearInterval(id);
+  }, [showTransferModal]);
+
+  const openTransferPage = useCallback(() => {
+    if (!user) {
+      navigate("/login");
       return;
     }
-    const usdtAmt = isSar ? rawAmt / sarRate : rawAmt;
-    if (usdtAmt > getSourceTransferUsdt() + 1e-9) {
-      toast.error("الرصيد المتاح غير كافٍ");
+    setTransferFrom("spot");
+    setTransferTo("futures");
+    setTransferCoin(
+      isSar && Number(spotBalances?.SAR ?? 0) > 0 && Number(spotBalances?.USDT ?? 0) <= 0
+        ? "SAR"
+        : "USDT"
+    );
+    setTransferAmount("");
+    setTransferPickerMode(null);
+    setShowTransferHistory(false);
+    setShowTransferModal(true);
+  }, [user, navigate, isSar, spotBalances]);
+
+  const handleConfirmTransfer = async () => {
+    const amt = parseFloat(transferAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      toast.error("يرجى إدخال مبلغ صحيح أكبر من صفر");
+      return;
+    }
+    if (transferFrom === transferTo) {
+      toast.error("اختر حسابين مختلفين للنقل");
+      return;
+    }
+    if (amt > sourceTransferAvail + 1e-9) {
+      toast.error(`الرصيد المتاح لـ ${transferCoin} غير كافٍ`);
       return;
     }
     setTransferring(true);
@@ -1189,16 +1393,18 @@ export default function Futures() {
       await submitWalletTransfer({
         from_account: transferFrom,
         to_account: transferTo,
-        currency: "USDT",
-        amount: usdtAmt,
+        currency: transferCoin,
+        amount: amt,
       });
       if (typeof refresh === "function") await refresh();
       await loadPositions();
-      toast.success("تم التحويل بنجاح");
-      setShowTransferModal(false);
+      const toLabel = TRANSFER_ACCOUNTS.find((a) => a.id === transferTo)?.label || transferTo;
+      toast.success(`تم نقل ${fmtTrim(amt, 6)} ${transferCoin} إلى ${toLabel}`);
       setTransferAmount("");
+      setTransferPickerMode(null);
+      setShowTransferModal(false);
     } catch (err) {
-      toast.error(apiErr(err?.response?.data?.detail || "تعذر التحويل"));
+      toast.error(apiErr(err?.response?.data?.detail || "تعذر إتمام النقل"));
     } finally {
       setTransferring(false);
     }
@@ -1475,16 +1681,7 @@ export default function Futures() {
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  if (!user) {
-                    navigate("/login");
-                    return;
-                  }
-                  setTransferFrom("spot");
-                  setTransferTo("futures");
-                  setTransferAmount("");
-                  setShowTransferModal(true);
-                }}
+                onClick={openTransferPage}
                 aria-label="تحويل رصيد"
                 className="w-4 h-4 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] inline-flex items-center justify-center hover:opacity-85 transition"
               >
@@ -2366,14 +2563,15 @@ export default function Futures() {
       {/* BOTTOM SHEET 1: وضع الهامش (EXACT MEXC 1000148103.jpg)                 */}
       {/* ====================================================================== */}
       {showMarginModal && (
+        <ModalPortal>
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-end justify-center"
+          className="fixed inset-0 z-[1000] bg-black/75 flex items-end justify-center"
           onClick={() => setShowMarginModal(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
             dir="rtl"
-            className="w-full max-w-[560px] rounded-t-3xl bg-[#11151E] border-t border-white/10 p-5 space-y-4"
+            className="w-full max-w-[560px] rounded-t-3xl bg-[#11151E] border-t border-white/10 px-5 pt-5 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-4"
           >
             <div className="w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1" />
             <h3 className="font-heading text-lg font-extrabold text-white">وضع الهامش</h3>
@@ -2451,20 +2649,22 @@ export default function Futures() {
             </button>
           </div>
         </div>
+              </ModalPortal>
       )}
 
       {/* ====================================================================== */}
       {/* BOTTOM SHEET 2: نوع الطلب (EXACT MEXC 1000148101.jpg — 6 ORDER TYPES)  */}
       {/* ====================================================================== */}
       {showOrderTypeModal && (
+        <ModalPortal>
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-end justify-center"
+          className="fixed inset-0 z-[1000] bg-black/75 flex items-end justify-center"
           onClick={() => setShowOrderTypeModal(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
             dir="rtl"
-            className="w-full max-w-[560px] rounded-t-3xl bg-[#11151E] border-t border-white/10 p-5 space-y-3 max-h-[82vh] overflow-y-auto"
+            className="w-full max-w-[560px] rounded-t-3xl bg-[#11151E] border-t border-white/10 px-5 pt-5 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-3 max-h-[82vh] overflow-y-auto"
           >
             <div className="w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1" />
             <h3 className="font-heading text-lg font-extrabold text-white pb-1">نوع الطلب</h3>
@@ -2503,20 +2703,22 @@ export default function Futures() {
             </div>
           </div>
         </div>
+              </ModalPortal>
       )}
 
       {/* ====================================================================== */}
       {/* BOTTOM SHEET 3: الرافعة المالية (EXACT MEXC 1000148099.jpg)             */}
       {/* ====================================================================== */}
       {showLeverageModal && (
+        <ModalPortal>
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-end justify-center"
+          className="fixed inset-0 z-[1000] bg-black/75 flex items-end justify-center"
           onClick={() => setShowLeverageModal(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
             dir="rtl"
-            className="w-full max-w-[560px] rounded-t-3xl bg-[#11151E] border-t border-white/10 p-5 space-y-5"
+            className="w-full max-w-[560px] rounded-t-3xl bg-[#11151E] border-t border-white/10 px-5 pt-5 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-5"
           >
             <div className="w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1" />
             <h3 className="font-heading text-lg font-extrabold text-white">الرافعة المالية</h3>
@@ -2603,15 +2805,17 @@ export default function Futures() {
             </button>
           </div>
         </div>
+              </ModalPortal>
       )}
 
       {/* ====================================================================== */}
       {/* FULL-SCREEN: طلبات العقود الآجلة (EXACT MEXC 1000148105/107/109)       */}
       {/* ====================================================================== */}
       {showOrdersHistoryModal && (
+        <ModalPortal>
         <div
           style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-          className="fixed inset-0 z-50 bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
+          className="fixed inset-0 z-[1000] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
           dir="rtl"
         >
           {/* Header */}
@@ -2742,7 +2946,7 @@ export default function Futures() {
           </div>
 
           {/* Scrollable Body */}
-          <div className="max-w-[560px] w-full mx-auto flex-1 overflow-y-auto px-4 py-3 space-y-3">
+          <div className="max-w-[560px] w-full mx-auto flex-1 overflow-y-auto px-4 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-3">
             {/* TAB 1: الطلبات المفتوحة */}
             {historyModalTab === "open" &&
               (filteredOpenOrders.length === 0 ? (
@@ -3074,7 +3278,9 @@ export default function Futures() {
                 <EmptyOrdersState isEn={isEn} />
               ) : (
                 capitalFlow.map((cf) => {
-                  const amt = convertVal(Number(cf.amount || 0));
+                  const isInternal = cf.flow_type === "transfer_internal";
+                  const cfCur = cf.currency || quoteLabel;
+                  const amt = isInternal ? Number(cf.amount || 0) : convertVal(Number(cf.amount || 0));
                   const posFlow = amt >= 0;
                   return (
                     <div
@@ -3096,11 +3302,15 @@ export default function Futures() {
                       <span
                         dir="ltr"
                         className={`mono font-extrabold shrink-0 ${
-                          posFlow ? "text-[#16C784]" : "text-[#EA3943]"
+                          isInternal
+                            ? "text-[var(--ax-text)]"
+                            : posFlow
+                            ? "text-[#16C784]"
+                            : "text-[#EA3943]"
                         }`}
                       >
-                        {posFlow ? "+" : ""}
-                        {amt.toFixed(4)} {quoteLabel}
+                        {isInternal ? "" : posFlow ? "+" : ""}
+                        {isInternal ? fmtTrim(amt, 6) : amt.toFixed(4)} {isInternal ? cfCur : quoteLabel}
                       </span>
                     </div>
                   );
@@ -3108,14 +3318,16 @@ export default function Futures() {
               ))}
           </div>
         </div>
+              </ModalPortal>
       )}
 
       {/* ====================================================================== */}
       {/* MODAL: ADJUST ISOLATED MARGIN (+/-)                                    */}
       {/* ====================================================================== */}
       {adjustMarginPos && (
+        <ModalPortal>
         <div
-          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[1050] bg-black/80 flex items-center justify-center p-4"
           onClick={() => setAdjustMarginPos(null)}
         >
           <div
@@ -3190,14 +3402,16 @@ export default function Futures() {
             </button>
           </div>
         </div>
+              </ModalPortal>
       )}
 
       {/* ====================================================================== */}
       {/* MODAL: PARTIAL / LIMIT / MARKET CLOSE                                  */}
       {/* ====================================================================== */}
       {closeModalPos && (
+        <ModalPortal>
         <div
-          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[1050] bg-black/80 flex items-center justify-center p-4"
           onClick={() => setCloseModalPos(null)}
         >
           <div
@@ -3289,14 +3503,16 @@ export default function Futures() {
             </button>
           </div>
         </div>
+              </ModalPortal>
       )}
 
       {/* ====================================================================== */}
       {/* MODAL: TP/SL + PROFIT LOCK                                             */}
       {/* ====================================================================== */}
       {tpSlModalPos && (
+        <ModalPortal>
         <div
-          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[1050] bg-black/80 flex items-center justify-center p-4"
           onClick={() => setTpSlModalPos(null)}
         >
           <div
@@ -3410,14 +3626,16 @@ export default function Futures() {
             </div>
           </div>
         </div>
+              </ModalPortal>
       )}
 
       {/* ====================================================================== */}
       {/* MODAL: MARGIN ADJUSTMENT HISTORY (سجل تعديل الهامش)                    */}
       {/* ====================================================================== */}
       {marginHistoryModalData && (
+        <ModalPortal>
         <div
-          className="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[1150] bg-black/80 flex items-center justify-center p-4"
           onClick={() => setMarginHistoryModalData(null)}
         >
           <div
@@ -3463,14 +3681,16 @@ export default function Futures() {
             )}
           </div>
         </div>
+              </ModalPortal>
       )}
 
       {/* ====================================================================== */}
       {/* MODAL: LIQUIDATION / CLOSE DETAILS (تفاصيل التصفية)                    */}
       {/* ====================================================================== */}
       {liqDetailModalTrade && (
+        <ModalPortal>
         <div
-          className="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[1150] bg-black/80 flex items-center justify-center p-4"
           onClick={() => setLiqDetailModalTrade(null)}
         >
           <div
@@ -3517,91 +3737,411 @@ export default function Futures() {
             </div>
           </div>
         </div>
+              </ModalPortal>
       )}
 
       {/* ====================================================================== */}
-      {/* MODAL: TRANSFER FUTURES <-> SPOT                                       */}
+      {/* FULL-SCREEN: نقل (EXACT MEXC 1000148120 / 1000148122 / 1000148124)     */}
       {/* ====================================================================== */}
       {showTransferModal && (
-        <div
-          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
-          onClick={() => setShowTransferModal(false)}
-        >
+        <ModalPortal>
           <div
-            onClick={(e) => e.stopPropagation()}
             dir="rtl"
-            className="w-full max-w-sm rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 space-y-3 text-xs"
+            style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+            className="fixed inset-0 z-[1000] bg-[#0B0D12] text-white flex flex-col select-none"
+            data-testid="mexc-transfer-page"
           >
-            <div className="flex items-center justify-between border-b border-[var(--ax-border)] pb-2">
-              <h3 className="font-heading text-sm font-extrabold">تحويل بين الفوري والعقود</h3>
-              <button type="button" onClick={() => setShowTransferModal(false)}>
-                <X size={18} />
+            {/* Top Header Bar: > Back (Right) | نقل (Center) | History Icon (Left) */}
+            <div className="max-w-[560px] w-full mx-auto px-4 h-12 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  setTransferPickerMode(null);
+                  setShowTransferModal(false);
+                }}
+                className="p-1.5 -mr-1.5 text-white hover:opacity-80"
+                aria-label="رجوع"
+              >
+                <ChevronRight size={24} />
+              </button>
+
+              <h2 className="font-heading text-[17px] font-extrabold tracking-wide">نقل</h2>
+
+              <button
+                type="button"
+                onClick={() => setShowTransferHistory(true)}
+                className="p-1.5 -ml-1.5 text-white/90 hover:text-white"
+                aria-label="سجل التحويلات"
+              >
+                <ScrollText size={20} />
               </button>
             </div>
-            <div className="bg-[var(--ax-s2)] rounded-xl p-3 space-y-2">
-              <div className="flex justify-between">
-                <span className="text-[var(--ax-text3)]">من</span>
-                <span className="font-bold">{transferFrom === "spot" ? "الفوري (Spot)" : "العقود الآجلة (Futures)"}</span>
-              </div>
-              <div className="text-center">
+
+            {/* Scrollable Body */}
+            <div className="max-w-[560px] w-full mx-auto flex-1 overflow-y-auto px-4 pt-3 pb-4 space-y-4">
+              {/* Connected From / To Card with centered floating Swap button */}
+              <div className="relative rounded-2xl bg-[#141820] border border-white/[0.05] overflow-visible">
+                {/* Row: من */}
+                <button
+                  type="button"
+                  onClick={() => setTransferPickerMode("from")}
+                  data-testid="transfer-from-btn"
+                  className="w-full px-4 py-4 flex items-center justify-between border-b border-white/[0.06]"
+                >
+                  <div className="text-right space-y-2">
+                    <div className="text-[11.5px] text-[#7F889B] font-semibold">من</div>
+                    <div className="flex items-center gap-2.5">
+                      <TransferAccountIcon accountId={transferFrom} />
+                      <span className="text-[15px] font-extrabold text-white">
+                        {TRANSFER_ACCOUNTS.find((a) => a.id === transferFrom)?.label}
+                      </span>
+                    </div>
+                  </div>
+                  <ChevronDown size={15} className="text-[#7F889B]" />
+                </button>
+
+                {/* Centered Floating Swap Button */}
                 <button
                   type="button"
                   onClick={() => {
-                    setTransferFrom((p) => (p === "spot" ? "futures" : "spot"));
-                    setTransferTo((p) => (p === "futures" ? "spot" : "futures"));
+                    const prevFrom = transferFrom;
+                    setTransferFrom(transferTo);
+                    setTransferTo(prevFrom);
                     setTransferAmount("");
                   }}
-                  className="px-3 py-1 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-amber)] font-bold"
+                  data-testid="transfer-swap-btn"
+                  aria-label="تبديل الحسابات"
+                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-[#1C212C] border-4 border-[#0B0D12] text-white flex items-center justify-center hover:bg-[#252C3B] transition active:scale-95"
                 >
-                  عكس الاتجاه ⇅
+                  <ArrowUpDown size={16} />
+                </button>
+
+                {/* Row: إلى */}
+                <button
+                  type="button"
+                  onClick={() => setTransferPickerMode("to")}
+                  data-testid="transfer-to-btn"
+                  className="w-full px-4 py-4 flex items-center justify-between"
+                >
+                  <div className="text-right space-y-2">
+                    <div className="text-[11.5px] text-[#7F889B] font-semibold">إلى</div>
+                    <div className="flex items-center gap-2.5">
+                      <TransferAccountIcon accountId={transferTo} />
+                      <span className="text-[15px] font-extrabold text-white">
+                        {TRANSFER_ACCOUNTS.find((a) => a.id === transferTo)?.label}
+                      </span>
+                    </div>
+                  </div>
+                  <ChevronDown size={15} className="text-[#7F889B]" />
                 </button>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--ax-text3)]">إلى</span>
-                <span className="font-bold">{transferTo === "futures" ? "العقود الآجلة (Futures)" : "الفوري (Spot)"}</span>
-              </div>
-            </div>
-            <div className="flex justify-between mono">
-              <span className="font-sans text-[var(--ax-text3)]">المتاح:</span>
-              <span dir="ltr">
-                {convertVal(getSourceTransferUsdt()).toFixed(2)} {quoteLabel}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 bg-[var(--ax-bg)] border border-[var(--ax-border)] rounded-xl px-3 h-10">
-              <input
-                type="number"
-                step="any"
-                value={transferAmount}
-                onChange={(e) => setTransferAmount(e.target.value)}
-                placeholder="0.00"
-                className="flex-1 bg-transparent mono outline-none"
-              />
+
+              {/* Coin Selector Row */}
               <button
                 type="button"
-                onClick={() => setTransferAmount(convertVal(getSourceTransferUsdt()).toFixed(2))}
-                className="text-[var(--ax-amber)] font-bold"
+                onClick={() => {
+                  setTransferCoinQuery("");
+                  setTransferPickerMode("coin");
+                }}
+                data-testid="transfer-coin-btn"
+                className="w-full h-[54px] rounded-xl bg-[#141820] border border-white/[0.05] px-4 flex items-center justify-between"
               >
-                الكل
+                <div className="flex items-center gap-2.5">
+                  <TransferCoinIcon
+                    symbol={transferCoin}
+                    image={transferCoinOptions.find((c) => c.symbol === transferCoin)?.image}
+                  />
+                  <span className="text-[15px] font-extrabold mono text-white">{transferCoin}</span>
+                </div>
+                <ChevronDown size={15} className="text-[#7F889B]" />
+              </button>
+
+              {/* Amount Section */}
+              <div className="space-y-2 pt-1">
+                <div className="text-[13px] font-bold text-white">المبلغ</div>
+                <div className="h-[54px] rounded-xl bg-[#141820] border border-white/[0.05] focus-within:border-white/25 px-4 flex items-center justify-between gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    inputMode="decimal"
+                    value={transferAmount}
+                    onChange={(e) => setTransferAmount(e.target.value)}
+                    placeholder={`المجموع (${transferCoin})`}
+                    data-testid="transfer-amount-input"
+                    className="flex-1 bg-transparent text-right text-[14px] font-bold mono text-white placeholder:text-[#5B6475] placeholder:font-sans outline-none"
+                  />
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTransferAmount(
+                          sourceTransferAvail > 0 ? String(Number(sourceTransferAvail.toFixed(8))) : "0"
+                        )
+                      }
+                      data-testid="transfer-max-btn"
+                      className="text-[13px] font-extrabold text-white hover:opacity-80"
+                    >
+                      الكل
+                    </button>
+                    <span className="text-[13px] font-bold mono text-[#B6BECD]">{transferCoin}</span>
+                  </div>
+                </div>
+
+                <div className="text-[12px] text-[#7F889B] font-semibold">
+                  متاح:{" "}
+                  <span dir="ltr" className="mono text-[#CBD5E1]">
+                    {fmtTrim(sourceTransferAvail, 8)} {transferCoin}
+                  </span>
+                </div>
+              </div>
+
+              {/* Zero-Balance Alert Card */}
+              {sourceTransferAvail <= 0 && (
+                <div className="rounded-2xl bg-[#141820] border border-white/[0.05] p-4 flex items-start gap-2.5 text-xs">
+                  <span className="mt-0.5 w-4 h-4 rounded-full bg-white text-[#0B0D12] flex items-center justify-center text-[10px] font-black shrink-0">
+                    i
+                  </span>
+                  <div className="space-y-2 leading-relaxed text-[#CBD5E1]">
+                    <div>
+                      الرصيد{" "}
+                      {TRANSFER_ACCOUNTS.find((a) => a.id === transferFrom)?.alertName || "الحالي"}{" "}
+                      الحالي المتاح لـ {transferCoin} هو 0. يرجى الإيداع أولاً.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowTransferModal(false);
+                        navigate("/wallet");
+                      }}
+                      className="inline-flex items-center gap-1 font-extrabold text-white border-b border-white/70 pb-0.5 hover:opacity-85"
+                    >
+                      <span>إيداع الآن</span>
+                      <ChevronLeft size={13} />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Promo Carousel Banner Card (0% / 1/5) */}
+              {(() => {
+                const slide = TRANSFER_PROMO_SLIDES[promoSlideIdx] || TRANSFER_PROMO_SLIDES[0];
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setPromoSlideIdx((i) => (i + 1) % TRANSFER_PROMO_SLIDES.length)}
+                    className="w-full rounded-2xl bg-[#141820] border border-white/[0.05] p-4 flex items-center justify-between gap-3 text-right"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-white text-[#0B0D12] font-heading font-black text-sm flex items-center justify-center shrink-0 -rotate-6 shadow-md mono">
+                        {slide.badge}
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <div className="text-[13px] font-extrabold text-white truncate">{slide.title}</div>
+                        <div className="text-[11px] text-[#7F889B] leading-snug">{slide.sub}</div>
+                      </div>
+                    </div>
+                    <span dir="ltr" className="self-start text-[10.5px] mono font-bold text-[#7F889B] shrink-0">
+                      {promoSlideIdx + 1}/{TRANSFER_PROMO_SLIDES.length}
+                    </span>
+                  </button>
+                );
+              })()}
+            </div>
+
+            {/* Bottom Pinned Pill Button (Always Above Safe Area & BottomNav) */}
+            <div className="max-w-[560px] w-full mx-auto px-4 pt-3 pb-[calc(18px+env(safe-area-inset-bottom))] bg-[#0B0D12]">
+              <button
+                type="button"
+                disabled={!canSubmitTransfer}
+                onClick={handleConfirmTransfer}
+                data-testid="transfer-submit-btn"
+                className={`w-full h-12 rounded-full font-heading font-extrabold text-[15px] transition ${
+                  canSubmitTransfer
+                    ? "bg-white text-[#0B0D12] hover:opacity-95"
+                    : "bg-[#1B1F29] text-[#565E70] cursor-not-allowed"
+                }`}
+              >
+                {transferring ? "جارٍ النقل..." : "نقل"}
               </button>
             </div>
-            <button
-              type="button"
-              disabled={transferring}
-              onClick={handleConfirmTransfer}
-              className="w-full h-10 rounded-full btn-gold font-extrabold text-sm"
-            >
-              {transferring ? "جارٍ التحويل..." : "تأكيد التحويل"}
-            </button>
           </div>
-        </div>
+
+          {/* Bottom Sheet: من / إلى (Exact 1000148122.jpg & 1000148124.jpg) */}
+          {(transferPickerMode === "from" || transferPickerMode === "to") && (
+            <div
+              className="fixed inset-0 z-[1100] bg-black/70 flex items-end justify-center"
+              onClick={() => setTransferPickerMode(null)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                dir="rtl"
+                className="w-full max-w-[560px] rounded-t-3xl bg-[#131720] border-t border-white/10 px-5 pt-3 pb-[calc(26px+env(safe-area-inset-bottom))] space-y-2"
+              >
+                <div className="w-10 h-1 rounded-full bg-white/25 mx-auto mb-2" />
+                <h3 className="font-heading text-lg font-extrabold text-white pb-2">
+                  {transferPickerMode === "from" ? "من" : "إلى"}
+                </h3>
+
+                <div className="divide-y divide-white/[0.04]">
+                  {TRANSFER_ACCOUNTS.filter((acc) =>
+                    transferPickerMode === "from" ? acc.id !== transferTo : acc.id !== transferFrom
+                  ).map((acc) => {
+                    const isSelected =
+                      transferPickerMode === "from"
+                        ? transferFrom === acc.id
+                        : transferTo === acc.id;
+                    const bal = getAccountCoinBalance(acc.id, transferCoin);
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => {
+                          if (transferPickerMode === "from") setTransferFrom(acc.id);
+                          else setTransferTo(acc.id);
+                          setTransferAmount("");
+                          setTransferPickerMode(null);
+                        }}
+                        className="w-full py-4 flex items-center justify-between text-right hover:bg-white/[0.02] rounded-xl px-1 transition"
+                      >
+                        <span className="text-[15px] font-bold text-white">{acc.label}</span>
+                        <div className="flex items-center gap-2.5">
+                          <span dir="ltr" className="text-[13px] mono font-bold text-[#B6BECD]">
+                            {fmtTrim(bal, 8)} {transferCoin}
+                          </span>
+                          {isSelected && <Check size={17} className="text-white" />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Bottom Sheet: Coin Picker */}
+          {transferPickerMode === "coin" && (
+            <div
+              className="fixed inset-0 z-[1100] bg-black/70 flex items-end justify-center"
+              onClick={() => setTransferPickerMode(null)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                dir="rtl"
+                className="w-full max-w-[560px] h-[72vh] rounded-t-3xl bg-[#131720] border-t border-white/10 px-5 pt-3 pb-[calc(20px+env(safe-area-inset-bottom))] flex flex-col gap-3"
+              >
+                <div className="w-10 h-1 rounded-full bg-white/25 mx-auto" />
+                <div className="flex items-center justify-between">
+                  <h3 className="font-heading text-base font-extrabold text-white">اختر العملة</h3>
+                  <button type="button" onClick={() => setTransferPickerMode(null)} className="text-[#9AA4B8]">
+                    <X size={18} />
+                  </button>
+                </div>
+                <div className="relative">
+                  <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6E7A91]" />
+                  <input
+                    type="text"
+                    placeholder="ابحث عن عملة…"
+                    value={transferCoinQuery}
+                    onChange={(e) => setTransferCoinQuery(e.target.value)}
+                    className="w-full h-10 rounded-xl bg-[#0B0D12] border border-white/10 pr-9 pl-3 text-xs text-white outline-none"
+                  />
+                </div>
+                <div className="flex-1 overflow-y-auto divide-y divide-white/[0.04]">
+                  {transferCoinOptions.map((c) => {
+                    const bal = getAccountCoinBalance(transferFrom, c.symbol);
+                    return (
+                      <button
+                        key={c.symbol}
+                        type="button"
+                        onClick={() => {
+                          setTransferCoin(c.symbol);
+                          setTransferAmount("");
+                          setTransferPickerMode(null);
+                        }}
+                        className="w-full py-3 flex items-center justify-between hover:bg-white/[0.03] px-1 rounded-xl"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <TransferCoinIcon symbol={c.symbol} image={c.image} />
+                          <div className="text-right">
+                            <div className="text-sm font-extrabold mono text-white">{c.symbol}</div>
+                            <div className="text-[10.5px] text-[#7F889B]">{c.name}</div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span dir="ltr" className="text-xs mono font-bold text-[#CBD5E1]">
+                            {fmtTrim(bal, 6)}
+                          </span>
+                          {transferCoin === c.symbol && <Check size={16} className="text-white" />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Full-Screen Transfer History Sheet */}
+          {showTransferHistory && (
+            <div
+              dir="rtl"
+              style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+              className="fixed inset-0 z-[1150] bg-[#0B0D12] text-white flex flex-col"
+            >
+              <div className="max-w-[560px] w-full mx-auto px-4 h-12 flex items-center justify-between border-b border-white/[0.06]">
+                <button type="button" onClick={() => setShowTransferHistory(false)}>
+                  <ChevronRight size={22} />
+                </button>
+                <h3 className="font-heading text-base font-extrabold">سجل التحويلات</h3>
+                <button type="button" onClick={loadPositions} className="text-[#9AA4B8]">
+                  <RefreshCw size={16} />
+                </button>
+              </div>
+              <div className="max-w-[560px] w-full mx-auto flex-1 overflow-y-auto px-4 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-2.5">
+                {transferHistoryItems.length === 0 ? (
+                  <EmptyOrdersState isEn={isEn} />
+                ) : (
+                  transferHistoryItems.map((cf) => {
+                    const isInternal = cf.flow_type === "transfer_internal";
+                    const amt = Number(cf.amount || 0);
+                    const isIn = amt >= 0;
+                    return (
+                      <div
+                        key={cf.id}
+                        className="rounded-2xl bg-[#141820] border border-white/[0.05] p-3.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div>
+                          <div className="font-extrabold text-white">{cf.note || FLOW_TYPE_LABELS[cf.flow_type]}</div>
+                          <div dir="ltr" className="text-[10.5px] mono text-[#7F889B] mt-1 text-right">
+                            {fmtLocalDateTime(cf.created_at)}
+                          </div>
+                        </div>
+                        <span
+                          dir="ltr"
+                          className={`mono font-extrabold ${
+                            isInternal ? "text-white" : isIn ? "text-[#16C784]" : "text-[#EA3943]"
+                          }`}
+                        >
+                          {isInternal ? "" : isIn ? "+" : ""}
+                          {fmtTrim(amt, 6)} {cf.currency || "USDT"}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+        </ModalPortal>
       )}
 
       {/* ====================================================================== */}
       {/* MODAL: CALCULATOR                                                      */}
       {/* ====================================================================== */}
       {showCalcModal && (
+        <ModalPortal>
         <div
-          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[1050] bg-black/80 flex items-center justify-center p-4"
           onClick={() => setShowCalcModal(false)}
         >
           <div
@@ -3668,18 +4208,20 @@ export default function Futures() {
             </div>
           </div>
         </div>
+              </ModalPortal>
       )}
 
       {/* ====================================================================== */}
       {/* MODAL: MORE MENU & COIN SELECTOR & PRECISION                           */}
       {/* ====================================================================== */}
       {showMoreMenu && (
-        <div className="fixed inset-0 z-[60] bg-black/75 flex items-end justify-center" onClick={() => setShowMoreMenu(false)}>
-          <div onClick={(e) => e.stopPropagation()} dir="rtl" className="w-full max-w-[560px] rounded-t-3xl bg-[var(--ax-s1)] border-t border-[var(--ax-border)] p-5 space-y-2.5 text-sm font-bold">
+        <ModalPortal>
+        <div className="fixed inset-0 z-[1050] bg-black/75 flex items-end justify-center" onClick={() => setShowMoreMenu(false)}>
+          <div onClick={(e) => e.stopPropagation()} dir="rtl" className="w-full max-w-[560px] rounded-t-3xl bg-[var(--ax-s1)] border-t border-[var(--ax-border)] px-5 pt-5 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-2.5 text-sm font-bold">
             <button type="button" onClick={() => { toggleTheme(); setShowMoreMenu(false); }} className="w-full p-3 rounded-xl bg-[var(--ax-s2)] flex items-center justify-between">
               <span className="inline-flex items-center gap-2">{isDark ? <Sun size={16} /> : <Moon size={16} />} تبديل الوضع الليلي/النهاري</span>
             </button>
-            <button type="button" onClick={() => { setShowMoreMenu(false); setTransferFrom("spot"); setTransferTo("futures"); setShowTransferModal(true); }} className="w-full p-3 rounded-xl bg-[var(--ax-s2)] text-right">
+            <button type="button" onClick={() => { setShowMoreMenu(false); openTransferPage(); }} className="w-full p-3 rounded-xl bg-[var(--ax-s2)] text-right">
               تحويل رصيد من الفوري للعقود
             </button>
             <button type="button" onClick={() => { setShowMoreMenu(false); navigate(`/spot?symbol=${symbolUpper}`); }} className="w-full p-3 rounded-xl bg-[var(--ax-s2)] text-right">
@@ -3687,10 +4229,12 @@ export default function Futures() {
             </button>
           </div>
         </div>
+              </ModalPortal>
       )}
 
       {showCoinModal && (
-        <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4" onClick={() => setShowCoinModal(false)}>
+        <ModalPortal>
+        <div className="fixed inset-0 z-[1050] bg-black/80 flex items-center justify-center p-4" onClick={() => setShowCoinModal(false)}>
           <div onClick={(e) => e.stopPropagation()} dir="rtl" className="w-full max-w-md max-h-[82vh] bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-4 flex flex-col gap-3">
             <div className="flex justify-between items-center">
               <h3 className="font-heading font-extrabold text-sm">اختر العقد الدائم</h3>
@@ -3734,10 +4278,12 @@ export default function Futures() {
             </div>
           </div>
         </div>
+              </ModalPortal>
       )}
 
       {showStepModal && (
-        <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4" onClick={() => setShowStepModal(false)}>
+        <ModalPortal>
+        <div className="fixed inset-0 z-[1050] bg-black/80 flex items-center justify-center p-4" onClick={() => setShowStepModal(false)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-xs bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-4 space-y-2 text-center">
             <h3 className="font-bold text-sm">دقة السعر</h3>
             {["0.001", "0.01", "0.1", "0.5", "1", "5", "10"].map((step) => (
@@ -3754,16 +4300,19 @@ export default function Futures() {
             ))}
           </div>
         </div>
+              </ModalPortal>
       )}
 
       {sharePositionCard && (
-        <FuturesShareCardModal
-          position={sharePositionCard}
-          card={sharePositionCard}
-          quoteLabel={quoteLabel}
-          isEn={isEn}
-          onClose={() => setSharePositionCard(null)}
-        />
+        <ModalPortal>
+          <FuturesShareCardModal
+            position={sharePositionCard}
+            card={sharePositionCard}
+            quoteLabel={quoteLabel}
+            isEn={isEn}
+            onClose={() => setSharePositionCard(null)}
+          />
+        </ModalPortal>
       )}
     </div>
   );

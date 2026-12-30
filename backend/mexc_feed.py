@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import math
 import re
 import time
 import uuid
@@ -17,7 +18,7 @@ logger = logging.getLogger("aurax.mexc_feed")
 # ==============================================================================
 # CONFIGURATION & CONSTANTS
 # ==============================================================================
-TICKER_SYNC_INTERVAL = 2.5       # Ultra-fast MEXC + Binance ticker sync every 2.5s
+TICKER_SYNC_INTERVAL = 2.0       # Ultra-fast MEXC + Binance ticker sync every 2.0s
 CONTENT_SYNC_INTERVAL = 15.0     # MEXC announcements, events, new listings & Arabic news every 15s
 KLINE_SYNC_INTERVAL = 90.0       # Refresh real 24h hourly sparkline curves every 90s
 MEXC_WEB_SYMBOLS_TTL = 45.0      # Refresh MEXC web symbolsV2 (real listing openTime & icons) every 45s
@@ -150,12 +151,14 @@ FALLBACK_ARTICLES = [
 ]
 
 # ==============================================================================
-# IN-MEMORY LIVE STATE
+# IN-MEMORY LIVE STATE + SUPER-ADMIN MARKET CONTROL OVERRIDES
 # ==============================================================================
 _STATE: Dict[str, Any] = {
-    "spot_tickers": {},          # Merged MEXC + Binance Spot {SYM: {...}}
+    "spot_tickers": {},          # Effective merged MEXC + Binance Spot (with admin overrides applied)
+    "raw_spot_tickers": {},      # Pure unmodified real global prices {SYM: {...}}
     "mexc_spot": {},             # Raw MEXC Spot {SYM: {...}}
-    "mexc_futures": {},          # Raw MEXC Futures {SYM: {...}}
+    "mexc_futures": {},          # Effective MEXC Futures {SYM: {...}}
+    "raw_mexc_futures": {},      # Pure unmodified real MEXC Futures {SYM: {...}}
     "binance_spot": {},          # Raw Binance Spot {SYM: {...}}
     "mexc_web_meta": {},         # {SYM: {openTime, icon, fullName, hot, zone}} from MEXC web symbolsV2
     "mexc_web_meta_ts": 0.0,
@@ -178,12 +181,583 @@ _STATE: Dict[str, Any] = {
     "seen_alert_keys": set(),
 }
 
+# Super-Admin Market Control Registry: {SYM: override_dict}
+# Only symbols present here are affected on our platform; all other symbols stay 100% live global!
+_OVERRIDES: Dict[str, Dict[str, Any]] = {}
+_TRAIL_RETENTION_MS = 24 * 3600 * 1000  # Keep 24h of pump/dump trail keyframes so charts keep candle wicks/bodies
+
 _TICKER_TASK: Optional[asyncio.Task] = None
 _CONTENT_TASK: Optional[asyncio.Task] = None
 _KLINE_TASK: Optional[asyncio.Task] = None
 _WS_MANAGER: Any = None
 _LOCK_TICKER = asyncio.Lock()
 _LOCK_CONTENT = asyncio.Lock()
+
+
+# ==============================================================================
+# SUPER-ADMIN CANDLE / PUMP / DUMP / LIQUIDITY OVERRIDE ENGINE
+# ==============================================================================
+def _clean_sym(sym: str) -> str:
+    return str(sym or "").strip().upper().replace("/USDT", "").replace("_USDT", "").replace("USDT", "")
+
+
+def _prune_trail(trail: List[dict], now_ms: int) -> List[dict]:
+    if not isinstance(trail, list):
+        return []
+    cutoff = now_ms - _TRAIL_RETENTION_MS
+    cleaned = [p for p in trail if isinstance(p, dict) and int(p.get("ts") or 0) >= cutoff]
+    if len(cleaned) > 2400:
+        cleaned = cleaned[-2400:]
+    return cleaned
+
+
+def _append_trail_point(rec: Dict[str, Any], mult: float, now_ms: Optional[int] = None):
+    ts_ms = int(now_ms or time.time() * 1000)
+    trail = rec.get("trail")
+    if not isinstance(trail, list):
+        trail = []
+        rec["trail"] = trail
+    m_val = round(max(0.01, float(mult)), 6)
+    if trail:
+        last = trail[-1]
+        if ts_ms - int(last.get("ts") or 0) < 1200 and abs(float(last.get("mult") or 1.0) - m_val) < 1e-5:
+            return
+    trail.append({"ts": ts_ms, "mult": m_val})
+    if len(trail) > 2500:
+        rec["trail"] = _prune_trail(trail, ts_ms)
+
+
+def get_override_state(symbol: str, now_ts: Optional[float] = None) -> Dict[str, Any]:
+    """Compute real-time interpolated multiplier & liquidity state for `symbol`."""
+    sym = _clean_sym(symbol)
+    rec = _OVERRIDES.get(sym)
+    if not rec:
+        return {
+            "symbol": sym,
+            "active": False,
+            "mode": "normal",
+            "mult": 1.0,
+            "target_mult": 1.0,
+            "progress": 1.0,
+            "duration_sec": 0.0,
+            "custom_liquidity_usd": None,
+            "liquidity_mult": 1.0,
+            "has_trail": False,
+        }
+
+    now = float(now_ts if now_ts is not None else time.time())
+    mode = str(rec.get("mode") or "normal")
+    start_mult = max(0.01, float(rec.get("start_mult") or 1.0))
+    target_mult = max(0.01, float(rec.get("target_mult") or 1.0))
+    started_at = float(rec.get("started_at") or now)
+    duration_sec = max(0.0, float(rec.get("duration_sec") or 0.0))
+    custom_liq = rec.get("custom_liquidity_usd")
+    liq_mult = max(0.01, float(rec.get("liquidity_mult") or 1.0))
+    auto_clear = bool(rec.get("auto_clear_on_finish"))
+
+    if mode == "normal":
+        cur_mult = 1.0
+        progress = 1.0
+    elif duration_sec <= 0.05:
+        cur_mult = target_mult
+        progress = 1.0
+    else:
+        raw_p = min(1.0, max(0.0, (now - started_at) / duration_sec))
+        # Blend smoothstep + linear so candle grows steadily and visibly on chart
+        eased = raw_p * raw_p * (3.0 - 2.0 * raw_p)
+        blend = 0.4 * raw_p + 0.6 * eased
+        cur_mult = start_mult + (target_mult - start_mult) * blend
+        progress = raw_p
+
+    # If returning to 1.0 has finished, release price override cleanly back to normal global movement
+    if progress >= 1.0 and auto_clear and abs(target_mult - 1.0) < 1e-6:
+        cur_mult = 1.0
+        rec["mode"] = "normal"
+        rec["start_mult"] = 1.0
+        rec["target_mult"] = 1.0
+        rec["auto_clear_on_finish"] = False
+        _append_trail_point(rec, 1.0, int(now * 1000))
+        mode = "normal"
+
+    is_price_active = (mode != "normal") or (abs(cur_mult - 1.0) > 1e-5)
+    is_liq_active = (custom_liq is not None and float(custom_liq) > 0) or (abs(liq_mult - 1.0) > 1e-5)
+    active = is_price_active or is_liq_active
+
+    return {
+        "symbol": sym,
+        "active": active,
+        "is_price_active": is_price_active,
+        "is_liq_active": is_liq_active,
+        "mode": mode,
+        "mult": round(max(0.01, cur_mult), 6),
+        "start_mult": round(start_mult, 6),
+        "target_mult": round(target_mult, 6),
+        "progress": round(progress, 4),
+        "duration_sec": duration_sec,
+        "started_at": started_at,
+        "base_price_at_start": float(rec.get("base_price_at_start") or 0.0),
+        "custom_liquidity_usd": float(custom_liq) if (custom_liq is not None and float(custom_liq) > 0) else None,
+        "liquidity_mult": round(liq_mult, 4),
+        "has_trail": bool(rec.get("trail")),
+        "updated_at": rec.get("updated_at") or "",
+        "updated_by": rec.get("updated_by") or "",
+    }
+
+
+def has_active_price_override(symbol: str) -> bool:
+    st = get_override_state(symbol)
+    return bool(st.get("is_price_active"))
+
+
+def get_real_global_price(symbol: str) -> float:
+    sym = _clean_sym(symbol)
+    raw_spot = _STATE["raw_spot_tickers"].get(sym) or _STATE["mexc_spot"].get(sym) or _STATE["binance_spot"].get(sym)
+    if raw_spot and float(raw_spot.get("price") or 0) > 0:
+        return float(raw_spot["price"])
+    raw_fut = _STATE["raw_mexc_futures"].get(sym)
+    if raw_fut and float(raw_fut.get("price") or 0) > 0:
+        return float(raw_fut["price"])
+    return 0.0
+
+
+def get_real_global_volume(symbol: str) -> float:
+    sym = _clean_sym(symbol)
+    raw_spot = _STATE["raw_spot_tickers"].get(sym) or _STATE["mexc_spot"].get(sym) or _STATE["binance_spot"].get(sym)
+    if raw_spot and float(raw_spot.get("volume") or 0) > 0:
+        return float(raw_spot["volume"])
+    return 0.0
+
+
+def apply_override_to_price(symbol: str, raw_price: float) -> float:
+    p = float(raw_price or 0.0)
+    if p <= 0:
+        return 0.0
+    st = get_override_state(symbol)
+    if not st.get("is_price_active"):
+        return p
+    return round(p * float(st["mult"]), 8)
+
+
+def apply_override_to_volume(symbol: str, raw_vol: float) -> float:
+    v = float(raw_vol or 0.0)
+    st = get_override_state(symbol)
+    if st.get("custom_liquidity_usd") is not None:
+        return float(st["custom_liquidity_usd"])
+    if st.get("is_liq_active"):
+        return round(v * float(st["liquidity_mult"]), 2)
+    return v
+
+
+def _apply_overrides_to_live_maps():
+    """Rebuild _STATE['spot_tickers'] and _STATE['mexc_futures'] from raw maps + active overrides."""
+    now_ts = time.time()
+    now_ms = int(now_ts * 1000)
+
+    # Record trail keyframes for any active price override
+    for sym, rec in list(_OVERRIDES.items()):
+        st = get_override_state(sym, now_ts)
+        if st["is_price_active"]:
+            _append_trail_point(rec, st["mult"], now_ms)
+
+    eff_spot: Dict[str, dict] = {}
+    for sym, raw in (_STATE["raw_spot_tickers"] or {}).items():
+        st = get_override_state(sym, now_ts)
+        if not st["active"]:
+            eff_spot[sym] = raw
+            continue
+        real_p = float(raw.get("price") or 0.0)
+        real_open = float(raw.get("open") or real_p)
+        real_high = float(raw.get("high") or real_p)
+        real_low = float(raw.get("low") or real_p)
+        real_vol = float(raw.get("volume") or 0.0)
+        mult = float(st["mult"])
+
+        eff_p = round(real_p * mult, 8) if real_p > 0 else 0.0
+        eff_vol = apply_override_to_volume(sym, real_vol)
+        eff_high = max(real_high, eff_p)
+        eff_low = min(real_low, eff_p) if real_low > 0 else eff_p
+        eff_chg = round(((eff_p - real_open) / real_open) * 100.0, 2) if real_open > 0 else float(raw.get("change24h") or 0.0)
+
+        item = {
+            **raw,
+            "price": eff_p,
+            "real_price": real_p,
+            "high": eff_high,
+            "low": eff_low,
+            "change24h": eff_chg,
+            "volume": eff_vol,
+            "real_volume": real_vol,
+            "override_active": True,
+            "override_mode": st["mode"],
+            "override_mult": mult,
+        }
+        if raw.get("history"):
+            item["history"] = list(raw["history"][:-1]) + [eff_p]
+        eff_spot[sym] = item
+
+    eff_fut: Dict[str, dict] = {}
+    for sym, raw in (_STATE["raw_mexc_futures"] or {}).items():
+        st = get_override_state(sym, now_ts)
+        if not st["active"]:
+            eff_fut[sym] = raw
+            continue
+        real_p = float(raw.get("price") or 0.0)
+        real_vol = float(raw.get("volume") or 0.0)
+        mult = float(st["mult"])
+        eff_p = round(real_p * mult, 8) if real_p > 0 else 0.0
+        eff_vol = apply_override_to_volume(sym, real_vol)
+        real_chg = float(raw.get("change24h") or 0.0)
+        eff_chg = round(real_chg + (mult - 1.0) * 100.0, 2)
+        eff_fut[sym] = {
+            **raw,
+            "price": eff_p,
+            "real_price": real_p,
+            "high": max(float(raw.get("high") or eff_p), eff_p),
+            "low": min(float(raw.get("low") or eff_p), eff_p) if float(raw.get("low") or 0) > 0 else eff_p,
+            "change24h": eff_chg,
+            "volume": eff_vol,
+            "real_volume": real_vol,
+            "override_active": True,
+            "override_mode": st["mode"],
+            "override_mult": mult,
+        }
+
+    _STATE["spot_tickers"] = eff_spot
+    _STATE["mexc_futures"] = eff_fut
+
+
+def set_coin_override(
+    symbol: str,
+    mode: Optional[str] = None,
+    pct: Optional[float] = None,
+    target_price: Optional[float] = None,
+    duration_sec: float = 0.0,
+    custom_liquidity_usd: Optional[float] = None,
+    liquidity_mult: Optional[float] = None,
+    reset_liquidity: bool = False,
+    updated_by: str = "admin",
+) -> Dict[str, Any]:
+    """Create or update a super-admin Pump / Dump / Liquidity override on `symbol`."""
+    sym = _clean_sym(symbol)
+    if not sym:
+        raise ValueError("رمز العملة مطلوب")
+
+    now_ts = time.time()
+    now_ms = int(now_ts * 1000)
+    real_price = get_real_global_price(sym)
+    cur_state = get_override_state(sym, now_ts)
+    cur_mult = float(cur_state["mult"])
+
+    existing = _OVERRIDES.get(sym) or {
+        "symbol": sym,
+        "mode": "normal",
+        "start_mult": 1.0,
+        "target_mult": 1.0,
+        "started_at": now_ts,
+        "duration_sec": 0.0,
+        "base_price_at_start": real_price,
+        "custom_liquidity_usd": None,
+        "liquidity_mult": 1.0,
+        "auto_clear_on_finish": False,
+        "trail": [],
+    }
+
+    # Preserve baseline anchor in trail before applying new pump/dump
+    _append_trail_point(existing, cur_mult, now_ms - 200)
+
+    # Update liquidity settings if requested
+    if reset_liquidity:
+        existing["custom_liquidity_usd"] = None
+        existing["liquidity_mult"] = 1.0
+    else:
+        if custom_liquidity_usd is not None:
+            val = float(custom_liquidity_usd)
+            existing["custom_liquidity_usd"] = val if val > 0 else None
+            existing["liquidity_mult"] = 1.0
+        elif liquidity_mult is not None:
+            existing["liquidity_mult"] = max(0.01, min(10000.0, float(liquidity_mult)))
+            existing["custom_liquidity_usd"] = None
+
+    # Update price action if mode or pct or target_price was specified
+    norm_mode = (mode or "").strip().lower()
+    if norm_mode in ("pump", "dump", "target") or pct is not None or (target_price is not None and float(target_price) > 0):
+        new_target_mult = cur_mult
+        if target_price is not None and float(target_price) > 0 and real_price > 0:
+            new_target_mult = float(target_price) / real_price
+            norm_mode = "pump" if new_target_mult >= cur_mult else "dump"
+        elif pct is not None:
+            p_val = float(pct)
+            if norm_mode == "dump":
+                p_val = -abs(p_val)
+            elif norm_mode == "pump":
+                p_val = abs(p_val)
+            # Apply percentage relative to current effective price so chaining pump -> higher pump or dump works intuitively!
+            # Wait: if currently normal (cur_mult == 1.0), 1.0 * (1 + p/100) = 1 + p/100.
+            # If user is pumping +50% from real price, let's check:
+            # If cur_mult is ~1.0 -> target = 1 + p/100. If already pumped and user selects pump +50%, apply on current or real?
+            # Applying `cur_mult * (1 + p_val / 100.0)` allows step-by-step pumping & dumping smoothly!
+            new_target_mult = cur_mult * (1.0 + p_val / 100.0)
+
+        new_target_mult = max(0.02, min(100.0, new_target_mult))
+        existing["mode"] = "pump" if new_target_mult >= cur_mult else "dump"
+        existing["start_mult"] = cur_mult
+        existing["target_mult"] = round(new_target_mult, 6)
+        existing["started_at"] = now_ts
+        existing["duration_sec"] = max(0.0, min(3600.0, float(duration_sec or 0.0)))
+        existing["base_price_at_start"] = real_price
+        existing["auto_clear_on_finish"] = False
+
+        if existing["duration_sec"] <= 0.05:
+            _append_trail_point(existing, new_target_mult, now_ms)
+
+    existing["updated_at"] = datetime.now(timezone.utc).isoformat()
+    existing["updated_by"] = updated_by
+    _OVERRIDES[sym] = existing
+
+    # Clear short chart caches for this symbol so charts reflect immediately
+    _invalidate_symbol_chart_cache(sym)
+    _apply_overrides_to_live_maps()
+    return get_coin_override_snapshot(sym)
+
+
+def return_coin_to_normal(symbol: str, duration_sec: float = 0.0, updated_by: str = "admin") -> Dict[str, Any]:
+    """Return a controlled coin smoothly (or instantly) back to its original real global price (1.0x),
+    then automatically release it to resume natural global price movement while keeping the candle trail."""
+    sym = _clean_sym(symbol)
+    now_ts = time.time()
+    now_ms = int(now_ts * 1000)
+    cur_state = get_override_state(sym, now_ts)
+    cur_mult = float(cur_state["mult"])
+
+    existing = _OVERRIDES.get(sym)
+    if not existing:
+        return get_coin_override_snapshot(sym)
+
+    _append_trail_point(existing, cur_mult, now_ms - 150)
+
+    dur = max(0.0, min(3600.0, float(duration_sec or 0.0)))
+    existing["start_mult"] = cur_mult
+    existing["target_mult"] = 1.0
+    existing["started_at"] = now_ts
+    existing["duration_sec"] = dur
+    existing["updated_at"] = datetime.now(timezone.utc).isoformat()
+    existing["updated_by"] = updated_by
+
+    if dur <= 0.05:
+        existing["mode"] = "normal"
+        existing["start_mult"] = 1.0
+        existing["auto_clear_on_finish"] = False
+        _append_trail_point(existing, 1.0, now_ms)
+    else:
+        existing["mode"] = "returning"
+        existing["auto_clear_on_finish"] = True
+
+    _invalidate_symbol_chart_cache(sym)
+    _apply_overrides_to_live_maps()
+    return get_coin_override_snapshot(sym)
+
+
+def clear_coin_override(symbol: str, keep_trail: bool = True) -> Dict[str, Any]:
+    """Completely reset both price override and custom liquidity for `symbol`."""
+    sym = _clean_sym(symbol)
+    now_ms = int(time.time() * 1000)
+    existing = _OVERRIDES.get(sym)
+    if existing:
+        if keep_trail:
+            cur_st = get_override_state(sym)
+            _append_trail_point(existing, float(cur_st["mult"]), now_ms - 150)
+            _append_trail_point(existing, 1.0, now_ms)
+            existing["mode"] = "normal"
+            existing["start_mult"] = 1.0
+            existing["target_mult"] = 1.0
+            existing["duration_sec"] = 0.0
+            existing["custom_liquidity_usd"] = None
+            existing["liquidity_mult"] = 1.0
+            existing["auto_clear_on_finish"] = False
+            existing["updated_at"] = datetime.now(timezone.utc).isoformat()
+        else:
+            _OVERRIDES.pop(sym, None)
+    _invalidate_symbol_chart_cache(sym)
+    _apply_overrides_to_live_maps()
+    return get_coin_override_snapshot(sym)
+
+
+def export_override_record(symbol: str) -> Optional[Dict[str, Any]]:
+    sym = _clean_sym(symbol)
+    rec = _OVERRIDES.get(sym)
+    if not rec:
+        return None
+    # Limit trail length saved to DB so JSON stays compact
+    trail = rec.get("trail") or []
+    return {
+        "symbol": sym,
+        "mode": rec.get("mode") or "normal",
+        "start_mult": float(rec.get("start_mult") or 1.0),
+        "target_mult": float(rec.get("target_mult") or 1.0),
+        "started_at": float(rec.get("started_at") or time.time()),
+        "duration_sec": float(rec.get("duration_sec") or 0.0),
+        "base_price_at_start": float(rec.get("base_price_at_start") or 0.0),
+        "custom_liquidity_usd": rec.get("custom_liquidity_usd"),
+        "liquidity_mult": float(rec.get("liquidity_mult") or 1.0),
+        "auto_clear_on_finish": bool(rec.get("auto_clear_on_finish")),
+        "trail": trail[-300:],
+        "updated_at": rec.get("updated_at") or datetime.now(timezone.utc).isoformat(),
+        "updated_by": rec.get("updated_by") or "",
+    }
+
+
+def load_overrides_from_records(records: List[dict]):
+    now_ms = int(time.time() * 1000)
+    for r in records or []:
+        sym = _clean_sym(r.get("symbol") or "")
+        if not sym:
+            continue
+        cfg = r.get("config") if isinstance(r.get("config"), dict) else r
+        _OVERRIDES[sym] = {
+            "symbol": sym,
+            "mode": str(cfg.get("mode") or "normal"),
+            "start_mult": float(cfg.get("start_mult") or 1.0),
+            "target_mult": float(cfg.get("target_mult") or 1.0),
+            "started_at": float(cfg.get("started_at") or time.time()),
+            "duration_sec": float(cfg.get("duration_sec") or 0.0),
+            "base_price_at_start": float(cfg.get("base_price_at_start") or 0.0),
+            "custom_liquidity_usd": cfg.get("custom_liquidity_usd"),
+            "liquidity_mult": float(cfg.get("liquidity_mult") or 1.0),
+            "auto_clear_on_finish": bool(cfg.get("auto_clear_on_finish")),
+            "trail": _prune_trail(cfg.get("trail") or [], now_ms),
+            "updated_at": str(cfg.get("updated_at") or ""),
+            "updated_by": str(cfg.get("updated_by") or ""),
+        }
+    _apply_overrides_to_live_maps()
+
+
+def get_coin_override_snapshot(symbol: str) -> Dict[str, Any]:
+    sym = _clean_sym(symbol)
+    st = get_override_state(sym)
+    real_p = get_real_global_price(sym)
+    real_vol = get_real_global_volume(sym)
+    eff_p = round(real_p * float(st["mult"]), 8) if real_p > 0 else 0.0
+    eff_vol = apply_override_to_volume(sym, real_vol)
+    return {
+        **st,
+        "real_price": real_p,
+        "effective_price": eff_p,
+        "delta_pct": round((float(st["mult"]) - 1.0) * 100.0, 2),
+        "real_liquidity_usd": real_vol,
+        "effective_liquidity_usd": eff_vol,
+    }
+
+
+def get_all_overrides_snapshot() -> Dict[str, Dict[str, Any]]:
+    """Public snapshot of ONLY currently active controlled coins (empty dict if none active)."""
+    out: Dict[str, Dict[str, Any]] = {}
+    now_ts = time.time()
+    for sym in list(_OVERRIDES.keys()):
+        st = get_override_state(sym, now_ts)
+        if not st["active"]:
+            continue
+        real_p = get_real_global_price(sym)
+        real_vol = get_real_global_volume(sym)
+        out[sym] = {
+            "symbol": sym,
+            "active": True,
+            "mode": st["mode"],
+            "mult": st["mult"],
+            "target_mult": st["target_mult"],
+            "progress": st["progress"],
+            "delta_pct": round((float(st["mult"]) - 1.0) * 100.0, 2),
+            "real_price": real_p,
+            "effective_price": round(real_p * float(st["mult"]), 8) if real_p > 0 else 0.0,
+            "custom_liquidity_usd": st["custom_liquidity_usd"],
+            "liquidity_mult": st["liquidity_mult"],
+            "effective_liquidity_usd": apply_override_to_volume(sym, real_vol),
+            "updated_at": st["updated_at"],
+        }
+    return out
+
+
+def _invalidate_symbol_chart_cache(sym: str):
+    prefix_list = (f"kl:{sym}:", f"dp:{sym}:", f"tdata:{sym}:")
+    for k in list(_CHART_CACHE.keys()):
+        if any(k.startswith(p) for p in prefix_list):
+            _CHART_CACHE.pop(k, None)
+
+
+def _apply_override_trail_to_candles(sym: str, candles: List[dict]) -> List[dict]:
+    """Overlay super-admin pump/dump/return candle trail & custom liquidity onto fetched klines."""
+    rec = _OVERRIDES.get(sym)
+    if not rec or not candles:
+        return candles
+
+    st = get_override_state(sym)
+    trail = _prune_trail(rec.get("trail") or [], int(time.time() * 1000))
+    if not st["active"] and not trail:
+        return candles
+
+    # Build sorted timeline of multiplier keyframes
+    pts: List[Tuple[int, float]] = [(int(p["ts"]), float(p["mult"])) for p in trail if p.get("ts")]
+    now_ms = int(time.time() * 1000)
+    if st["is_price_active"]:
+        pts.append((now_ms, float(st["mult"])))
+    pts.sort(key=lambda x: x[0])
+
+    # Compute liquidity scale factor for volume bars
+    real_vol = get_real_global_volume(sym)
+    vol_scale = 1.0
+    if st.get("custom_liquidity_usd") is not None and real_vol > 0:
+        vol_scale = max(0.05, float(st["custom_liquidity_usd"]) / real_vol)
+    elif st.get("is_liq_active"):
+        vol_scale = float(st["liquidity_mult"])
+
+    def _mult_at(ts_ms: int) -> float:
+        if not pts:
+            return float(st["mult"]) if st["is_price_active"] else 1.0
+        if ts_ms < pts[0][0]:
+            return 1.0
+        # Binary/linear scan for last keyframe <= ts_ms
+        val = 1.0
+        for p_ts, p_m in pts:
+            if p_ts <= ts_ms:
+                val = p_m
+            else:
+                break
+        return val
+
+    out: List[dict] = []
+    last_idx = len(candles) - 1
+    for idx, c in enumerate(candles):
+        c_open_t = int(c["time"])
+        c_close_t = int(c.get("closeTime") or (c_open_t + 60000))
+
+        # Check all keyframes falling inside this candle
+        inside_mults = [m for (p_ts, m) in pts if c_open_t <= p_ts <= c_close_t]
+        m_open = _mult_at(c_open_t)
+        m_close = float(st["mult"]) if (idx == last_idx and st["is_price_active"]) else _mult_at(c_close_t)
+        all_m = [m_open, m_close] + inside_mults
+        m_max = max(all_m)
+        m_min = min(all_m)
+
+        if abs(m_open - 1.0) < 1e-5 and abs(m_close - 1.0) < 1e-5 and abs(m_max - 1.0) < 1e-5 and abs(m_min - 1.0) < 1e-5 and abs(vol_scale - 1.0) < 1e-5:
+            out.append(c)
+            continue
+
+        new_o = round(float(c["open"]) * m_open, 8)
+        new_c = round(float(c["close"]) * m_close, 8)
+        new_h = round(max(float(c["high"]) * m_max, new_o, new_c), 8)
+        new_l = round(min(float(c["low"]) * m_min, new_o, new_c), 8)
+        new_v = round(float(c.get("volume") or 0.0) * vol_scale, 4)
+        new_qv = round(float(c.get("quoteVolume") or (new_v * new_c)) * vol_scale, 4)
+
+        out.append({
+            **c,
+            "open": new_o,
+            "high": new_h,
+            "low": new_l,
+            "close": new_c,
+            "volume": new_v,
+            "quoteVolume": new_qv,
+        })
+    return out
 
 
 # ==============================================================================
@@ -395,7 +969,6 @@ async def _refresh_mexc_web_symbols(client: httpx.AsyncClient) -> Dict[str, dict
                     continue
                 if not base:
                     continue
-                # MEXC openTime (ot) in milliseconds — real listing timestamp!
                 ot = int(item.get("ot") or item.get("openTime") or item.get("ct") or 0)
                 icon_url = _format_mexc_icon(item.get("in") or item.get("icon") or "")
                 meta[base] = {
@@ -426,7 +999,6 @@ async def sync_sparkline_klines(force: bool = False):
 
     async def _fetch_one(client: httpx.AsyncClient, sym: str):
         pair = f"{sym}USDT"
-        # Try MEXC klines first (supports XAUT, ZEC, KAS, BTC, ETH, SOL, INJ, etc.)
         try:
             r = await client.get(
                 f"{MEXC_REST_BASE}/api/v3/klines",
@@ -442,7 +1014,6 @@ async def sync_sparkline_klines(force: bool = False):
         except Exception:
             pass
 
-        # Fallback to Binance klines
         for base in BINANCE_REST_BASES:
             try:
                 r = await client.get(
@@ -475,7 +1046,7 @@ async def sync_sparkline_klines(force: bool = False):
 
 
 # ==============================================================================
-# 3. LIVE TICKERS SYNC (MEXC SPOT + MEXC FUTURES + BINANCE SPOT)
+# 3. LIVE TICKERS SYNC (MEXC SPOT + MEXC FUTURES + BINANCE SPOT + OVERRIDES)
 # ==============================================================================
 async def _fetch_mexc_spot_tickers(client: httpx.AsyncClient) -> Dict[str, dict]:
     try:
@@ -620,37 +1191,35 @@ async def sync_live_tickers(force: bool = False) -> Dict[str, Any]:
             _STATE["mexc_spot"] = mexc_spot
 
         if isinstance(mexc_fut, dict) and mexc_fut:
-            _STATE["mexc_futures"] = mexc_fut
+            _STATE["raw_mexc_futures"] = mexc_fut
         if isinstance(binance_spot, dict) and binance_spot:
             _STATE["binance_spot"] = binance_spot
 
-        # Merge MEXC Spot FIRST (authoritative for MEXC prices & exclusive coins like XAUT/KAS/ZEC/new listings)
-        # and enrich with Binance for any coin missing on MEXC or higher volume reference.
-        merged: Dict[str, dict] = {}
+        # Merge raw MEXC + Binance global prices first (100% live global baseline)
+        merged_raw: Dict[str, dict] = {}
         for sym, item in _STATE["mexc_spot"].items():
-            merged[sym] = {
-                **item,
-                "image": _logo_for(sym),
-            }
+            merged_raw[sym] = {**item, "image": _logo_for(sym)}
         for sym, item in _STATE["binance_spot"].items():
-            if sym not in merged:
-                merged[sym] = {
-                    **item,
-                    "image": _logo_for(sym),
-                }
+            if sym not in merged_raw:
+                merged_raw[sym] = {**item, "image": _logo_for(sym)}
             else:
-                # Keep MEXC live price primary so it matches MEXC app prices 1:1, mark dual-linked
-                merged[sym]["source"] = "mexc+binance"
-                merged[sym]["volume"] = max(float(merged[sym].get("volume") or 0), float(item.get("volume") or 0))
+                merged_raw[sym]["source"] = "mexc+binance"
+                merged_raw[sym]["volume"] = max(float(merged_raw[sym].get("volume") or 0), float(item.get("volume") or 0))
 
-        # Attach real 24h kline curve (24 points) + latest live price as final point
+        # Attach real 24h kline curve
         klines = _STATE["kline_history"]
         for sym, arr in klines.items():
-            if sym in merged and arr:
-                p = float(merged[sym].get("price") or 0)
-                merged[sym]["history"] = (arr[-23:] + [p]) if p > 0 else list(arr[-24:])
+            if sym in merged_raw and arr:
+                p = float(merged_raw[sym].get("price") or 0)
+                merged_raw[sym]["history"] = (arr[-23:] + [p]) if p > 0 else list(arr[-24:])
 
-        # Live sentiment from top 12 MEXC/Binance leaders
+        _STATE["raw_spot_tickers"] = merged_raw
+
+        # Apply super-admin overrides ONLY to controlled coins -> _STATE["spot_tickers"] & _STATE["mexc_futures"]
+        _apply_overrides_to_live_maps()
+        merged = _STATE["spot_tickers"]
+
+        # Live sentiment from top 12 leaders
         basket = [
             merged[s]
             for s in ("BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "AVAX", "LINK", "SUI", "ZEC", "INJ")
@@ -666,7 +1235,6 @@ async def sync_live_tickers(force: bool = False) -> Dict[str, Any]:
                 "label_en": "Bullish Sentiment" if bull_pct >= 50 else "Bearish Sentiment",
             }
 
-        # Dynamic hot search coins from MEXC web hot flag + top movers
         web_hot = [s for s, m in _STATE["mexc_web_meta"].items() if m.get("hot") and s in merged]
         top_movers = sorted(
             [v for v in merged.values() if float(v.get("volume") or 0) > 2_000_000],
@@ -677,12 +1245,11 @@ async def sync_live_tickers(force: bool = False) -> Dict[str, Any]:
         seen_hot: Set[str] = set()
         _STATE["hot_search"] = [h for h in hot_pool if not (h in seen_hot or seen_hot.add(h))][:10]
 
-        _STATE["spot_tickers"] = merged
         _STATE["listings"] = _build_live_listings()
         _STATE["last_ticker_ts"] = time.time()
         _STATE["updated_at"] = _now_sa_str()
 
-        # Instant WebSocket broadcast of live MEXC ticker ticks + any brand-new listing!
+        # Instant WebSocket broadcast of live MEXC ticker ticks + overrides!
         if _WS_MANAGER is not None and _WS_MANAGER.active:
             try:
                 tick_payload = build_tickers_tick_payload()
@@ -690,6 +1257,7 @@ async def sync_live_tickers(force: bool = False) -> Dict[str, Any]:
                     "type": "mexc_tickers_tick",
                     "updated_at": _STATE["updated_at"],
                     "new_listings_detected": newly_listed_right_now,
+                    "market_overrides": get_all_overrides_snapshot(),
                     "payload": tick_payload,
                 })
             except Exception:
@@ -699,10 +1267,10 @@ async def sync_live_tickers(force: bool = False) -> Dict[str, Any]:
 
 
 # ==============================================================================
-# 4. REAL MEXC NEW LISTINGS BUILDER (SORTED BY REAL OPEN TIME / ANNOUNCEMENTS)
+# 4. REAL MEXC NEW LISTINGS BUILDER
 # ==============================================================================
 def _build_live_listings() -> List[dict]:
-    mexc_spot = _STATE["mexc_spot"] or _STATE["spot_tickers"] or {}
+    mexc_spot = _STATE["spot_tickers"] or _STATE["mexc_spot"] or {}
     web_meta = _STATE["mexc_web_meta"] or {}
 
     ordered_syms: List[str] = []
@@ -716,11 +1284,9 @@ def _build_live_listings() -> List[dict]:
             seen.add(s)
             ordered_syms.append(s)
 
-    # Priority 1: Brand-new symbols detected live on MEXC API while running
     for s in _STATE["live_new_detected"]:
         _add(s)
 
-    # Priority 2: Real newest openTime (ot) directly from MEXC web symbolsV2
     if web_meta:
         dated = [
             (s, int(m.get("openTime") or 0))
@@ -731,11 +1297,9 @@ def _build_live_listings() -> List[dict]:
         for s, _ in dated[:12]:
             _add(s)
 
-    # Priority 3: Symbols explicitly announced in MEXC's latest Listing Announcements
     for s in _STATE["announced_listings"]:
         _add(s)
 
-    # Priority 4: High-momentum active MEXC coins with known logos (clean visual fallback)
     if len(ordered_syms) < 9:
         active_mexc = sorted(
             [
@@ -918,7 +1482,6 @@ async def sync_live_content(force: bool = False) -> Dict[str, Any]:
         mexc_ann_list = mexc_ann if isinstance(mexc_ann, list) else []
         news_list = news_items if isinstance(news_items, list) else []
 
-        # Extract newly listed symbols from MEXC announcements
         found_listed: List[str] = []
         for ann in mexc_ann_list:
             low = str(ann.get("title") or "").lower()
@@ -1009,7 +1572,6 @@ async def sync_live_content(force: bool = False) -> Dict[str, Any]:
                     _STATE["seen_alert_keys"] = set(list(_STATE["seen_alert_keys"])[-300:])
                 new_push_items.append(title)
 
-        # Sort Arabic content first while preserving freshness
         combined_raw: List[Tuple[dict, str]] = []
         for x in news_list:
             combined_raw.append((x, "news"))
@@ -1023,8 +1585,7 @@ async def sync_live_content(force: bool = False) -> Dict[str, Any]:
         for idx, (item, cat) in enumerate(combined_raw[:40]):
             _add_article(item, cat, idx)
 
-        # Generate crisp live Arabic MEXC listing & momentum alerts so Events, Smart Picks & Breaking Bar are ALWAYS live & Arabic
-        spot_map = _STATE["mexc_spot"] or _STATE["spot_tickers"] or {}
+        spot_map = _STATE["spot_tickers"] or _STATE["mexc_spot"] or {}
         if listings:
             top_l = listings[0]
             l_sym = top_l["symbol"]
@@ -1090,7 +1651,6 @@ async def sync_live_content(force: bool = False) -> Dict[str, Any]:
                 }
                 articles.append(art)
 
-        # Top 3 highlights for the "أبرز الأحداث خلال 24 ساعة" card (Arabic prioritized)
         ar_articles = [a for a in articles if a.get("is_arabic")]
         hl_source = ar_articles if len(ar_articles) >= 3 else articles
         highlights_24h = []
@@ -1133,6 +1693,10 @@ def _select_top_tickers() -> Tuple[Dict[str, dict], Dict[str, dict]]:
     fut = _STATE["mexc_futures"] or {}
 
     selected_spot: Dict[str, dict] = {}
+    # Always include any super-admin controlled coins first!
+    for sym in list(_OVERRIDES.keys()):
+        if sym in spot:
+            selected_spot[sym] = spot[sym]
     for sym in PRIORITY_COINS:
         if sym in spot:
             selected_spot[sym] = spot[sym]
@@ -1152,6 +1716,9 @@ def _select_top_tickers() -> Tuple[Dict[str, dict], Dict[str, dict]]:
             selected_spot[item["symbol"]] = item
 
     selected_futures: Dict[str, dict] = {}
+    for sym in list(_OVERRIDES.keys()):
+        if sym in fut:
+            selected_futures[sym] = fut[sym]
     for sym in PRIORITY_COINS:
         if sym in fut:
             selected_futures[sym] = fut[sym]
@@ -1173,6 +1740,7 @@ def build_tickers_tick_payload() -> Dict[str, Any]:
         "listings": _STATE["listings"],
         "spot_tickers": selected_spot,
         "futures_tickers": selected_futures,
+        "market_overrides": get_all_overrides_snapshot(),
     }
 
 
@@ -1190,10 +1758,14 @@ def build_home_feed_payload() -> Dict[str, Any]:
         "articles": _STATE["articles"],
         "spot_tickers": selected_spot,
         "futures_tickers": selected_futures,
+        "market_overrides": get_all_overrides_snapshot(),
     }
 
 
 def get_cached_exchange_prices() -> Dict[str, dict]:
+    # Refresh live interpolation on active overrides before returning
+    if _OVERRIDES:
+        _apply_overrides_to_live_maps()
     return _STATE["spot_tickers"] or {}
 
 
@@ -1396,7 +1968,6 @@ def _chart_cache_get(key: str, ttl: float):
 
 def _chart_cache_set(key: str, val: Any):
     if len(_CHART_CACHE) > 250:
-        # Evict oldest 60 items
         oldest = sorted(_CHART_CACHE.items(), key=lambda x: x[1][0])[:60]
         for k, _ in oldest:
             _CHART_CACHE.pop(k, None)
@@ -1424,7 +1995,6 @@ def _aggregate_candles(candles: List[dict], factor: int) -> List[dict]:
     return out
 
 
-# Map any UI interval (exact MEXC intervals) to (mexc_interval, binance_interval, agg_factor)
 INTERVAL_MAP: Dict[str, Tuple[str, str, int]] = {
     "1m": ("1m", "1m", 1),
     "3m": ("1m", "3m", 3),
@@ -1454,21 +2024,23 @@ INTERVAL_MAP: Dict[str, Tuple[str, str, int]] = {
 
 
 async def fetch_symbol_klines(symbol: str, interval: str = "1h", limit: int = 200) -> Dict[str, Any]:
-    sym = str(symbol or "BTC").strip().upper().replace("USDT", "")
+    sym = _clean_sym(symbol or "BTC")
     pair = f"{sym}USDT"
     tf_key = interval if interval in INTERVAL_MAP else interval.lower()
     mexc_iv, binance_iv, agg_factor = INTERVAL_MAP.get(tf_key, ("60m", "1h", 1))
     req_limit = min(500, max(60, int(limit or 200)) * agg_factor)
 
+    ov_st = get_override_state(sym)
     ck = f"kl:{sym}:{tf_key}:{limit}"
-    cached = _chart_cache_get(ck, 2.5 if tf_key in ("1m", "3m", "5m", "15m") else 4.0)
+    # Shorter cache TTL when coin is actively controlled so admin pumps/dumps animate immediately
+    ttl = 0.8 if ov_st["active"] else (2.5 if tf_key in ("1m", "3m", "5m", "15m") else 4.0)
+    cached = _chart_cache_get(ck, ttl)
     if cached:
         return cached
 
     candles: List[dict] = []
     source = "mexc"
     async with httpx.AsyncClient(headers=HTTP_HEADERS, follow_redirects=True) as client:
-        # 1. Try MEXC Spot Klines first (supports ALL MEXC coins including XAUT, KAS, ZEC, new listings)
         try:
             r = await client.get(
                 f"{MEXC_REST_BASE}/api/v3/klines",
@@ -1499,7 +2071,6 @@ async def fetch_symbol_klines(symbol: str, interval: str = "1h", limit: int = 20
         except Exception as exc:
             logger.debug(f"MEXC klines fetch error ({pair}): {exc}")
 
-        # 2. Fallback to Binance Klines (supports native 3m, 2h, 6h, 8h, 12h, 3d too)
         if not candles:
             source = "binance"
             b_factor = 1 if binance_iv in ("3m", "2h", "6h", "8h", "12h", "3d") else agg_factor
@@ -1536,31 +2107,34 @@ async def fetch_symbol_klines(symbol: str, interval: str = "1h", limit: int = 20
                 except Exception:
                     continue
 
-        # Also fetch fresh 24hr ticker for this exact pair
-        ticker = _STATE["mexc_spot"].get(sym) or _STATE["spot_tickers"].get(sym) or {}
+        # Inject super-admin pump / dump / return trail & liquidity scaling ONLY for this controlled coin
+        if candles and (ov_st["active"] or ov_st["has_trail"]):
+            candles = _apply_override_trail_to_candles(sym, candles)
+
+        ticker = get_cached_exchange_prices().get(sym) or {}
         if not ticker:
             try:
                 tr = await client.get(f"{MEXC_REST_BASE}/api/v3/ticker/24hr", params={"symbol": pair}, timeout=4.0)
                 if tr.status_code == 200 and isinstance(tr.json(), dict) and tr.json().get("lastPrice"):
                     td = tr.json()
-                    lp = float(td.get("lastPrice") or 0)
+                    lp = apply_override_to_price(sym, float(td.get("lastPrice") or 0))
                     op = float(td.get("openPrice") or lp)
                     pct = ((lp - op) / op) * 100.0 if op > 0 else float(td.get("priceChangePercent") or 0) * 100.0
+                    qv = apply_override_to_volume(sym, float(td.get("quoteVolume") or 0))
                     ticker = {
                         "symbol": sym,
                         "price": lp,
                         "open": op,
-                        "high": float(td.get("highPrice") or lp),
-                        "low": float(td.get("lowPrice") or lp),
+                        "high": max(float(td.get("highPrice") or lp), lp),
+                        "low": min(float(td.get("lowPrice") or lp), lp),
                         "change24h": round(pct, 2),
-                        "volume": float(td.get("quoteVolume") or 0),
-                        "baseVolume": float(td.get("volume") or 0),
+                        "volume": qv,
+                        "baseVolume": (qv / lp) if lp > 0 else float(td.get("volume") or 0),
                         "image": _logo_for(sym),
                     }
             except Exception:
                 pass
 
-    # Compute baseVolume cleanly if missing
     last_p = float(ticker.get("price") or (candles[-1]["close"] if candles else 0))
     quote_v = float(ticker.get("volume") or 0)
     base_v = float(ticker.get("baseVolume") or (quote_v / last_p if last_p > 0 else 0))
@@ -1570,13 +2144,17 @@ async def fetch_symbol_klines(symbol: str, interval: str = "1h", limit: int = 20
         "pair": f"{sym}/USDT",
         "interval": tf_key,
         "source": source,
+        "override": get_coin_override_snapshot(sym) if ov_st["active"] else None,
         "candles": candles,
         "ticker": {
             "symbol": sym,
             "price": last_p,
             "change24h": float(ticker.get("change24h") or 0),
-            "high": float(ticker.get("high") or (max((c["high"] for c in candles[-24:]), default=last_p))),
-            "low": float(ticker.get("low") or (min((c["low"] for c in candles[-24:]), default=last_p))),
+            "high": max(float(ticker.get("high") or last_p), max((c["high"] for c in candles[-24:]), default=last_p)),
+            "low": min(
+                float(ticker.get("low") or last_p) if float(ticker.get("low") or 0) > 0 else last_p,
+                min((c["low"] for c in candles[-24:]), default=last_p),
+            ),
             "baseVolume": base_v,
             "quoteVolume": quote_v,
             "image": _logo_for(sym),
@@ -1587,10 +2165,11 @@ async def fetch_symbol_klines(symbol: str, interval: str = "1h", limit: int = 20
 
 
 async def fetch_symbol_depth_and_trades(symbol: str, limit: int = 25) -> Dict[str, Any]:
-    sym = str(symbol or "BTC").strip().upper().replace("USDT", "")
+    sym = _clean_sym(symbol or "BTC")
     pair = f"{sym}USDT"
+    ov_st = get_override_state(sym)
     ck = f"dp:{sym}:{limit}"
-    cached = _chart_cache_get(ck, 1.5)
+    cached = _chart_cache_get(ck, 0.8 if ov_st["active"] else 1.5)
     if cached:
         return cached
 
@@ -1600,7 +2179,6 @@ async def fetch_symbol_depth_and_trades(symbol: str, limit: int = 25) -> Dict[st
     source = "mexc"
 
     async with httpx.AsyncClient(headers=HTTP_HEADERS, follow_redirects=True) as client:
-        # 1. Try MEXC depth + trades concurrently
         async def _mexc_depth():
             try:
                 r = await client.get(f"{MEXC_REST_BASE}/api/v3/depth", params={"symbol": pair, "limit": limit}, timeout=4.5)
@@ -1639,7 +2217,6 @@ async def fetch_symbol_depth_and_trades(symbol: str, limit: int = 25) -> Dict[st
                     "isSell": bool((item or {}).get("isBuyerMaker")),
                 })
 
-        # 2. Fallback to Binance if MEXC returned empty
         if not bids or not asks:
             source = "binance"
             for base in BINANCE_REST_BASES:
@@ -1676,7 +2253,23 @@ async def fetch_symbol_depth_and_trades(symbol: str, limit: int = 25) -> Dict[st
                 except Exception:
                     continue
 
-    # Sort trades newest first
+    # Apply price multiplier & custom liquidity ratio to order book and live trades if controlled
+    if ov_st["active"]:
+        p_mult = float(ov_st["mult"])
+        real_vol = get_real_global_volume(sym)
+        q_scale = 1.0
+        if ov_st.get("custom_liquidity_usd") is not None and real_vol > 0:
+            q_scale = max(0.05, float(ov_st["custom_liquidity_usd"]) / real_vol)
+        elif ov_st.get("is_liq_active"):
+            q_scale = float(ov_st["liquidity_mult"])
+
+        bids = [{"price": round(b["price"] * p_mult, 8), "qty": round(b["qty"] * q_scale, 6)} for b in bids]
+        asks = [{"price": round(a["price"] * p_mult, 8), "qty": round(a["qty"] * q_scale, 6)} for a in asks]
+        trades = [
+            {**t, "price": round(t["price"] * p_mult, 8), "qty": round(t["qty"] * q_scale, 6)}
+            for t in trades
+        ]
+
     trades.sort(key=lambda x: x["time"], reverse=True)
     res = {"symbol": sym, "source": source, "bids": bids, "asks": asks, "trades": trades}
     _chart_cache_set(ck, res)
@@ -1684,15 +2277,23 @@ async def fetch_symbol_depth_and_trades(symbol: str, limit: int = 25) -> Dict[st
 
 
 async def fetch_symbol_coin_info(symbol: str) -> Dict[str, Any]:
-    sym = str(symbol or "BTC").strip().upper().replace("USDT", "")
+    sym = _clean_sym(symbol or "BTC")
     ck = f"info:{sym}"
     cached = _chart_cache_get(ck, 600.0)
     if cached:
+        # Refresh effective liquidity/price ratio if overridden
+        ov = get_override_state(sym)
+        if ov["active"] and cached.get("market_cap"):
+            eff_vol = apply_override_to_volume(sym, get_real_global_volume(sym))
+            return {
+                **cached,
+                "vol_mcap_ratio": round((eff_vol / float(cached["market_cap"])) * 100.0, 2) if eff_vol > 0 else cached.get("vol_mcap_ratio"),
+            }
         return cached
 
     profile = COIN_ARABIC_PROFILES.get(sym, {})
     web_meta = _STATE["mexc_web_meta"].get(sym) or {}
-    ticker = _STATE["mexc_spot"].get(sym) or _STATE["spot_tickers"].get(sym) or {}
+    ticker = get_cached_exchange_prices().get(sym) or {}
     cur_price = float(ticker.get("price") or 0)
     quote_vol = float(ticker.get("volume") or 0)
 
@@ -1735,7 +2336,6 @@ async def fetch_symbol_coin_info(symbol: str) -> Dict[str, Any]:
             pass
 
     async with httpx.AsyncClient(headers=HTTP_HEADERS, follow_redirects=True) as client:
-        # 1. Try MEXC official coin introduce endpoint
         try:
             mr = await client.get(
                 f"{MEXC_WEB_BASE}/api/platform/spot/market-v2/web/coin/introduce",
@@ -1763,7 +2363,6 @@ async def fetch_symbol_coin_info(symbol: str) -> Dict[str, Any]:
         except Exception:
             pass
 
-        # 2. Enrich with CoinGecko live market cap, supply, ATH/ATL, rank, categories
         cg_id = profile.get("coingecko_id") or COINGECKO_SYMBOL_IDS.get(sym)
         if not cg_id:
             try:
@@ -1795,7 +2394,7 @@ async def fetch_symbol_coin_info(symbol: str) -> Dict[str, Any]:
                     md = cd.get("market_data") or {}
                     mcap = (md.get("market_cap") or {}).get("usd")
                     fdv = (md.get("fully_diluted_valuation") or {}).get("usd")
-                    vol24 = (md.get("total_volume") or {}).get("usd") or quote_vol
+                    vol24 = quote_vol or (md.get("total_volume") or {}).get("usd")
                     circ = md.get("circulating_supply")
                     tot = md.get("total_supply")
                     max_s = md.get("max_supply")
@@ -1829,7 +2428,6 @@ async def fetch_symbol_coin_info(symbol: str) -> Dict[str, Any]:
                         if denom > 0:
                             info["circulation_rate"] = round(min(100.0, (float(circ) / denom) * 100.0), 2)
                     if mcap:
-                        # Global crypto market cap reference ~2.4T for dominance estimate
                         info["dominance"] = round(min(99.0, (float(mcap) / 2_400_000_000_000.0) * 100.0), 2)
                     if ath:
                         info["ath"] = float(ath)
@@ -1846,7 +2444,6 @@ async def fetch_symbol_coin_info(symbol: str) -> Dict[str, Any]:
             except Exception as exc:
                 logger.debug(f"CoinGecko coin info error ({sym}): {exc}")
 
-    # Guarantee sensible fallback figures even if CoinGecko rate-limits
     if info["ath"] is None and cur_price > 0:
         info["ath"] = round(float(ticker.get("high") or cur_price * 1.15), 6)
     if info["atl"] is None and cur_price > 0:
@@ -1857,14 +2454,14 @@ async def fetch_symbol_coin_info(symbol: str) -> Dict[str, Any]:
 
 
 async def fetch_symbol_trade_data(symbol: str, interval: str = "1d") -> Dict[str, Any]:
-    sym = str(symbol or "BTC").strip().upper().replace("USDT", "")
+    sym = _clean_sym(symbol or "BTC")
     tf = interval if interval in ("15m", "30m", "1h", "2h", "4h", "1d", "1D") else "1d"
+    ov_st = get_override_state(sym)
     ck = f"tdata:{sym}:{tf}"
-    cached = _chart_cache_get(ck, 8.0)
+    cached = _chart_cache_get(ck, 2.5 if ov_st["active"] else 8.0)
     if cached:
         return cached
 
-    # Pull real klines (for 24h money flow & 5-day large inflow) and real recent trades (for order-size split)
     kl_24h, kl_5d, depth_tr = await asyncio.gather(
         fetch_symbol_klines(sym, "1h", 24),
         fetch_symbol_klines(sym, "1d", 5),
@@ -1876,7 +2473,6 @@ async def fetch_symbol_trade_data(symbol: str, interval: str = "1d") -> Dict[str
     candles_5d = (kl_5d.get("candles") if isinstance(kl_5d, dict) else []) or []
     trades = (depth_tr.get("trades") if isinstance(depth_tr, dict) else []) or []
 
-    # Scale factor for selected timeframe window
     tf_hours = {"15m": 0.25, "30m": 0.5, "1h": 1.0, "2h": 2.0, "4h": 4.0, "1d": 24.0, "1D": 24.0}.get(tf, 24.0)
     window_candles = candles_24h[-max(1, int(round(tf_hours))):] if candles_24h else []
 
@@ -1891,7 +2487,6 @@ async def fetch_symbol_trade_data(symbol: str, interval: str = "1d") -> Dict[str
         total_buy_vol += v * buy_ratio
         total_sell_vol += v * (1.0 - buy_ratio)
 
-    # Derive Large / Medium / Small shares from real recent trades distribution
     large_buy_w, med_buy_w, small_buy_w = 0.55, 0.14, 0.31
     large_sell_w, med_sell_w, small_sell_w = 0.57, 0.15, 0.28
 
@@ -1959,7 +2554,6 @@ async def fetch_symbol_trade_data(symbol: str, interval: str = "1d") -> Dict[str
         },
     ]
 
-    # 5-day large order net inflow bars from real 5d candles
     five_day_bars = []
     for c in candles_5d[-5:]:
         v = float(c.get("volume") or 0) * 0.55
@@ -1971,7 +2565,6 @@ async def fetch_symbol_trade_data(symbol: str, interval: str = "1d") -> Dict[str
 
     five_day_total = round(sum(b["value"] for b in five_day_bars), 3)
 
-    # 24h cumulative net money flow area series from real 24h hourly candles
     flow_24h = []
     running = 0.0
     for c in candles_24h[-24:]:
@@ -2021,7 +2614,7 @@ def create_mexc_router() -> APIRouter:
     async def get_mexc_symbols(q: str = "", limit: int = 80):
         if not _STATE["spot_tickers"]:
             await sync_live_tickers(force=True)
-        spot = _STATE["spot_tickers"] or {}
+        spot = get_cached_exchange_prices()
         term = str(q or "").strip().upper()
         items = list(spot.values())
         if term:
@@ -2032,6 +2625,7 @@ def create_mexc_router() -> APIRouter:
             ]
         items.sort(
             key=lambda x: (
+                0 if x.get("override_active") else 1,
                 0 if x.get("symbol") in PRIORITY_COINS else 1,
                 PRIORITY_COINS.index(x["symbol"]) if x.get("symbol") in PRIORITY_COINS else 999,
                 -float(x.get("volume") or 0),

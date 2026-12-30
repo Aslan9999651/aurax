@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -37,6 +37,8 @@ import {
   AlertTriangle,
   Loader2,
   ArrowRight,
+  Headphones,
+  MessageCircle,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
@@ -70,6 +72,7 @@ const ALL_TABS = [
   { id: "sub_admins", label: "الأدمنات الفرعيون", icon: UserCog, superOnly: true, subAdminOnly: false },
   { id: "withdrawals", label: "طلبات السحب", icon: Send, superOnly: false, subAdminOnly: false },
   { id: "fees", label: "طلبات الرسوم", icon: Receipt, superOnly: false, subAdminOnly: false },
+  { id: "support", label: "دعم العملاء", icon: Headphones, superOnly: false, subAdminOnly: false },
   { id: "my_wallets", label: "عناوين إحالتي", icon: Wallet, superOnly: false, subAdminOnly: true, modeOnly: "crypto" },
   { id: "my_sar_bank", label: "بنك إحالتي (SAR)", icon: Landmark, superOnly: false, subAdminOnly: true, modeOnly: "sar" },
   { id: "settings", label: "الإعدادات العامة", icon: Settings, superOnly: true, subAdminOnly: false },
@@ -89,6 +92,7 @@ const ACTION_LABELS = {
   broadcast: "بث إشعار عام",
   update_sub_admin_wallets: "تحديث محافظ أدمن فرعي",
   update_sub_admin_sar_config: "تحديث بنك أدمن فرعي",
+  support_reply: "رد على رسالة دعم",
 };
 
 function Field({ label, hint, children }) {
@@ -168,6 +172,7 @@ export default function Admin() {
   const [withdrawals, setWithdrawals] = useState([]);
   const [settings, setSettings] = useState(null);
   const [fees, setFees] = useState([]);
+  const [supportConvs, setSupportConvs] = useState([]);
   const [logs, setLogs] = useState([]);
   const [sel, setSel] = useState(null);
   const [selectedSubAdminId, setSelectedSubAdminId] = useState(null);
@@ -193,6 +198,7 @@ export default function Admin() {
           api.get("/admin/users"),
           api.get("/admin/fee-submissions"),
           api.get("/admin/withdrawals").catch(() => ({ data: [] })),
+          api.get("/admin/support/conversations").catch(() => ({ data: [] })),
         ];
         if (isSuperAdmin) {
           reqs.push(api.get("/admin/settings"));
@@ -207,8 +213,9 @@ export default function Admin() {
         setUsers(nextUsers);
         setFees(Array.isArray(res[2]?.data) ? res[2].data : []);
         setWithdrawals(Array.isArray(res[3]?.data) ? res[3].data : []);
-        setSettings(isSuperAdmin ? (res[4]?.data || null) : (statsData?.settings || null));
-        setLogs(isSuperAdmin && Array.isArray(res[5]?.data) ? res[5].data : []);
+        setSupportConvs(Array.isArray(res[4]?.data) ? res[4].data : []);
+        setSettings(isSuperAdmin ? (res[5]?.data || null) : (statsData?.settings || null));
+        setLogs(isSuperAdmin && Array.isArray(res[6]?.data) ? res[6].data : []);
 
         if (selectedUserId) {
           const found = nextUsers.find((item) => item.user_id === selectedUserId) || null;
@@ -350,6 +357,7 @@ export default function Admin() {
       return (
         (u.email || "").toLowerCase().includes(query) ||
         (u.name || "").toLowerCase().includes(query) ||
+        String(u.uid || "").toLowerCase().includes(query) ||
         (u.referral_code || "").toLowerCase().includes(query) ||
         (u.referred_by || "").toLowerCase().includes(query)
       );
@@ -369,6 +377,10 @@ export default function Admin() {
     () => fees.filter((f) => f.status === "pending").length,
     [fees]
   );
+  const unreadSupportCount = useMemo(() => {
+    const fromConvs = supportConvs.reduce((acc, c) => acc + Number(c.unread_count || 0), 0);
+    return Math.max(fromConvs, Number(stats?.unread_support || 0));
+  }, [supportConvs, stats?.unread_support]);
   const totalSarBalanceAllUsers = useMemo(
     () => users.reduce((acc, u) => acc + Number(u.balances?.SAR || 0), 0),
     [users]
@@ -439,6 +451,8 @@ export default function Admin() {
               ? pendingWithdrawalsCount
               : t.id === "fees"
               ? pendingFeesCount
+              : t.id === "support"
+              ? unreadSupportCount
               : t.id === "sub_admins"
               ? subAdminsData.length
               : 0;
@@ -623,6 +637,8 @@ export default function Admin() {
                     ? pendingWithdrawalsCount
                     : t.id === "fees"
                     ? pendingFeesCount
+                    : t.id === "support"
+                    ? unreadSupportCount
                     : t.id === "sub_admins"
                     ? subAdminsData.length
                     : 0;
@@ -1392,6 +1408,24 @@ export default function Admin() {
           {/* ================================================================= */}
           {/* TAB 7: GLOBAL SETTINGS                                            */}
           {/* ================================================================= */}
+          {/* ================================================================= */}
+          {/* TAB: CUSTOMER SUPPORT LIVE CHAT INBOX                             */}
+          {/* ================================================================= */}
+          {tab === "support" && (
+            <SupportChatPanel
+              conversations={supportConvs}
+              onRefreshConversations={async () => {
+                try {
+                  const r = await api.get("/admin/support/conversations");
+                  if (Array.isArray(r?.data)) setSupportConvs(r.data);
+                } catch {
+                  /* ignore */
+                }
+              }}
+              accentBgSolid={accentBgSolid}
+            />
+          )}
+
           {tab === "settings" && isSuperAdmin && settings && (
             <SettingsPanel
               settings={settings}
@@ -4141,6 +4175,371 @@ function Section({ title, children }) {
         <span>{title}</span>
       </div>
       {children}
+    </div>
+  );
+}
+
+
+const QUICK_ADMIN_REPLIES = [
+  "أهلاً بك في دعم AuraX! كيف يمكننا مساعدتك اليوم؟",
+  "تم استلام طلبك وجارٍ مراجعته الآن، سنوافيك بالتحديث خلال دقائق.",
+  "يرجى تزويدنا برقم العملية (TXID) أو البريد الإلكتروني للتحقق فوراً.",
+  "تمت معالجة طلبك بنجاح، يرجى تحديث الصفحة للتأكد.",
+];
+
+function fmtSupportTime(isoStr) {
+  if (!isoStr) return "";
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return "";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  return `${day}/${mo} ${hh}:${mm}`;
+}
+
+function SupportChatPanel({ conversations = [], onRefreshConversations, accentBgSolid }) {
+  const [searchQ, setSearchQ] = useState("");
+  const [selectedUserId, setSelectedUserId] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [loadingMsgs, setLoadingMsgs] = useState(false);
+  const [replyText, setReplyText] = useState("");
+  const [sending, setSending] = useState(false);
+  const bottomRef = useRef(null);
+
+  const filteredConvs = useMemo(() => {
+    const q = searchQ.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter(
+      (c) =>
+        (c.user_name || "").toLowerCase().includes(q) ||
+        (c.user_email || "").toLowerCase().includes(q) ||
+        String(c.user_uid || "").toLowerCase().includes(q) ||
+        (c.last_message || "").toLowerCase().includes(q)
+    );
+  }, [conversations, searchQ]);
+
+  const activeConv = useMemo(
+    () => conversations.find((c) => c.user_id === selectedUserId) || null,
+    [conversations, selectedUserId]
+  );
+
+  const loadThread = useCallback(
+    async (uid, silent = false) => {
+      if (!uid) return;
+      if (!silent) setLoadingMsgs(true);
+      try {
+        const res = await api.get(`/admin/support/messages/${uid}`);
+        if (Array.isArray(res?.data)) {
+          setMessages(res.data);
+        }
+        if (typeof onRefreshConversations === "function") {
+          onRefreshConversations();
+        }
+      } catch (e) {
+        if (!silent) toast.error(apiErr(e?.response?.data?.detail || e?.message));
+      } finally {
+        if (!silent) setLoadingMsgs(false);
+      }
+    },
+    [onRefreshConversations]
+  );
+
+  useEffect(() => {
+    if (selectedUserId) {
+      loadThread(selectedUserId, false);
+    }
+  }, [selectedUserId, loadThread]);
+
+  // Live WebSocket + periodic polling so admin sees new user messages immediately
+  useEffect(() => {
+    const pollId = window.setInterval(() => {
+      if (typeof onRefreshConversations === "function") onRefreshConversations();
+      if (selectedUserId) loadThread(selectedUserId, true);
+    }, 6000);
+
+    const baseUrl = process.env.REACT_APP_BACKEND_URL || window.location.origin;
+    const wsUrl = baseUrl.replace(/^http/i, "ws").replace(/\/$/, "") + "/api/ws";
+    let ws = null;
+    let closed = false;
+    try {
+      ws = new WebSocket(wsUrl);
+      ws.onmessage = (ev) => {
+        if (closed) return;
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg?.type === "support_message" && msg.record) {
+            if (typeof onRefreshConversations === "function") onRefreshConversations();
+            if (selectedUserId && msg.record.user_id === selectedUserId) {
+              setMessages((prev) =>
+                prev.some((m) => m.id === msg.record.id) ? prev : [...prev, msg.record]
+              );
+            }
+          }
+        } catch {
+          /* ignore */
+        }
+      };
+    } catch {
+      /* ignore */
+    }
+
+    return () => {
+      closed = true;
+      window.clearInterval(pollId);
+      if (ws) {
+        ws.onclose = null;
+        try {
+          ws.close();
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+  }, [selectedUserId, loadThread, onRefreshConversations]);
+
+  useEffect(() => {
+    if (bottomRef.current) {
+      bottomRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages.length]);
+
+  const handleSendReply = async (e) => {
+    if (e) e.preventDefault();
+    const clean = replyText.trim();
+    if (!clean || !selectedUserId || sending) return;
+    setSending(true);
+    try {
+      const { data: rec } = await api.post(`/admin/support/messages/${selectedUserId}`, {
+        message: clean,
+      });
+      setMessages((prev) => (prev.some((m) => m.id === rec.id) ? prev : [...prev, rec]));
+      setReplyText("");
+      if (typeof onRefreshConversations === "function") onRefreshConversations();
+    } catch (err) {
+      toast.error(apiErr(err?.response?.data?.detail || err?.message || "تعذر إرسال الرد"));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[68vh]" dir="rtl">
+      {/* Right Column: Conversations List */}
+      <div
+        className={`lg:col-span-4 rounded-2xl bg-[#111622] border border-white/[0.08] flex flex-col overflow-hidden ${
+          selectedUserId ? "hidden lg:flex" : "flex"
+        }`}
+      >
+        <div className="p-3.5 border-b border-white/[0.07] space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 font-heading font-extrabold text-sm text-white">
+              <Headphones size={17} className="text-[#F5B900]" />
+              <span>محادثات دعم AuraX ({conversations.length})</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onRefreshConversations && onRefreshConversations()}
+              className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-[#9AA4B8] hover:text-white transition"
+              title="تحديث المحادثات"
+            >
+              <RefreshCw size={14} />
+            </button>
+          </div>
+          <div className="relative">
+            <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#647087]" />
+            <input
+              value={searchQ}
+              onChange={(e) => setSearchQ(e.target.value)}
+              placeholder="ابحث بالاسم، البريد، أو UID..."
+              className="w-full h-9 rounded-xl bg-[#0B0F19] border border-white/[0.08] focus:border-[#F5B900]/60 pr-9 pl-3 text-xs text-white outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto divide-y divide-white/[0.05] max-h-[62vh]">
+          {filteredConvs.length === 0 ? (
+            <div className="py-16 px-4 text-center space-y-2 text-xs text-[#6E7A91]">
+              <MessageCircle size={30} className="mx-auto opacity-50" />
+              <div>لا توجد رسائل دعم من المستخدمين حتى الآن</div>
+            </div>
+          ) : (
+            filteredConvs.map((conv) => {
+              const isSelected = conv.user_id === selectedUserId;
+              const unread = Number(conv.unread_count || 0);
+              return (
+                <button
+                  key={conv.user_id}
+                  type="button"
+                  onClick={() => setSelectedUserId(conv.user_id)}
+                  className={`w-full p-3.5 text-right transition flex items-start justify-between gap-2.5 ${
+                    isSelected ? "bg-[#F5B900]/12 border-r-2 border-[#F5B900]" : "hover:bg-white/[0.03]"
+                  }`}
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-xs text-white truncate">
+                        {conv.user_name || conv.user_email || "مستخدم"}
+                      </span>
+                      {conv.user_uid && (
+                        <span dir="ltr" className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[10px] mono text-[#9AA4B8] shrink-0">
+                          UID:{conv.user_uid}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-[#7F889B] truncate">{conv.user_email}</div>
+                    <div className="text-xs text-[#CBD5E1] truncate">
+                      {conv.last_sender_role === "admin" ? "أنت: " : ""}
+                      {conv.last_message}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <span dir="ltr" className="text-[10px] mono text-[#6E7A91]">
+                      {fmtSupportTime(conv.last_at)}
+                    </span>
+                    {unread > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#F5B900] text-[#090D16] text-[10px] font-black mono">
+                        {unread}
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* Left Column: Active Chat Thread */}
+      <div
+        className={`lg:col-span-8 rounded-2xl bg-[#111622] border border-white/[0.08] flex flex-col overflow-hidden min-h-[64vh] max-h-[76vh] ${
+          !selectedUserId ? "hidden lg:flex" : "flex"
+        }`}
+      >
+        {!activeConv ? (
+          <div className="flex-1 flex flex-col items-center justify-center text-center p-8 space-y-2.5 text-[#7F889B]">
+            <div className="w-14 h-14 rounded-2xl bg-[#F5B900]/10 border border-[#F5B900]/25 text-[#F5B900] flex items-center justify-center">
+              <MessageCircle size={26} />
+            </div>
+            <div className="text-sm font-extrabold text-white">اختر محادثة للرد على المستخدم</div>
+            <p className="text-xs max-w-xs leading-relaxed">
+              تصل جميع رسائل المستخدمين من صفحة «دعم AuraX» هنا بشكل فوري ويمكنك الرد عليهم في أي وقت.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Thread Header */}
+            <div className="px-4 py-3 border-b border-white/[0.07] bg-[#0D121D] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedUserId(null)}
+                  className="lg:hidden p-1.5 rounded-lg bg-white/[0.06] text-white"
+                  aria-label="العودة للقائمة"
+                >
+                  <ArrowRight size={16} />
+                </button>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-heading font-extrabold text-sm text-white truncate">
+                      {activeConv.user_name || activeConv.user_email}
+                    </span>
+                    {activeConv.user_uid && (
+                      <span dir="ltr" className="px-2 py-0.5 rounded bg-[#F5B900]/15 text-[#F5B900] text-[10.5px] font-bold mono">
+                        UID: {activeConv.user_uid}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#7F889B] truncate">{activeConv.user_email}</div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => loadThread(activeConv.user_id, false)}
+                className="p-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-[#9AA4B8] hover:text-white transition"
+                title="تحديث الرسائل"
+              >
+                <RefreshCw size={14} className={loadingMsgs ? "animate-spin" : ""} />
+              </button>
+            </div>
+
+            {/* Messages Scroll Area */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#0A0E17]">
+              {loadingMsgs && messages.length === 0 ? (
+                <div className="py-12 text-center text-xs text-[#7F889B]">جارٍ تحميل المحادثة...</div>
+              ) : messages.length === 0 ? (
+                <div className="py-12 text-center text-xs text-[#7F889B]">لا توجد رسائل بعد</div>
+              ) : (
+                messages.map((m) => {
+                  const isAdminMsg = m.sender_role === "admin";
+                  return (
+                    <div
+                      key={m.id}
+                      className={`flex ${isAdminMsg ? "justify-start" : "justify-end"}`}
+                    >
+                      <div
+                        className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed space-y-1 ${
+                          isAdminMsg
+                            ? "bg-[#F5B900]/15 border border-[#F5B900]/35 text-white rounded-tr-sm"
+                            : "bg-[#171E2E] border border-white/[0.08] text-[#E2E8F0] rounded-tl-sm"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-3 text-[10px]">
+                          <span className={`font-extrabold ${isAdminMsg ? "text-[#F5B900]" : "text-[#60A5FA]"}`}>
+                            {isAdminMsg ? "أنت (دعم AuraX)" : m.sender_name || activeConv.user_name || "المستخدم"}
+                          </span>
+                          <span dir="ltr" className="mono text-[#7F889B]">
+                            {fmtSupportTime(m.created_at)}
+                          </span>
+                        </div>
+                        <div className="whitespace-pre-wrap break-words text-[13px]">{m.message}</div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+              <div ref={bottomRef} />
+            </div>
+
+            {/* Quick Reply Chips */}
+            <div className="px-3.5 pt-2.5 pb-1 bg-[#0D121D] border-t border-white/[0.06] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {QUICK_ADMIN_REPLIES.map((qr) => (
+                <button
+                  key={qr}
+                  type="button"
+                  onClick={() => setReplyText(qr)}
+                  className="shrink-0 px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.07] text-[10.5px] text-[#CBD5E1] font-semibold transition"
+                >
+                  {qr.slice(0, 34)}…
+                </button>
+              ))}
+            </div>
+
+            {/* Reply Composer */}
+            <form
+              onSubmit={handleSendReply}
+              className="p-3 bg-[#0D121D] flex items-center gap-2"
+            >
+              <input
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder="اكتب ردك للمستخدم هنا..."
+                className="flex-1 h-10 rounded-xl bg-[#141A28] border border-white/[0.08] focus:border-[#F5B900]/60 px-3.5 text-xs text-white outline-none"
+              />
+              <button
+                type="submit"
+                disabled={sending || !replyText.trim()}
+                className={`h-10 px-4 rounded-xl font-extrabold text-xs inline-flex items-center gap-1.5 shrink-0 transition disabled:opacity-50 ${accentBgSolid}`}
+              >
+                {sending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                <span>إرسال الرد</span>
+              </button>
+            </form>
+          </>
+        )}
+      </div>
     </div>
   );
 }

@@ -1073,19 +1073,19 @@ export default function Markets() {
   const activeAiTicker = AI_TICKER_QUESTIONS[aiTickerIdx] || AI_TICKER_QUESTIONS[0];
 
   // Favorites active list
-  const activeFavSymbols = favorites[favSubTab] || [];
   const activeFavRows = useMemo(() => {
+    const favSymbols = favorites[favSubTab] || [];
     const source =
       favSubTab === "spot"
         ? allSpotRows
         : favSubTab === "futures"
         ? allFuturesRows
         : liveTradfiRows;
-    const rows = activeFavSymbols
+    const rows = favSymbols
       .map((sym) => source.find((r) => r.symbol === sym))
       .filter(Boolean);
     return sortRows(rows);
-  }, [favSubTab, activeFavSymbols, allSpotRows, allFuturesRows, liveTradfiRows, sortRows]);
+  }, [favorites, favSubTab, allSpotRows, allFuturesRows, liveTradfiRows, sortRows]);
 
   // Reusable Market Row renderer matching 1000148317..327 pixel-for-pixel
   const renderSpotRow = (row, idx, showRemove = false) => {

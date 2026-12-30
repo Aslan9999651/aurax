@@ -1438,7 +1438,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1000] bg-[var(--ax-bg)] text-white flex flex-col"
+            className="fixed inset-0 z-[1000] bg-[#0B0D12] text-white flex flex-col"
             data-testid="account-transactions-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -1474,7 +1474,7 @@ export default function Account() {
               </h2>
 
               {!txSubView ? (
-                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-white/[0.04] overflow-hidden">
+                <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden">
                   {[
                     { id: "convert", label: "تحويل الطلبات" },
                     { id: "spot", label: "طلبات العقود الفورية" },
@@ -1505,7 +1505,7 @@ export default function Account() {
                         list.map((o) => (
                           <div
                             key={o.id}
-                            className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 flex items-center justify-between text-xs"
+                            className="rounded-2xl bg-[#141720] border border-white/[0.05] p-3.5 flex items-center justify-between text-xs"
                           >
                             <div>
                               <div className="font-extrabold mono text-sm">{o.pair}</div>
@@ -1530,7 +1530,7 @@ export default function Account() {
                         return (
                           <div
                             key={t.id}
-                            className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 flex items-center justify-between text-xs"
+                            className="rounded-2xl bg-[#141720] border border-white/[0.05] p-3.5 flex items-center justify-between text-xs"
                           >
                             <div>
                               <div className="font-extrabold mono text-sm">{t.pair}</div>
@@ -1563,7 +1563,7 @@ export default function Account() {
                         merged.map((item) => (
                           <div
                             key={`${item._kind}_${item.id}`}
-                            className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 flex items-center justify-between text-xs"
+                            className="rounded-2xl bg-[#141720] border border-white/[0.05] p-3.5 flex items-center justify-between text-xs"
                           >
                             <div>
                               <div className="font-extrabold text-sm">
@@ -1609,7 +1609,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1000] bg-[var(--ax-bg)] text-white flex flex-col"
+            className="fixed inset-0 z-[1000] bg-[#0B0D12] text-white flex flex-col"
             data-testid="account-settings-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -1629,7 +1629,7 @@ export default function Account() {
 
               <div className="flex-1 overflow-y-auto space-y-4 pb-[calc(28px+env(safe-area-inset-bottom))]">
                 {/* Settings Group 1: اللغة + العملة */}
-                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
+                <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
                   <button
                     type="button"
                     onClick={() => setSubPage("language")}
@@ -1656,7 +1656,7 @@ export default function Account() {
                 </div>
 
                 {/* Settings Group 2: الثيم + المظهر + أيقونة التطبيق + تفضيل الألوان + الشموع + القيمة + الوقت */}
-                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
+                <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
                   <button
                     type="button"
                     onClick={() => {
@@ -1742,7 +1742,7 @@ export default function Account() {
                 </div>
 
                 {/* Settings Group 3: ردود الفعل + النوافذ + فحص الشبكة + اختبار + مسح الكاش + نبذة */}
-                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
+                <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
                   <button
                     type="button"
                     onClick={() => {
@@ -1758,7 +1758,7 @@ export default function Account() {
                     }}
                     className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
                   >
-                    <span className="border-b border-dotted border-[var(--ax-border)] pb-0.5">ردود الفعل اللمسية</span>
+                    <span className="border-b border-dotted border-white/25 pb-0.5">ردود الفعل اللمسية</span>
                     <span className="inline-flex items-center gap-1.5 text-xs text-[#9AA4B8]">
                       <span>{hapticEnabled ? "مفعّل" : "موقف"}</span>
                       <ChevronLeft size={15} />
@@ -1964,7 +1964,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1010] bg-[var(--ax-bg)] text-white flex flex-col"
+            className="fixed inset-0 z-[1010] bg-[#0B0D12] text-white flex flex-col"
             data-testid="account-appearance-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -1990,7 +1990,7 @@ export default function Account() {
                       key={opt.id}
                       type="button"
                       onClick={() => handleSelectAppearance(opt.id)}
-                      className="w-full rounded-2xl bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] px-4 py-4 flex items-center justify-between gap-3 text-right transition"
+                      className="w-full rounded-2xl bg-[#141720] hover:bg-[#1A1F2B] border border-white/[0.05] px-4 py-4 flex items-center justify-between gap-3 text-right transition"
                     >
                       <div className="space-y-1">
                         <div className="text-[15px] font-bold text-white">{opt.label}</div>
@@ -2014,7 +2014,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1010] bg-[var(--ax-bg)] text-white flex flex-col"
+            className="fixed inset-0 z-[1010] bg-[#0B0D12] text-white flex flex-col"
             data-testid="account-colorpref-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -2040,7 +2040,7 @@ export default function Account() {
                       key={pref.id}
                       type="button"
                       onClick={() => handleSelectColorPref(pref.id)}
-                      className="w-full rounded-2xl bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] px-4 py-4 flex items-center justify-between gap-3 transition"
+                      className="w-full rounded-2xl bg-[#141720] hover:bg-[#1A1F2B] border border-white/[0.05] px-4 py-4 flex items-center justify-between gap-3 transition"
                     >
                       <div className="flex items-center gap-3">
                         <span className="inline-flex items-center gap-0.5">
@@ -2067,7 +2067,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1010] bg-[var(--ax-bg)] text-white flex flex-col"
+            className="fixed inset-0 z-[1010] bg-[#0B0D12] text-white flex flex-col"
             data-testid="account-language-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -2086,7 +2086,7 @@ export default function Account() {
               <h2 className="font-heading text-2xl font-extrabold text-white pb-4 shrink-0">اللغة</h2>
 
               <div className="flex-1 overflow-y-auto pb-[calc(24px+env(safe-area-inset-bottom))]">
-                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-white/[0.04] overflow-hidden">
+                <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden">
                   {LANGUAGE_CATALOG.map((item) => {
                     const active = selectedLangId === item.id;
                     return (
@@ -2116,7 +2116,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1010] bg-[var(--ax-bg)] text-white flex flex-col"
+            className="fixed inset-0 z-[1010] bg-[#0B0D12] text-white flex flex-col"
             data-testid="account-currency-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -2135,7 +2135,7 @@ export default function Account() {
               <h2 className="font-heading text-2xl font-extrabold text-white pb-4 shrink-0">العملة</h2>
 
               <div className="flex-1 overflow-y-auto pb-[calc(24px+env(safe-area-inset-bottom))]">
-                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-white/[0.04] overflow-hidden">
+                <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden">
                   {CURRENCY_CATALOG.map((item) => {
                     const active = displayCurrency === item.code;
                     return (
@@ -2165,7 +2165,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1010] bg-[var(--ax-bg)] text-white flex flex-col"
+            className="fixed inset-0 z-[1010] bg-[#0B0D12] text-white flex flex-col"
             data-testid="account-network-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -2209,7 +2209,7 @@ export default function Account() {
                       type="button"
                       disabled={speedTesting}
                       onClick={runNetworkSpeedTest}
-                      className="mt-1 px-4 py-1.5 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-xs font-bold text-white inline-flex items-center gap-1.5 transition"
+                      className="mt-1 px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-bold text-white inline-flex items-center gap-1.5 transition"
                     >
                       {speedTesting && <RefreshCw size={12} className="animate-spin" />}
                       <span>اختبار السرعة</span>
@@ -2221,7 +2221,7 @@ export default function Account() {
                   <button
                     type="button"
                     onClick={() => setActiveSheet("network_solutions")}
-                    className="px-6 py-2 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-heading font-extrabold text-xs inline-flex items-center gap-1.5 hover:opacity-90 transition"
+                    className="px-6 py-2 rounded-full bg-white text-[#0B0D12] font-heading font-extrabold text-xs inline-flex items-center gap-1.5 hover:opacity-90 transition"
                   >
                     <Search size={14} />
                     <span>عرض الحلول</span>
@@ -2243,7 +2243,7 @@ export default function Account() {
                       }
                       toast.success("تم تفعيل الاختيار التلقائي لأسرع خادم");
                     }}
-                    className="w-full rounded-2xl bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] px-4 py-4 flex items-center justify-between transition text-sm font-bold"
+                    className="w-full rounded-2xl bg-[#141720] hover:bg-[#1A1F2B] border border-white/[0.05] px-4 py-4 flex items-center justify-between transition text-sm font-bold"
                   >
                     <span>الاختيار التلقائي : الخادم 1</span>
                     {selectedServer === "auto" && <Check size={17} className="text-white" />}
@@ -2265,7 +2265,7 @@ export default function Account() {
                           }
                           toast.success(`تم التبديل إلى الخادم ${idx + 1}`);
                         }}
-                        className="w-full rounded-2xl bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] px-4 py-4 flex items-center justify-between transition text-sm font-bold"
+                        className="w-full rounded-2xl bg-[#141720] hover:bg-[#1A1F2B] border border-white/[0.05] px-4 py-4 flex items-center justify-between transition text-sm font-bold"
                       >
                         <div className="flex items-center gap-2.5">
                           <span
@@ -2290,7 +2290,7 @@ export default function Account() {
                   <button
                     type="button"
                     onClick={runNetworkSpeedTest}
-                    className="w-full rounded-2xl bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] px-4 py-4 flex items-center justify-between transition text-sm font-bold"
+                    className="w-full rounded-2xl bg-[#141720] hover:bg-[#1A1F2B] border border-white/[0.05] px-4 py-4 flex items-center justify-between transition text-sm font-bold"
                   >
                     <span>تبديل شبكة الهاتف</span>
                     <span className="inline-flex items-center gap-1 text-xs text-[#9AA4B8]">
@@ -2340,12 +2340,12 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1020] bg-[var(--ax-bg)] text-white flex flex-col"
+            className="fixed inset-0 z-[1020] bg-[#0B0D12] text-white flex flex-col"
             data-testid="account-support-chat-page"
           >
             <div className="max-w-[560px] w-full mx-auto flex flex-col h-full">
               {/* Top Support Chat Header */}
-              <div className="px-4 py-3 border-b border-[var(--ax-border)] bg-[var(--ax-s1)] flex items-center justify-between gap-3 shrink-0">
+              <div className="px-4 py-3 border-b border-white/[0.07] bg-[#10141F] flex items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
@@ -2374,7 +2374,7 @@ export default function Account() {
                 <button
                   type="button"
                   onClick={() => loadSupportMessages(false)}
-                  className="p-2 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[#9AA4B8] hover:text-white transition"
+                  className="p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-[#9AA4B8] hover:text-white transition"
                   aria-label="تحديث المحادثة"
                 >
                   <RefreshCw size={16} className={supportLoading ? "animate-spin" : ""} />
@@ -2382,15 +2382,15 @@ export default function Account() {
               </div>
 
               {/* Chat Thread */}
-              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-[var(--ax-bg)]">
+              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-[#080A10]">
                 {/* Welcome Message from AuraX Support */}
                 <div className="flex justify-end">
-                  <div className="max-w-[85%] rounded-2xl rounded-tl-sm bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 space-y-2 text-xs leading-relaxed">
+                  <div className="max-w-[85%] rounded-2xl rounded-tl-sm bg-[#141926] border border-white/[0.08] p-3.5 space-y-2 text-xs leading-relaxed">
                     <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--ax-amber)]">
                       <Headphones size={13} />
                       <span>دعم AuraX</span>
                     </div>
-                    <p className="text-[var(--ax-text)]">
+                    <p className="text-[#E2E8F0]">
                       مرحباً بك {user ? `يا ${displayName}` : ""} في خدمة عملاء منصة{" "}
                       <strong className="text-white">AuraX</strong>! اكتب رسالتك أو استفسارك هنا وستصل مباشرةً لفريق الإدارة وسنرد عليك في أسرع وقت.
                     </p>
@@ -2398,7 +2398,7 @@ export default function Account() {
                 </div>
 
                 {!user ? (
-                  <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 text-center space-y-3">
+                  <div className="rounded-2xl bg-[#141720] border border-white/[0.07] p-5 text-center space-y-3">
                     <div className="text-sm font-extrabold text-white">يرجى تسجيل الدخول لبدء المحادثة</div>
                     <button
                       type="button"
@@ -2406,7 +2406,7 @@ export default function Account() {
                         setSubPage(null);
                         nav("/login");
                       }}
-                      className="px-6 py-2.5 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-xs"
+                      className="px-6 py-2.5 rounded-full bg-white text-[#0B0D12] font-extrabold text-xs"
                     >
                       تسجيل الدخول الآن
                     </button>
@@ -2425,7 +2425,7 @@ export default function Account() {
                           className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed space-y-1 ${
                             isMine
                               ? "bg-[#2563EB] text-white rounded-tr-sm"
-                              : "bg-[var(--ax-s1)] border border-[#F5B942]/30 text-[var(--ax-text)] rounded-tl-sm"
+                              : "bg-[#141926] border border-[#F5B942]/30 text-[#F1F5F9] rounded-tl-sm"
                           }`}
                         >
                           {!isMine && (
@@ -2452,14 +2452,14 @@ export default function Account() {
 
               {/* Quick Suggestions */}
               {user && (
-                <div className="px-3.5 pt-2 pb-1 bg-[var(--ax-s1)] border-t border-[var(--ax-border)] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                <div className="px-3.5 pt-2 pb-1 bg-[#0E121B] border-t border-white/[0.06] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
                   {SUPPORT_QUICK_CHIPS.map((chip) => (
                     <button
                       key={chip}
                       type="button"
                       disabled={supportSending}
                       onClick={() => handleSendSupportMessage(null, chip)}
-                      className="shrink-0 px-3 py-1.5 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[11px] font-bold text-[#CBD5E1] transition"
+                      className="shrink-0 px-3 py-1.5 rounded-full bg-[#161B28] hover:bg-[#1E2536] border border-white/[0.08] text-[11px] font-bold text-[#CBD5E1] transition"
                     >
                       {chip}
                     </button>
@@ -2471,20 +2471,20 @@ export default function Account() {
               {user && (
                 <form
                   onSubmit={(e) => handleSendSupportMessage(e)}
-                  className="px-3.5 pt-2 pb-[calc(14px+env(safe-area-inset-bottom))] bg-[var(--ax-s1)] flex items-center gap-2 shrink-0"
+                  className="px-3.5 pt-2 pb-[calc(14px+env(safe-area-inset-bottom))] bg-[#0E121B] flex items-center gap-2 shrink-0"
                 >
                   <input
                     value={supportInput}
                     onChange={(e) => setSupportInput(e.target.value)}
                     placeholder="اكتب رسالتك لدعم AuraX..."
                     data-testid="support-chat-input"
-                    className="flex-1 h-11 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] focus:border-white/30 px-4 text-sm text-white placeholder:text-[var(--ax-text3)] outline-none"
+                    className="flex-1 h-11 rounded-full bg-[#161B28] border border-white/[0.08] focus:border-white/30 px-4 text-sm text-white placeholder:text-[#647087] outline-none"
                   />
                   <button
                     type="submit"
                     disabled={supportSending || !supportInput.trim()}
                     data-testid="support-chat-send-btn"
-                    className="w-11 h-11 rounded-full bg-[#16C784] text-white flex items-center justify-center shrink-0 hover:opacity-90 disabled:opacity-40 transition"
+                    className="w-11 h-11 rounded-full bg-white text-[#0B0D12] flex items-center justify-center shrink-0 hover:opacity-90 disabled:opacity-40 transition"
                     aria-label="إرسال"
                   >
                     {supportSending ? (
@@ -2516,7 +2516,7 @@ export default function Account() {
             <div
               dir="rtl"
               style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-              className="fixed inset-0 z-[1010] bg-[var(--ax-bg)] text-white flex flex-col"
+              className="fixed inset-0 z-[1010] bg-[#0B0D12] text-white flex flex-col"
               data-testid="account-security-page"
             >
               <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -2562,7 +2562,7 @@ export default function Account() {
                   </div>
 
                   {/* Security Card Group 1: 2FA Methods (Exact 1000148286.jpg) */}
-                  <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
+                  <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
                     <button
                       type="button"
                       onClick={() => setSecModal("passkey")}
@@ -2574,7 +2574,7 @@ export default function Account() {
                       </span>
                       <span className="flex items-center gap-2 shrink-0">
                         {secPrefs.passkey && (
-                          <span className="w-4 h-4 rounded-full bg-[#16C784] text-white flex items-center justify-center">
+                          <span className="w-4 h-4 rounded-full bg-white text-[#0B0D12] flex items-center justify-center">
                             <Check size={11} strokeWidth={3.2} />
                           </span>
                         )}
@@ -2596,7 +2596,7 @@ export default function Account() {
                       </span>
                       <span className="flex items-center gap-2 shrink-0">
                         {secPrefs.googleAuth && (
-                          <span className="w-4 h-4 rounded-full bg-[#16C784] text-white flex items-center justify-center">
+                          <span className="w-4 h-4 rounded-full bg-white text-[#0B0D12] flex items-center justify-center">
                             <Check size={11} strokeWidth={3.2} />
                           </span>
                         )}
@@ -2615,7 +2615,7 @@ export default function Account() {
                       </span>
                       <span className="flex items-center gap-2 shrink-0">
                         {user?.email && (
-                          <span className="w-4 h-4 rounded-full bg-[#16C784] text-white flex items-center justify-center">
+                          <span className="w-4 h-4 rounded-full bg-white text-[#0B0D12] flex items-center justify-center">
                             <Check size={11} strokeWidth={3.2} />
                           </span>
                         )}
@@ -2637,7 +2637,7 @@ export default function Account() {
                       </span>
                       <span className="flex items-center gap-2 shrink-0">
                         {secPrefs.phone && (
-                          <span className="w-4 h-4 rounded-full bg-[#16C784] text-white flex items-center justify-center">
+                          <span className="w-4 h-4 rounded-full bg-white text-[#0B0D12] flex items-center justify-center">
                             <Check size={11} strokeWidth={3.2} />
                           </span>
                         )}
@@ -2647,7 +2647,7 @@ export default function Account() {
                   </div>
 
                   {/* Security Card Group 2: 12 Items Exact Order (1000148286.jpg & 1000148288.jpg) */}
-                  <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
+                  <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
                     <button
                       type="button"
                       onClick={() => {
@@ -2700,7 +2700,7 @@ export default function Account() {
                         }}
                         aria-label="تبديل معرف البصمة"
                         className={`w-12 h-7 rounded-full transition flex items-center px-1 ${
-                          secPrefs.fingerprint ? "bg-[#16C784] justify-start" : "bg-[var(--ax-s3)] justify-end"
+                          secPrefs.fingerprint ? "bg-[#16C784] justify-start" : "bg-[#2C313E] justify-end"
                         }`}
                       >
                         <span className="w-5 h-5 rounded-full bg-white shadow" />
@@ -2796,9 +2796,9 @@ export default function Account() {
                 <div
                   onClick={(e) => e.stopPropagation()}
                   dir="rtl"
-                  className="w-full max-w-[560px] rounded-t-3xl sm:rounded-3xl bg-[var(--ax-s1)] border-t sm:border border-[var(--ax-border)] px-5 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-4 text-white"
+                  className="w-full max-w-[560px] rounded-t-3xl sm:rounded-3xl bg-[#11151E] border-t sm:border border-white/10 px-5 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-4 text-white"
                 >
-                  <div className="w-10 h-1 rounded-full bg-[var(--ax-border)] mx-auto" />
+                  <div className="w-10 h-1 rounded-full bg-white/20 mx-auto" />
 
                   {secModal === "passkey" && (
                     <div className="space-y-3.5">
@@ -2814,7 +2814,7 @@ export default function Account() {
                           toast.success(next ? "تم تفعيل مفتاح المرور بنجاح" : "تم تعطيل مفتاح المرور");
                           setSecModal(null);
                         }}
-                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                       >
                         {secPrefs.passkey ? "تعطيل مفتاح المرور" : "تفعيل مفتاح المرور"}
                       </button>
@@ -2824,7 +2824,7 @@ export default function Account() {
                   {secModal === "gauth" && (
                     <div className="space-y-3.5">
                       <h3 className="font-heading text-lg font-extrabold">أداة Google Authenticator</h3>
-                      <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 text-xs space-y-2">
+                      <div className="rounded-xl bg-[#1A1F2B] p-3.5 text-xs space-y-2">
                         <div className="text-[#9AA4B8]">المفتاح السري لحسابك (UID: {userUid})</div>
                         <div className="flex items-center justify-between gap-2">
                           <span dir="ltr" className="mono font-extrabold text-[var(--ax-amber)]">
@@ -2833,7 +2833,7 @@ export default function Account() {
                           <button
                             type="button"
                             onClick={() => copyText(`AURAX${userUid.slice(0, 4)}GA2FA`, "تم نسخ مفتاح المصادقة")}
-                            className="px-3 py-1 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] text-[11px] font-bold"
+                            className="px-3 py-1 rounded-full bg-white text-[#0B0D12] text-[11px] font-bold"
                           >
                             نسخ
                           </button>
@@ -2847,7 +2847,7 @@ export default function Account() {
                           toast.success(next ? "تم ربط أداة Google Authenticator" : "تم إلغاء الربط");
                           setSecModal(null);
                         }}
-                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                       >
                         {secPrefs.googleAuth ? "إلغاء الربط" : "تفعيل وربط الأداة"}
                       </button>
@@ -2857,14 +2857,14 @@ export default function Account() {
                   {secModal === "email" && (
                     <div className="space-y-3.5">
                       <h3 className="font-heading text-lg font-extrabold">البريد الإلكتروني</h3>
-                      <div className="rounded-xl bg-[var(--ax-s2)] p-4 flex items-center justify-between text-xs">
+                      <div className="rounded-xl bg-[#1A1F2B] p-4 flex items-center justify-between text-xs">
                         <span className="text-[#9AA4B8]">البريد المرتبط</span>
                         <span dir="ltr" className="mono font-bold text-white">{user?.email || "—"}</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => setSecModal(null)}
-                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                       >
                         تم
                       </button>
@@ -2879,7 +2879,7 @@ export default function Account() {
                         value={secInputA}
                         onChange={(e) => setSecInputA(e.target.value)}
                         placeholder="+966 5X XXX XXXX"
-                        className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3.5 text-sm mono text-white outline-none text-right"
+                        className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 px-3.5 text-sm mono text-white outline-none text-right"
                       />
                       <button
                         type="button"
@@ -2888,7 +2888,7 @@ export default function Account() {
                           toast.success(secInputA.trim() ? "تم ربط رقم الهاتف بنجاح" : "تم إزالة رقم الهاتف");
                           setSecModal(null);
                         }}
-                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                       >
                         حفظ رقم الهاتف
                       </button>
@@ -2905,7 +2905,7 @@ export default function Account() {
                         value={secInputA}
                         onChange={(e) => setSecInputA(e.target.value)}
                         placeholder="مثال: AuraX-Safe-77"
-                        className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3.5 text-sm text-white outline-none"
+                        className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 px-3.5 text-sm text-white outline-none"
                       />
                       <button
                         type="button"
@@ -2914,7 +2914,7 @@ export default function Account() {
                           toast.success(secInputA.trim() ? "تم ربط رمز مكافحة التصيد الاحتيالي" : "تم إزالة الرمز");
                           setSecModal(null);
                         }}
-                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                       >
                         حفظ الرمز
                       </button>
@@ -2929,14 +2929,14 @@ export default function Account() {
                         value={secInputA}
                         onChange={(e) => setSecInputA(e.target.value)}
                         placeholder="كلمة السر الجديدة (6 أحرف على الأقل)"
-                        className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3.5 text-sm text-white outline-none"
+                        className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 px-3.5 text-sm text-white outline-none"
                       />
                       <input
                         type="password"
                         value={secInputB}
                         onChange={(e) => setSecInputB(e.target.value)}
                         placeholder="تأكيد كلمة السر الجديدة"
-                        className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3.5 text-sm text-white outline-none"
+                        className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 px-3.5 text-sm text-white outline-none"
                       />
                       <button
                         type="button"
@@ -2952,7 +2952,7 @@ export default function Account() {
                           toast.success("تم إرسال طلب تحديث كلمة السر بنجاح");
                           setSecModal(null);
                         }}
-                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                       >
                         تحديث كلمة السر
                       </button>
@@ -2962,7 +2962,7 @@ export default function Account() {
                   {secModal === "biometric" && (
                     <div className="space-y-3.5">
                       <h3 className="font-heading text-lg font-extrabold">القياسات البيومترية</h3>
-                      <div className="rounded-xl bg-[var(--ax-s2)] p-4 flex items-center justify-between text-xs">
+                      <div className="rounded-xl bg-[#1A1F2B] p-4 flex items-center justify-between text-xs">
                         <span className="font-bold">تفعيل التحقق بالوجه / البصمة عند السحب</span>
                         <button
                           type="button"
@@ -2972,7 +2972,7 @@ export default function Account() {
                             toast.success(next ? "تم تفعيل القياسات البيومترية" : "تم الإيقاف");
                           }}
                           className={`w-11 h-6 rounded-full transition flex items-center px-0.5 ${
-                            secPrefs.biometric ? "bg-[#16C784] justify-start" : "bg-[var(--ax-border)] justify-end"
+                            secPrefs.biometric ? "bg-[#16C784] justify-start" : "bg-white/20 justify-end"
                           }`}
                         >
                           <span className="w-5 h-5 rounded-full bg-white shadow" />
@@ -2990,7 +2990,7 @@ export default function Account() {
                         value={secInputA}
                         onChange={(e) => setSecInputA(e.target.value)}
                         placeholder="أدخل رمز قفل سريع (4-6 أرقام)"
-                        className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3.5 text-sm mono text-white outline-none"
+                        className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 px-3.5 text-sm mono text-white outline-none"
                       />
                       <div className="grid grid-cols-2 gap-2.5">
                         <button
@@ -3000,7 +3000,7 @@ export default function Account() {
                             toast.success("تم إيقاف كلمة السر الإيماءة");
                             setSecModal(null);
                           }}
-                          className="h-11 rounded-full bg-[var(--ax-s2)] text-white font-bold text-xs"
+                          className="h-11 rounded-full bg-[#1C212C] text-white font-bold text-xs"
                         >
                           إيقاف
                         </button>
@@ -3015,7 +3015,7 @@ export default function Account() {
                             toast.success("تم تفعيل كلمة السر الإيماءة");
                             setSecModal(null);
                           }}
-                          className="h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-xs"
+                          className="h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-xs"
                         >
                           تفعيل
                         </button>
@@ -3026,7 +3026,7 @@ export default function Account() {
                   {secModal === "login_history" && (
                     <div className="space-y-3">
                       <h3 className="font-heading text-lg font-extrabold">سجل تسجيل الدخول الأخير</h3>
-                      <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 space-y-1.5 text-xs">
+                      <div className="rounded-xl bg-[#1A1F2B] p-3.5 space-y-1.5 text-xs">
                         <div className="flex justify-between font-bold">
                           <span>{networkInfo.model} ({networkInfo.platform})</span>
                           <span className="text-[#16C784]">نشط الآن</span>
@@ -3042,7 +3042,7 @@ export default function Account() {
                   {secModal === "devices" && (
                     <div className="space-y-3">
                       <h3 className="font-heading text-lg font-extrabold">إدارة الجهاز</h3>
-                      <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 flex items-center justify-between text-xs">
+                      <div className="rounded-xl bg-[#1A1F2B] p-3.5 flex items-center justify-between text-xs">
                         <div>
                           <div className="font-bold text-white">{networkInfo.model}</div>
                           <div className="text-[#9AA4B8] text-[11px]">{networkInfo.platform} • الجهاز الحالي</div>
@@ -3057,7 +3057,7 @@ export default function Account() {
                   {secModal === "third_party" && (
                     <div className="space-y-3">
                       <h3 className="font-heading text-lg font-extrabold">حساب الطرف الثالث</h3>
-                      <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 flex items-center justify-between text-xs">
+                      <div className="rounded-xl bg-[#1A1F2B] p-3.5 flex items-center justify-between text-xs">
                         <span className="font-bold">حساب Google</span>
                         <span className="font-bold text-[#16C784]">
                           {user?.auth_provider === "google" ? "مرتبط ✓" : "متاح للربط"}
@@ -3069,7 +3069,7 @@ export default function Account() {
                   {secModal === "account_mgmt" && (
                     <div className="space-y-3">
                       <h3 className="font-heading text-lg font-extrabold">إدارة الحساب</h3>
-                      <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 space-y-2 text-xs">
+                      <div className="rounded-xl bg-[#1A1F2B] p-3.5 space-y-2 text-xs">
                         <div className="flex justify-between">
                           <span className="text-[#9AA4B8]">معرّف المستخدم (UID)</span>
                           <span dir="ltr" className="mono font-extrabold text-[var(--ax-amber)]">{userUid}</span>
@@ -3085,7 +3085,7 @@ export default function Account() {
                           setSecModal(null);
                           setSubPage("support_chat");
                         }}
-                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                       >
                         تواصل مع الدعم لإدارة الحساب
                       </button>
@@ -3105,7 +3105,7 @@ export default function Account() {
                           setSubPage(null);
                           nav("/wallet");
                         }}
-                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                       >
                         الذهاب إلى المحفظة والأصول
                       </button>
@@ -3115,7 +3115,7 @@ export default function Account() {
                   {secModal === "asset_sec" && (
                     <div className="space-y-3.5">
                       <h3 className="font-heading text-lg font-extrabold">إعدادات أمان الأصول</h3>
-                      <div className="rounded-xl bg-[var(--ax-s2)] p-4 flex items-center justify-between text-xs">
+                      <div className="rounded-xl bg-[#1A1F2B] p-4 flex items-center justify-between text-xs">
                         <span className="font-bold">تفعيل القائمة البيضاء لعناوين السحب</span>
                         <button
                           type="button"
@@ -3125,7 +3125,7 @@ export default function Account() {
                             toast.success(next ? "تم تفعيل القائمة البيضاء للسحب" : "تم الإيقاف");
                           }}
                           className={`w-11 h-6 rounded-full transition flex items-center px-0.5 ${
-                            secPrefs.withdrawWhitelist ? "bg-[#16C784] justify-start" : "bg-[var(--ax-border)] justify-end"
+                            secPrefs.withdrawWhitelist ? "bg-[#16C784] justify-start" : "bg-white/20 justify-end"
                           }`}
                         >
                           <span className="w-5 h-5 rounded-full bg-white shadow" />
@@ -3149,9 +3149,9 @@ export default function Account() {
             <div
               onClick={(e) => e.stopPropagation()}
               dir="rtl"
-              className="w-full max-w-[560px] rounded-t-3xl sm:rounded-3xl bg-[var(--ax-s1)] border-t sm:border border-[var(--ax-border)] px-5 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-4 text-white max-h-[85vh] overflow-y-auto"
+              className="w-full max-w-[560px] rounded-t-3xl sm:rounded-3xl bg-[#11151E] border-t sm:border border-white/10 px-5 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-4 text-white max-h-[85vh] overflow-y-auto"
             >
-              <div className="w-10 h-1 rounded-full bg-[var(--ax-border)] mx-auto" />
+              <div className="w-10 h-1 rounded-full bg-white/20 mx-auto" />
 
               {/* SHEET: Profile & Nickname Edit */}
               {activeSheet === "profile" && (
@@ -3164,7 +3164,7 @@ export default function Account() {
                   </div>
 
                   <div className="flex items-center gap-3.5">
-                    <div className="w-16 h-16 rounded-full overflow-hidden bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center shrink-0">
+                    <div className="w-16 h-16 rounded-full overflow-hidden bg-[#1A1F2B] border border-white/15 flex items-center justify-center shrink-0">
                       {avatarSrc ? (
                         <img src={avatarSrc} alt="Avatar" className="w-full h-full object-cover" />
                       ) : (
@@ -3184,7 +3184,7 @@ export default function Account() {
                       <button
                         type="button"
                         onClick={() => avatarInputRef.current?.click()}
-                        className="px-4 py-2 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-xs font-bold inline-flex items-center gap-1.5"
+                        className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-bold inline-flex items-center gap-1.5"
                       >
                         <Camera size={14} />
                         <span>تغيير الصورة الشخصية</span>
@@ -3198,14 +3198,14 @@ export default function Account() {
                       value={nicknameDraft}
                       onChange={(e) => setNicknameDraft(e.target.value)}
                       placeholder="أدخل الاسم المستعار"
-                      className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] focus:border-white/30 px-3.5 text-sm text-white outline-none"
+                      className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 focus:border-white/30 px-3.5 text-sm text-white outline-none"
                     />
                   </label>
 
                   <button
                     type="button"
                     onClick={handleSaveNickname}
-                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-heading font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-heading font-extrabold text-sm"
                   >
                     حفظ التغييرات
                   </button>
@@ -3221,7 +3221,7 @@ export default function Account() {
                       <X size={18} />
                     </button>
                   </div>
-                  <div className="rounded-2xl bg-[var(--ax-s2)] p-4 space-y-2 text-xs">
+                  <div className="rounded-2xl bg-[#1A1F2B] p-4 space-y-2 text-xs">
                     <div className="flex justify-between">
                       <span className="text-[#9AA4B8]">المستوى الحالي</span>
                       <span className="font-extrabold text-[var(--ax-amber)]">{vvipStats.tier}</span>
@@ -3257,7 +3257,7 @@ export default function Account() {
                       <X size={18} />
                     </button>
                   </div>
-                  <div className="rounded-2xl bg-[var(--ax-s2)] p-4 space-y-2 text-xs">
+                  <div className="rounded-2xl bg-[#1A1F2B] p-4 space-y-2 text-xs">
                     <div className="font-extrabold text-sm text-[var(--ax-amber)]">مكافأة الإيداع الأول</div>
                     <p className="text-[#9AA4B8] leading-relaxed">
                       أودع في محفظة AuraX وتداول العقود الآجلة لتحصل على خصم 50% على الرسوم ونقاط VVIP إضافية.
@@ -3269,7 +3269,7 @@ export default function Account() {
                       setActiveSheet(null);
                       nav("/wallet");
                     }}
-                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                   >
                     الذهاب إلى الأصول
                   </button>
@@ -3285,7 +3285,7 @@ export default function Account() {
                       <X size={18} />
                     </button>
                   </div>
-                  <div className="rounded-2xl bg-[var(--ax-s2)] p-4 space-y-1.5 text-xs">
+                  <div className="rounded-2xl bg-[#1A1F2B] p-4 space-y-1.5 text-xs">
                     <div className="font-extrabold text-sm text-white">تحدي تداول العقود الآجلة — جوائز $1M</div>
                     <div className="text-[#9AA4B8]">تداول أزواج BTC/USDT وETH/USDT وSOL/USDT بصفر رسوم صانع.</div>
                   </div>
@@ -3295,7 +3295,7 @@ export default function Account() {
                       setActiveSheet(null);
                       nav("/markets");
                     }}
-                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                   >
                     استعراض الأسواق
                   </button>
@@ -3311,7 +3311,7 @@ export default function Account() {
                       <X size={18} />
                     </button>
                   </div>
-                  <div className="rounded-2xl bg-[var(--ax-s2)] p-4 space-y-2.5 text-xs">
+                  <div className="rounded-2xl bg-[#1A1F2B] p-4 space-y-2.5 text-xs">
                     <div className="flex justify-between">
                       <span className="text-[#9AA4B8]">رسوم الفوري (Maker / Taker)</span>
                       <span dir="ltr" className="mono font-bold text-[#16C784]">0.00% / 0.05%</span>
@@ -3320,7 +3320,7 @@ export default function Account() {
                       <span className="text-[#9AA4B8]">رسوم العقود الآجلة (Maker / Taker)</span>
                       <span dir="ltr" className="mono font-bold text-[#16C784]">0.00% / 0.02%</span>
                     </div>
-                    <div className="flex items-center justify-between pt-2 border-t border-[var(--ax-border)]">
+                    <div className="flex items-center justify-between pt-2 border-t border-white/10">
                       <span className="font-bold text-white">خصم 50% على رسوم التداول</span>
                       <button
                         type="button"
@@ -3329,7 +3329,7 @@ export default function Account() {
                           toast.success("تم تحديث إعداد خصم الرسوم");
                         }}
                         className={`w-11 h-6 rounded-full transition flex items-center px-0.5 ${
-                          feeDiscountEnabled ? "bg-[#16C784] justify-start" : "bg-[var(--ax-border)] justify-end"
+                          feeDiscountEnabled ? "bg-[#16C784] justify-start" : "bg-white/20 justify-end"
                         }`}
                       >
                         <span className="w-5 h-5 rounded-full bg-white shadow" />
@@ -3369,7 +3369,7 @@ export default function Account() {
                       toast.info("سيتم إشعارك فور تفعيل بطاقة AuraX لمنطقتك");
                       setActiveSheet(null);
                     }}
-                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                   >
                     تسجيل الاهتمام بالبطاقة
                   </button>
@@ -3386,7 +3386,7 @@ export default function Account() {
                     </button>
                   </div>
 
-                  <div className="rounded-2xl bg-[var(--ax-s2)] p-4 space-y-3 text-xs">
+                  <div className="rounded-2xl bg-[#1A1F2B] p-4 space-y-3 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="text-[#9AA4B8]">رمز الإحالة الخاص بك</span>
                       <button
@@ -3398,7 +3398,7 @@ export default function Account() {
                         <Copy size={14} />
                       </button>
                     </div>
-                    <div className="pt-2 border-t border-[var(--ax-border)] space-y-1.5">
+                    <div className="pt-2 border-t border-white/10 space-y-1.5">
                       <div className="text-[#9AA4B8]">رابط الدعوة</div>
                       <div dir="ltr" className="mono text-[11px] text-[#60A5FA] break-all">
                         {referralUrl}
@@ -3410,7 +3410,7 @@ export default function Account() {
                     <button
                       type="button"
                       onClick={() => copyText(referralUrl, "تم نسخ رابط الإحالة")}
-                      className="h-11 rounded-full bg-[var(--ax-s2)] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                      className="h-11 rounded-full bg-[#1C212C] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
                     >
                       <Copy size={14} />
                       <span>نسخ الرابط</span>
@@ -3428,7 +3428,7 @@ export default function Account() {
                         }
                         copyText(referralUrl, "تم نسخ رابط الإحالة للمشاركة");
                       }}
-                      className="h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-xs inline-flex items-center justify-center gap-1.5"
+                      className="h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-xs inline-flex items-center justify-center gap-1.5"
                     >
                       <Share2 size={14} />
                       <span>مشاركة الآن</span>
@@ -3446,7 +3446,7 @@ export default function Account() {
                       <X size={18} />
                     </button>
                   </div>
-                  <div className="rounded-2xl bg-[var(--ax-s2)] divide-y divide-[var(--ax-border)]/70 text-xs">
+                  <div className="rounded-2xl bg-[#1A1F2B] divide-y divide-white/[0.06] text-xs">
                     {[
                       { key: "push", label: "إشعارات الجوال الفورية (Push)" },
                       { key: "deposits", label: "تنبيهات الإيداع والسحب" },
@@ -3459,7 +3459,7 @@ export default function Account() {
                           type="button"
                           onClick={() => handleToggleNotifPref(row.key)}
                           className={`w-11 h-6 rounded-full transition flex items-center px-0.5 ${
-                            notifPrefs[row.key] ? "bg-[#16C784] justify-start" : "bg-[var(--ax-border)] justify-end"
+                            notifPrefs[row.key] ? "bg-[#16C784] justify-start" : "bg-white/20 justify-end"
                           }`}
                         >
                           <span className="w-5 h-5 rounded-full bg-white shadow" />
@@ -3479,7 +3479,7 @@ export default function Account() {
                       <X size={18} />
                     </button>
                   </div>
-                  <div className="rounded-2xl bg-[var(--ax-s2)] p-4 space-y-2 text-xs text-[#9AA4B8] leading-relaxed">
+                  <div className="rounded-2xl bg-[#1A1F2B] p-4 space-y-2 text-xs text-[#9AA4B8] leading-relaxed">
                     <div className="font-bold text-white">مفاتيح التداول البرمجي (AuraX OpenAPI)</div>
                     <p>لا توجد مفاتيح API نشطة على حسابك حالياً. يمكنك التواصل مع الدعم لتفعيل صلاحية إنشاء مفاتيح التداول الآلي.</p>
                   </div>
@@ -3514,7 +3514,7 @@ export default function Account() {
                     value={serviceComment}
                     onChange={(e) => setServiceComment(e.target.value)}
                     placeholder="اكتب ملاحظاتك لتحسين تجربتك (اختياري)..."
-                    className="w-full rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] p-3 text-xs text-white outline-none"
+                    className="w-full rounded-xl bg-[#0B0D12] border border-white/10 p-3 text-xs text-white outline-none"
                   />
                   <button
                     type="button"
@@ -3523,7 +3523,7 @@ export default function Account() {
                       setServiceComment("");
                       setActiveSheet(null);
                     }}
-                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                   >
                     إرسال التقييم
                   </button>
@@ -3548,7 +3548,7 @@ export default function Account() {
                       key={ch.name}
                       type="button"
                       onClick={() => copyText(ch.handle, `تم نسخ ${ch.handle}`)}
-                      className="w-full rounded-xl bg-[var(--ax-s2)] p-3.5 flex items-center justify-between text-xs font-bold"
+                      className="w-full rounded-xl bg-[#1A1F2B] p-3.5 flex items-center justify-between text-xs font-bold"
                     >
                       <span>{ch.name}</span>
                       <span dir="ltr" className="mono text-[#60A5FA]">{ch.handle}</span>
@@ -3570,7 +3570,7 @@ export default function Account() {
                     value={scanInput}
                     onChange={(e) => setScanInput(e.target.value)}
                     placeholder="الصق رابط الدعوة أو عنوان المحفظة..."
-                    className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3.5 text-xs mono text-white outline-none"
+                    className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 px-3.5 text-xs mono text-white outline-none"
                   />
                   <button
                     type="button"
@@ -3582,7 +3582,7 @@ export default function Account() {
                       copyText(scanInput.trim(), "تم حفظ الرمز بنجاح");
                       setActiveSheet(null);
                     }}
-                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                   >
                     متابعة
                   </button>
@@ -3615,7 +3615,7 @@ export default function Account() {
                             toast.success(`تم اختيار ${ic.name}`);
                           }}
                           className={`rounded-2xl p-3.5 border flex flex-col items-center gap-2 transition ${
-                            active ? "bg-[var(--ax-s2)] border-[var(--ax-amber)]" : "bg-[var(--ax-s1)] border-[var(--ax-border)]"
+                            active ? "bg-[#1C2233] border-white/40" : "bg-[#141720] border-white/[0.06]"
                           }`}
                         >
                           <span
@@ -3654,7 +3654,7 @@ export default function Account() {
                         toast.success(`تم ضبط سعر فتح الشموع: ${opt.label}`);
                         setActiveSheet(null);
                       }}
-                      className="w-full rounded-xl bg-[var(--ax-s2)] px-4 py-3.5 flex items-center justify-between text-xs font-bold"
+                      className="w-full rounded-xl bg-[#1A1F2B] px-4 py-3.5 flex items-center justify-between text-xs font-bold"
                     >
                       <span>{opt.label}</span>
                       {candleOpenMode === opt.id && <Check size={16} />}
@@ -3683,7 +3683,7 @@ export default function Account() {
                         toast.success("تم حفظ صيغة عرض القيمة");
                         setActiveSheet(null);
                       }}
-                      className="w-full rounded-xl bg-[var(--ax-s2)] px-4 py-3.5 flex items-center justify-between text-xs font-bold"
+                      className="w-full rounded-xl bg-[#1A1F2B] px-4 py-3.5 flex items-center justify-between text-xs font-bold"
                     >
                       <span>{opt.label}</span>
                       {valueFormatMode === opt.id && <Check size={16} />}
@@ -3713,7 +3713,7 @@ export default function Account() {
                         toast.success("تم تحديث وقت بدء تغيير السعر");
                         setActiveSheet(null);
                       }}
-                      className="w-full rounded-xl bg-[var(--ax-s2)] px-4 py-3.5 flex items-center justify-between text-xs font-bold"
+                      className="w-full rounded-xl bg-[#1A1F2B] px-4 py-3.5 flex items-center justify-between text-xs font-bold"
                     >
                       <span>{opt.label}</span>
                       {priceChangeBasis === opt.id && <Check size={16} />}
@@ -3732,15 +3732,15 @@ export default function Account() {
                     </button>
                   </div>
                   <div className="space-y-2.5 text-xs text-[#CBD5E1]">
-                    <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 flex items-start gap-2.5">
+                    <div className="rounded-xl bg-[#1A1F2B] p-3.5 flex items-start gap-2.5">
                       <Wifi size={16} className="text-[#60A5FA] shrink-0 mt-0.5" />
                       <span>بدّل بين شبكة Wi-Fi وبيانات الهاتف 4G/5G ثم أعد اختبار السرعة.</span>
                     </div>
-                    <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 flex items-start gap-2.5">
+                    <div className="rounded-xl bg-[#1A1F2B] p-3.5 flex items-start gap-2.5">
                       <Smartphone size={16} className="text-[#16C784] shrink-0 mt-0.5" />
                       <span>أبقِ خيار الخادم على «الاختيار التلقائي» للاتصال بأقرب خادم مستقر.</span>
                     </div>
-                    <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 flex items-start gap-2.5">
+                    <div className="rounded-xl bg-[#1A1F2B] p-3.5 flex items-start gap-2.5">
                       <AlertCircle size={16} className="text-[var(--ax-amber)] shrink-0 mt-0.5" />
                       <span>تأكد من عدم وجود VPN بطيء يرفع زمن الاستجابة (Ping).</span>
                     </div>
@@ -3764,7 +3764,7 @@ export default function Account() {
                   <button
                     type="button"
                     onClick={() => setActiveSheet(null)}
-                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
                   >
                     حسناً
                   </button>

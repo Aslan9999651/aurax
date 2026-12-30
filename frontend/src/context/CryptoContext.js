@@ -67,9 +67,17 @@ const extractPrice = (item, fallback = 0) => {
   return fallback;
 };
 
+const cleanSymKey = (sym) =>
+  String(sym || "")
+    .trim()
+    .toUpperCase()
+    .replace(/\/USDT$/, "")
+    .replace(/USDT$/, "");
+
 export function CryptoProvider({ children }) {
   const { user } = useAuth();
   const [markets, setMarkets] = useState(INITIAL_MARKETS);
+  const [marketOverrides, setMarketOverrides] = useState({});
   const [loading, setLoading] = useState(true);
   const [serverSarRate, setServerSarRate] = useState(3.75);
   const wsRef = useRef(null);
@@ -77,6 +85,7 @@ export function CryptoProvider({ children }) {
   const tickerBuffer = useRef({});
   const rafId = useRef(null);
   const hasRealFeedRef = useRef(false);
+  const overridesRef = useRef({});
 
   const preferredCurrency = useMemo(
     () => (user?.preferred_currency || "USDT").toUpperCase(),
@@ -100,6 +109,81 @@ export function CryptoProvider({ children }) {
     [preferredCurrency, sarRate]
   );
 
+  // Super-Admin Override Helpers (ONLY affect controlled coins; all other coins stay 100% live global!)
+  const getOverrideInfo = useCallback((sym) => {
+    const key = cleanSymKey(sym);
+    const ov = overridesRef.current?.[key];
+    return ov && ov.active ? ov : null;
+  }, []);
+
+  const getEffectivePrice = useCallback((sym, rawPrice) => {
+    const p = Number(rawPrice);
+    const key = cleanSymKey(sym);
+    const ov = overridesRef.current?.[key];
+    if (!ov || !ov.active) {
+      return Number.isFinite(p) && p > 0 ? p : 0;
+    }
+    const mult = Number(ov.mult || 1);
+    if (Number.isFinite(p) && p > 0 && Number.isFinite(mult) && mult > 0) {
+      return Number((p * mult).toFixed(p >= 100 ? 4 : p >= 1 ? 6 : 8));
+    }
+    const eff = Number(ov.effective_price || 0);
+    return Number.isFinite(eff) && eff > 0 ? eff : (Number.isFinite(p) ? p : 0);
+  }, []);
+
+  const getEffectiveVolume = useCallback((sym, rawVol) => {
+    const v = Number(rawVol || 0);
+    const key = cleanSymKey(sym);
+    const ov = overridesRef.current?.[key];
+    if (!ov || !ov.active) return v;
+    if (ov.custom_liquidity_usd != null && Number(ov.custom_liquidity_usd) > 0) {
+      return Number(ov.custom_liquidity_usd);
+    }
+    const lMult = Number(ov.liquidity_mult || 1);
+    if (Number.isFinite(lMult) && Math.abs(lMult - 1) > 1e-4) {
+      return v * lMult;
+    }
+    if (Number(ov.effective_liquidity_usd) > 0) {
+      return Number(ov.effective_liquidity_usd);
+    }
+    return v;
+  }, []);
+
+  const applyOverridePatchToCoin = useCallback((coin, rawPrice, rawChange, rawHigh, rawLow, rawVol) => {
+    const sym = cleanSymKey(coin.symbol);
+    const ov = overridesRef.current?.[sym];
+    if (!ov || !ov.active) {
+      return {
+        price: rawPrice,
+        change24h: rawChange,
+        high24h: rawHigh,
+        low24h: rawLow,
+        volume24h: rawVol,
+        override_active: false,
+      };
+    }
+    const mult = Number(ov.mult || 1);
+    const effPrice =
+      Number.isFinite(rawPrice) && rawPrice > 0
+        ? rawPrice * mult
+        : Number(ov.effective_price || 0);
+    const effVol =
+      ov.custom_liquidity_usd != null && Number(ov.custom_liquidity_usd) > 0
+        ? Number(ov.custom_liquidity_usd)
+        : Number(ov.liquidity_mult || 1) !== 1
+        ? (Number(rawVol) || 0) * Number(ov.liquidity_mult || 1)
+        : Number(ov.effective_liquidity_usd || rawVol || 0);
+    const effChg = Number(((Number(rawChange) || 0) + (mult - 1) * 100).toFixed(2));
+    return {
+      price: effPrice,
+      change24h: effChg,
+      high24h: Math.max(Number(rawHigh) || effPrice, effPrice),
+      low24h: Number(rawLow) > 0 ? Math.min(Number(rawLow), effPrice) : effPrice,
+      volume24h: effVol,
+      override_active: true,
+    };
+  }, []);
+
   const flushTickerBuffer = useCallback(() => {
     rafId.current = null;
     const updates = tickerBuffer.current;
@@ -115,23 +199,32 @@ export function CryptoProvider({ children }) {
         const u = updates[sym];
         if (!u) return coin;
         changed = true;
-        const resolvedPrice = u.price ?? extractPrice(coin, 0);
+        const rawP = u.price ?? coin._rawPrice ?? extractPrice(coin, 0);
+        const rawC = u.change24h ?? coin._rawChange ?? coin.price_change_percentage_24h;
+        const rawH = u.high24h ?? coin.high_24h;
+        const rawL = u.low24h ?? coin.low_24h;
+        const rawV = u.volume24h ?? coin._rawVol ?? coin.total_volume;
+        const patched = applyOverridePatchToCoin(coin, rawP, rawC, rawH, rawL, rawV);
         return {
           ...coin,
-          current_price: resolvedPrice,
-          price: resolvedPrice,
-          live_price: resolvedPrice,
-          price_change_percentage_24h: u.change24h ?? coin.price_change_percentage_24h,
-          high_24h: u.high24h ?? coin.high_24h,
-          low_24h: u.low24h ?? coin.low24h,
-          total_volume: u.volume24h ?? coin.total_volume,
+          _rawPrice: rawP,
+          _rawChange: rawC,
+          _rawVol: rawV,
+          current_price: patched.price,
+          price: patched.price,
+          live_price: patched.price,
+          price_change_percentage_24h: patched.change24h,
+          high_24h: patched.high24h,
+          low_24h: patched.low24h,
+          total_volume: patched.volume24h,
+          override_active: patched.override_active,
           _tick: (coin._tick || 0) + 1,
           _liveTs: u._liveTs || Date.now(),
         };
       });
       return changed ? next : prev;
     });
-  }, []);
+  }, [applyOverridePatchToCoin]);
 
   const queuePriceUpdate = useCallback((symbol, patch) => {
     tickerBuffer.current[symbol.toUpperCase()] = {
@@ -151,22 +244,67 @@ export function CryptoProvider({ children }) {
         const sym = (coin.symbol || "").toUpperCase();
         const info = priceMap[sym];
         if (!info || !Number.isFinite(info.price) || info.price <= 0) return coin;
+        const rawP = info.price;
+        const rawC = Number.isFinite(info.change24h) ? info.change24h : coin.price_change_percentage_24h;
+        const rawH = Number.isFinite(info.high24h) ? info.high24h : coin.high_24h;
+        const rawL = Number.isFinite(info.low24h) ? info.low24h : coin.low_24h;
+        const rawV = Number.isFinite(info.volume24h) ? info.volume24h : coin.total_volume;
+        const patched = applyOverridePatchToCoin(coin, rawP, rawC, rawH, rawL, rawV);
         return {
           ...coin,
-          current_price: info.price,
-          price: info.price,
-          live_price: info.price,
-          price_change_percentage_24h:
-            Number.isFinite(info.change24h) ? info.change24h : coin.price_change_percentage_24h,
-          high_24h: Number.isFinite(info.high24h) ? info.high24h : coin.high_24h,
-          low_24h: Number.isFinite(info.low24h) ? info.low24h : coin.low24h,
-          total_volume: Number.isFinite(info.volume24h) ? info.volume24h : coin.total_volume,
+          _rawPrice: rawP,
+          _rawChange: rawC,
+          _rawVol: rawV,
+          current_price: patched.price,
+          price: patched.price,
+          live_price: patched.price,
+          price_change_percentage_24h: patched.change24h,
+          high_24h: patched.high24h,
+          low_24h: patched.low24h,
+          total_volume: patched.volume24h,
+          override_active: patched.override_active,
           _tick: (coin._tick || 0) + 1,
           _liveTs: ts,
         };
       })
     );
-  }, []);
+  }, [applyOverridePatchToCoin]);
+
+  const fetchMarketOverrides = useCallback(async () => {
+    try {
+      const { data } = await api.get("/market-overrides");
+      const nextMap = data && typeof data.overrides === "object" ? data.overrides : {};
+      overridesRef.current = nextMap;
+      setMarketOverrides(nextMap);
+
+      // Immediately reflect newly active or cleared overrides onto markets state!
+      setMarkets((prev) =>
+        prev.map((coin) => {
+          const sym = cleanSymKey(coin.symbol);
+          const ov = nextMap[sym];
+          const baseP = coin._rawPrice || (ov?.real_price > 0 ? Number(ov.real_price) : extractPrice(coin, 0));
+          const baseC = coin._rawChange ?? coin.price_change_percentage_24h;
+          const baseV = coin._rawVol ?? coin.total_volume;
+          if (!ov && !coin.override_active) return coin;
+          const patched = applyOverridePatchToCoin(coin, baseP, baseC, coin.high_24h, coin.low_24h, baseV);
+          return {
+            ...coin,
+            current_price: patched.price,
+            price: patched.price,
+            live_price: patched.price,
+            price_change_percentage_24h: patched.change24h,
+            high_24h: patched.high24h,
+            low_24h: patched.low24h,
+            total_volume: patched.volume24h,
+            override_active: patched.override_active,
+            _tick: (coin._tick || 0) + 1,
+          };
+        })
+      );
+    } catch {
+      /* ignore transient errors */
+    }
+  }, [applyOverridePatchToCoin]);
 
   const fetchBinanceRest = useCallback(async () => {
     try {
@@ -211,19 +349,22 @@ export function CryptoProvider({ children }) {
           return listPayload.map((item) => {
             const sym = (item.symbol || "").toUpperCase();
             const existing = prevMap.get(sym);
-            const keepLive = existing && existing._liveTs && Date.now() - existing._liveTs < 2500;
+            const ov = overridesRef.current?.[sym];
+            const keepLive = !ov && existing && existing._liveTs && Date.now() - existing._liveTs < 2500;
             const resolved = keepLive
               ? extractPrice(existing, extractPrice(item, 0))
               : extractPrice(item, extractPrice(existing, 0));
             return {
               ...existing,
               ...item,
+              _rawPrice: ov?.real_price > 0 ? Number(ov.real_price) : (existing?._rawPrice || resolved),
               current_price: resolved,
               price: resolved,
               live_price: resolved,
               price_change_percentage_24h: keepLive
                 ? existing.price_change_percentage_24h
                 : (item.price_change_percentage_24h ?? existing?.price_change_percentage_24h ?? 0),
+              override_active: Boolean(ov?.active),
               _liveTs: existing?._liveTs || 0,
             };
           });
@@ -290,10 +431,12 @@ export function CryptoProvider({ children }) {
       }
     };
 
+    fetchMarketOverrides();
     fetchBackendMarkets();
     fetchBinanceRest();
     connectWS();
 
+    const ovTimer = setInterval(fetchMarketOverrides, 1500);
     const restTimer = setInterval(fetchBinanceRest, 2500);
     const backendTimer = setInterval(fetchBackendMarkets, 5000);
 
@@ -318,6 +461,7 @@ export function CryptoProvider({ children }) {
 
     return () => {
       closedByCleanup = true;
+      clearInterval(ovTimer);
       clearInterval(restTimer);
       clearInterval(backendTimer);
       clearInterval(microTickTimer);
@@ -327,14 +471,19 @@ export function CryptoProvider({ children }) {
         wsRef.current?.close();
       } catch {}
     };
-  }, [fetchBackendMarkets, fetchBinanceRest, queuePriceUpdate]);
+  }, [fetchMarketOverrides, fetchBackendMarkets, fetchBinanceRest, queuePriceUpdate]);
 
   return (
     <CryptoContext.Provider
       value={{
         markets,
+        marketOverrides,
         loading,
         refreshMarkets: fetchBackendMarkets,
+        refreshOverrides: fetchMarketOverrides,
+        getEffectivePrice,
+        getEffectiveVolume,
+        getOverrideInfo,
         preferredCurrency,
         sarRate,
         isSar,

@@ -43,6 +43,21 @@ from mexc_feed import (
     start_mexc_live_sync,
     stop_mexc_live_sync,
     get_cached_exchange_prices,
+    has_active_price_override,
+    get_real_global_price,
+    get_real_global_volume,
+    apply_override_to_price,
+    apply_override_to_volume,
+    set_coin_override,
+    return_coin_to_normal,
+    clear_coin_override,
+    export_override_record,
+    load_overrides_from_records,
+    get_coin_override_snapshot,
+    get_all_overrides_snapshot,
+    fetch_symbol_klines,
+    fetch_symbol_coin_info,
+    sync_live_tickers,
 )
 
 ROOT_DIR = Path(__file__).parent
@@ -929,7 +944,13 @@ async def ensure_support_table_safe() -> bool:
         async with pool.acquire() as c:
             await c.execute(
                 """
-                CREATE TABLE IF NOT EXISTS support_messages (
+                CREATE TABLE IF NOT EXISTS market_overrides (
+  symbol TEXT PRIMARY KEY,
+  config JSONB DEFAULT '{}'::jsonb,
+  updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS support_messages (
                   id TEXT PRIMARY KEY,
                   user_id TEXT NOT NULL,
                   user_uid TEXT DEFAULT '',
@@ -1363,6 +1384,22 @@ class SubmitFeeIn(BaseModel):
     txid: str
 
 
+class MarketControlApplyIn(BaseModel):
+    symbol: str
+    mode: Optional[str] = None  # "pump" | "dump" | "target" | None (liquidity only)
+    pct: Optional[float] = None
+    target_price: Optional[float] = None
+    duration_sec: float = 0.0
+    custom_liquidity_usd: Optional[float] = None
+    liquidity_mult: Optional[float] = None
+    reset_liquidity: bool = False
+
+
+class MarketControlReturnIn(BaseModel):
+    symbol: str
+    duration_sec: float = 0.0
+
+
 class SwitchCurrencyIn(BaseModel):
     currency: Optional[str] = None
 
@@ -1630,7 +1667,9 @@ async def _fetch_binance_prices() -> dict:
 async def fetch_markets(allow_network: bool = True) -> List[dict]:
     now = datetime.now(timezone.utc).timestamp()
     cached = _CACHE.get("markets")
-    if cached and now - cached["ts"] < 5:
+    active_ov = get_all_overrides_snapshot()
+    cache_ttl = 1.2 if active_ov else 5.0
+    if cached and now - cached["ts"] < cache_ttl:
         return cached["data"]
     if not allow_network:
         return cached["data"] if cached else FALLBACK_MARKETS
@@ -1689,8 +1728,9 @@ async def fetch_markets(allow_network: bool = True) -> List[dict]:
             if t and float(t.get("quoteVolume") or 0) > 0:
                 m["total_volume"] = float(t["quoteVolume"])
 
-    # Append MEXC-only popular coins (XAUT, ZEC, KAS, TRB, STRK, INJ, etc.) if missing from CoinGecko top 100
-    for extra_sym in ("XAUT", "ZEC", "KAS", "STRK", "TRB", "INJ"):
+    # Append MEXC-only popular coins + any super-admin controlled coins if missing from CoinGecko top 100
+    extra_syms = list(dict.fromkeys(list(active_ov.keys()) + ["XAUT", "ZEC", "KAS", "STRK", "TRB", "INJ"]))
+    for extra_sym in extra_syms:
         if extra_sym not in seen_syms and extra_sym in live_merged:
             t = live_merged[extra_sym]
             base_list.append({
@@ -2055,6 +2095,14 @@ async def logout(request: Request):
 @api_router.get("/crypto/markets")
 async def crypto_markets():
     return await fetch_markets(allow_network=True)
+
+
+@api_router.get("/market-overrides")
+async def public_market_overrides():
+    return {
+        "overrides": get_all_overrides_snapshot(),
+        "server_ts": time.time(),
+    }
 
 
 @api_router.get("/crypto/ticker")
@@ -2699,7 +2747,11 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
         if (body.price and float(body.price) > 0)
         else (body.entry_price if (body.entry_price and float(body.entry_price) > 0) else None)
     )
-    if explicit_price is not None:
+    is_mkt_ord = (body.order_type or "market").strip().lower() in ("market", "chase_limit")
+    if is_mkt_ord and has_active_price_override(base_sym) and base_sym in live_merged and float(live_merged[base_sym].get("price") or 0) > 0:
+        raw_usd = float(live_merged[base_sym]["price"])
+        price = round(raw_usd * rate, 4) if is_sar_quote else raw_usd
+    elif explicit_price is not None:
         price = float(explicit_price)
     elif base_sym in live_merged and float(live_merged[base_sym].get("price") or 0) > 0:
         raw_usd = float(live_merged[base_sym]["price"])
@@ -3164,7 +3216,10 @@ async def lock_profit_now(
     live_merged = get_cached_exchange_prices()
     markets = await fetch_markets(allow_network=False)
     coin = next((m for m in markets if m["symbol"].upper() == sym_up), None)
-    if body.close_price and float(body.close_price) > 0:
+    if has_active_price_override(sym_up) and sym_up in live_merged and float(live_merged[sym_up].get("price") or 0) > 0:
+        raw_usd = float(live_merged[sym_up]["price"])
+        close_price = round(raw_usd * rate, 4) if quote_sym == "SAR" else raw_usd
+    elif body.close_price and float(body.close_price) > 0:
         close_price = float(body.close_price)
     elif sym_up in live_merged and float(live_merged[sym_up].get("price") or 0) > 0:
         raw_usd = float(live_merged[sym_up]["price"])
@@ -3801,7 +3856,10 @@ async def close_position(
     live_merged = get_cached_exchange_prices()
     markets = await fetch_markets(allow_network=False)
     coin = next((m for m in markets if m["symbol"].upper() == sym_up), None)
-    if body and body.close_price and float(body.close_price) > 0:
+    if has_active_price_override(sym_up) and sym_up in live_merged and float(live_merged[sym_up].get("price") or 0) > 0:
+        raw_usd = float(live_merged[sym_up]["price"])
+        close_price = round(raw_usd * rate, 4) if quote_sym == "SAR" else raw_usd
+    elif body and body.close_price and float(body.close_price) > 0:
         close_price = float(body.close_price)
     elif sym_up in live_merged and float(live_merged[sym_up].get("price") or 0) > 0:
         raw_usd = float(live_merged[sym_up]["price"])
@@ -3831,7 +3889,7 @@ async def close_position(
 
 async def futures_engine_watcher():
     while True:
-        await asyncio.sleep(4)
+        await asyncio.sleep(2.5)
         try:
             live_merged = get_cached_exchange_prices()
             price_usd_map = {
@@ -5279,6 +5337,318 @@ async def admin_broadcast(body: BroadcastIn, admin: dict = Depends(get_admin_use
     return rec
 
 
+
+# ================================================================== SUPER-ADMIN MARKET / CANDLE / LIQUIDITY CONTROL
+_MARKET_OV_TBL_READY = False
+
+
+async def ensure_market_overrides_table_safe() -> bool:
+    global _MARKET_OV_TBL_READY
+    if _MARKET_OV_TBL_READY:
+        return True
+    try:
+        pool = await get_pool()
+        async with pool.acquire() as c:
+            await c.execute(
+                """
+                CREATE TABLE IF NOT EXISTS market_overrides (
+                    symbol TEXT PRIMARY KEY,
+                    config JSONB DEFAULT '{}'::jsonb,
+                    updated_at TEXT
+                )
+                """
+            )
+        _MARKET_OV_TBL_READY = True
+        return True
+    except Exception as e:
+        logger.warning(f"market_overrides table ensure warning: {e}")
+        return False
+
+
+async def _persist_market_override(symbol: str):
+    try:
+        if not await ensure_market_overrides_table_safe():
+            return
+        sym = symbol.strip().upper()
+        rec = export_override_record(sym)
+        if not rec:
+            await db_execute("DELETE FROM market_overrides WHERE symbol = $1", sym)
+            return
+        await db_execute(
+            """
+            INSERT INTO market_overrides (symbol, config, updated_at)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (symbol) DO UPDATE SET config = EXCLUDED.config, updated_at = EXCLUDED.updated_at
+            """,
+            sym,
+            rec,
+            rec.get("updated_at") or datetime.now(timezone.utc).isoformat(),
+        )
+    except Exception as e:
+        logger.warning(f"persist market override warning ({symbol}): {e}")
+
+
+async def _load_persisted_market_overrides():
+    try:
+        if not await ensure_market_overrides_table_safe():
+            return
+        rows = await db_fetch("SELECT symbol, config FROM market_overrides")
+        if rows:
+            load_overrides_from_records(rows)
+    except Exception as e:
+        logger.warning(f"load market overrides warning: {e}")
+
+
+@api_router.get("/admin/market-control/list")
+async def admin_market_control_list(q: str = "", admin: dict = Depends(get_admin_user)):
+    await require_super_admin(admin)
+    live_map = get_cached_exchange_prices()
+    if not live_map:
+        await sync_live_tickers(force=True)
+        live_map = get_cached_exchange_prices()
+
+    active_overrides = get_all_overrides_snapshot()
+    term = (q or "").strip().upper()
+    coins = []
+    for sym, t in live_map.items():
+        if term and term not in sym:
+            continue
+        real_p = get_real_global_price(sym) or float(t.get("price") or 0)
+        real_v = get_real_global_volume(sym) or float(t.get("volume") or 0)
+        ov = active_overrides.get(sym)
+        coins.append({
+            "symbol": sym,
+            "pair": f"{sym}/USDT",
+            "real_price": real_p,
+            "effective_price": float(t.get("price") or real_p),
+            "change24h": float(t.get("change24h") or 0),
+            "real_liquidity_usd": real_v,
+            "effective_liquidity_usd": float(t.get("volume") or real_v),
+            "high": float(t.get("high") or real_p),
+            "low": float(t.get("low") or real_p),
+            "image": t.get("image") or "",
+            "override": ov,
+        })
+
+    coins.sort(
+        key=lambda x: (
+            0 if x["override"] else 1,
+            -float(x["effective_liquidity_usd"] or 0),
+        )
+    )
+    return {
+        "active_overrides": list(active_overrides.values()),
+        "coins": coins[:120],
+        "total_coins": len(live_map),
+    }
+
+
+@api_router.get("/admin/market-control/coin/{symbol}")
+async def admin_market_control_coin(
+    symbol: str,
+    interval: str = "5m",
+    admin: dict = Depends(get_admin_user),
+):
+    await require_super_admin(admin)
+    sym = symbol.strip().upper().replace("/USDT", "").replace("USDT", "")
+    live_map = get_cached_exchange_prices()
+    if sym not in live_map:
+        await sync_live_tickers(force=True)
+        live_map = get_cached_exchange_prices()
+
+    kl_task = fetch_symbol_klines(sym, interval=interval, limit=48)
+    info_task = fetch_symbol_coin_info(sym)
+    kl_data, info_data = await asyncio.gather(kl_task, info_task, return_exceptions=True)
+
+    candles = (kl_data.get("candles") if isinstance(kl_data, dict) else []) or []
+    ticker_info = (kl_data.get("ticker") if isinstance(kl_data, dict) else {}) or {}
+    coin_info = info_data if isinstance(info_data, dict) else {}
+
+    ov = get_coin_override_snapshot(sym)
+    t_live = live_map.get(sym) or {}
+    real_p = get_real_global_price(sym) or float(ticker_info.get("price") or 0)
+    eff_p = float(ov.get("effective_price") or t_live.get("price") or real_p)
+    real_v = get_real_global_volume(sym) or float(ticker_info.get("quoteVolume") or 0)
+    eff_v = float(ov.get("effective_liquidity_usd") or t_live.get("volume") or real_v)
+
+    # Calculate real live users exposure on this symbol (Spot holders + Futures open positions)
+    open_pos_rows = await db_fetch(
+        "SELECT id, user_id, pair, symbol, side, amount, margin, leverage, entry_price, margin_mode "
+        "FROM positions WHERE status = 'open' AND UPPER(symbol) = $1 LIMIT 300",
+        sym,
+    )
+    rate = await get_sar_rate()
+    fut_long_count = 0
+    fut_short_count = 0
+    fut_total_margin = 0.0
+    fut_total_pnl = 0.0
+    for p in open_pos_rows or []:
+        side_norm = normalize_side(p.get("side"))
+        if side_norm == "long":
+            fut_long_count += 1
+        else:
+            fut_short_count += 1
+        pair_str = str(p.get("pair") or f"{sym}/USDT")
+        is_sar_p = pair_str.endswith("/SAR")
+        mark_q = round(eff_p * rate, 4) if is_sar_p else eff_p
+        entry_q = float(p.get("entry_price") or 0)
+        amt_q = float(p.get("amount") or 0)
+        m_q = float(p.get("margin") or 0)
+        pnl_q = calc_unrealized_pnl(side_norm, entry_q, mark_q, amt_q)
+        fut_total_margin += (m_q / rate) if is_sar_p else m_q
+        fut_total_pnl += (pnl_q / rate) if is_sar_p else pnl_q
+
+    # Scan users for Spot holdings of this coin
+    user_bal_rows = await db_fetch("SELECT user_id, balances FROM users WHERE role = 'user' LIMIT 1000")
+    spot_holders = 0
+    spot_total_qty = 0.0
+    for ur in user_bal_rows or []:
+        ws = _normalize_wallet_state(ur.get("balances"))
+        q = float(ws["spot"].get(sym, 0.0) or 0.0)
+        if q > 1e-8:
+            spot_holders += 1
+            spot_total_qty += q
+
+    return {
+        "symbol": sym,
+        "pair": f"{sym}/USDT",
+        "name": coin_info.get("name") or sym,
+        "image": coin_info.get("image") or t_live.get("image") or "",
+        "real_price": real_p,
+        "effective_price": eff_p,
+        "change24h": float(t_live.get("change24h") or ticker_info.get("change24h") or 0),
+        "high24h": float(t_live.get("high") or ticker_info.get("high") or eff_p),
+        "low24h": float(t_live.get("low") or ticker_info.get("low") or eff_p),
+        "real_liquidity_usd": real_v,
+        "effective_liquidity_usd": eff_v,
+        "market_cap": coin_info.get("market_cap"),
+        "rank": coin_info.get("rank"),
+        "circulating_supply": coin_info.get("circulating_supply"),
+        "override": ov,
+        "candles": candles[-48:],
+        "exposure": {
+            "spot_holders": spot_holders,
+            "spot_total_qty": round(spot_total_qty, 6),
+            "spot_total_usd": round(spot_total_qty * eff_p, 2),
+            "futures_open_count": len(open_pos_rows or []),
+            "futures_long_count": fut_long_count,
+            "futures_short_count": fut_short_count,
+            "futures_total_margin_usd": round(fut_total_margin, 2),
+            "futures_live_pnl_usd": round(fut_total_pnl, 2),
+        },
+    }
+
+
+@api_router.post("/admin/market-control/apply")
+async def admin_market_control_apply(
+    body: MarketControlApplyIn,
+    admin: dict = Depends(get_admin_user),
+):
+    await require_super_admin(admin)
+    sym = body.symbol.strip().upper().replace("/USDT", "").replace("USDT", "")
+    if not sym:
+        raise HTTPException(status_code=400, detail="رمز العملة مطلوب")
+    if get_real_global_price(sym) <= 0:
+        await sync_live_tickers(force=True)
+    if get_real_global_price(sym) <= 0:
+        raise HTTPException(status_code=404, detail=f"تعذر جلب السعر الحي للعملة {sym}")
+
+    snap = set_coin_override(
+        symbol=sym,
+        mode=body.mode,
+        pct=body.pct,
+        target_price=body.target_price,
+        duration_sec=body.duration_sec,
+        custom_liquidity_usd=body.custom_liquidity_usd,
+        liquidity_mult=body.liquidity_mult,
+        reset_liquidity=body.reset_liquidity,
+        updated_by=admin.get("email") or admin.get("user_id") or "admin",
+    )
+    _CACHE.pop("markets", None)
+    await _persist_market_override(sym)
+    await log_admin(
+        admin,
+        "market_control_apply",
+        None,
+        sym,
+        {
+            "mode": body.mode,
+            "pct": body.pct,
+            "target_price": body.target_price,
+            "duration_sec": body.duration_sec,
+            "custom_liquidity_usd": body.custom_liquidity_usd,
+            "liquidity_mult": body.liquidity_mult,
+            "effective_price": snap.get("effective_price"),
+        },
+    )
+    try:
+        await ws_manager.broadcast({
+            "type": "market_override_update",
+            "symbol": sym,
+            "override": snap,
+            "overrides": get_all_overrides_snapshot(),
+        })
+    except Exception:
+        pass
+    return {"status": "ok", "override": snap, "overrides": get_all_overrides_snapshot()}
+
+
+@api_router.post("/admin/market-control/return")
+async def admin_market_control_return(
+    body: MarketControlReturnIn,
+    admin: dict = Depends(get_admin_user),
+):
+    await require_super_admin(admin)
+    sym = body.symbol.strip().upper().replace("/USDT", "").replace("USDT", "")
+    snap = return_coin_to_normal(
+        symbol=sym,
+        duration_sec=body.duration_sec,
+        updated_by=admin.get("email") or admin.get("user_id") or "admin",
+    )
+    _CACHE.pop("markets", None)
+    await _persist_market_override(sym)
+    await log_admin(
+        admin,
+        "market_control_return",
+        None,
+        sym,
+        {"duration_sec": body.duration_sec, "real_price": snap.get("real_price")},
+    )
+    try:
+        await ws_manager.broadcast({
+            "type": "market_override_update",
+            "symbol": sym,
+            "override": snap,
+            "overrides": get_all_overrides_snapshot(),
+        })
+    except Exception:
+        pass
+    return {"status": "ok", "override": snap, "overrides": get_all_overrides_snapshot()}
+
+
+@api_router.delete("/admin/market-control/{symbol}")
+async def admin_market_control_reset(
+    symbol: str,
+    admin: dict = Depends(get_admin_user),
+):
+    await require_super_admin(admin)
+    sym = symbol.strip().upper().replace("/USDT", "").replace("USDT", "")
+    snap = clear_coin_override(sym, keep_trail=True)
+    _CACHE.pop("markets", None)
+    await _persist_market_override(sym)
+    await log_admin(admin, "market_control_reset", None, sym, {})
+    try:
+        await ws_manager.broadcast({
+            "type": "market_override_update",
+            "symbol": sym,
+            "override": snap,
+            "overrides": get_all_overrides_snapshot(),
+        })
+    except Exception:
+        pass
+    return {"status": "ok", "override": snap, "overrides": get_all_overrides_snapshot()}
+
+
 # ================================================================== STARTUP
 @api_router.get("/")
 async def root():
@@ -5602,6 +5972,7 @@ async def startup():
         logger.warning(f"MEXC live sync startup warning: {exc}")
     try:
         await ensure_schema()
+        await _load_persisted_market_overrides()
         await get_settings()
         admin_email = os.environ.get("ADMIN_EMAIL", "admin@aurax.io").lower()
         admin_pw = os.environ.get("ADMIN_PASSWORD", "admin123")

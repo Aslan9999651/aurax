@@ -281,9 +281,25 @@ const APP_ICONS_LIST = [
   { id: "aurax_royal", name: "AuraX أزرق ليلي", bg: "from-[#3B82F6] to-[#1D4ED8]", text: "#FFFFFF" },
 ];
 
+const THEME_OVERRIDE_PROPS = ["--ax-bg", "--ax-s1", "--ax-s2", "--ax-s3", "--ax-border"];
+
+function clearDisplayThemeOverrides() {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  THEME_OVERRIDE_PROPS.forEach((prop) => root.style.removeProperty(prop));
+}
+
 function applyDisplayThemeToDom(themeId, isDarkNow) {
-  if (typeof document === "undefined" || !isDarkNow) return;
-  const found = DISPLAY_THEMES.find((t) => t.id === themeId) || DISPLAY_THEMES[0];
+  if (typeof document === "undefined") return;
+  if (!isDarkNow) {
+    clearDisplayThemeOverrides();
+    return;
+  }
+  const found = DISPLAY_THEMES.find((t) => t.id === themeId);
+  if (!found || found.id === "dusk_blue") {
+    clearDisplayThemeOverrides();
+    return;
+  }
   const root = document.documentElement;
   root.style.setProperty("--ax-bg", found.bg);
   root.style.setProperty("--ax-s1", found.s1);
@@ -717,6 +733,7 @@ export default function Account() {
           window.matchMedia &&
           window.matchMedia("(prefers-color-scheme: dark)").matches;
 
+    applyDisplayThemeToDom(activeThemeId, wantsDark);
     if (wantsDark !== isDark) {
       toggleTheme();
     }
@@ -988,8 +1005,10 @@ export default function Account() {
               type="button"
               onClick={() => {
                 triggerHaptic();
+                const nextIsDark = !isDark;
+                applyDisplayThemeToDom(activeThemeId, nextIsDark);
                 toggleTheme();
-                const nextMode = isDark ? "light" : "dark";
+                const nextMode = nextIsDark ? "dark" : "light";
                 setAppearanceMode(nextMode);
                 try {
                   localStorage.setItem("aurax_appearance_mode", nextMode);
@@ -998,6 +1017,7 @@ export default function Account() {
                 }
               }}
               aria-label="تبديل المظهر"
+              data-testid="account-theme-toggle-btn"
               className="p-1 hover:text-[var(--ax-amber)] transition"
             >
               {isDark ? <Moon size={20} className="fill-current" /> : <Sun size={20} className="text-[var(--ax-amber)]" />}
@@ -1115,7 +1135,7 @@ export default function Account() {
         {/* 3. VVIP PROGRESS CARD (EXACT MEXC 1000148254.jpg) */}
         <section
           onClick={() => setActiveSheet("vvip")}
-          className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-3.5 cursor-pointer hover:border-white/15 transition"
+          className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-4 space-y-3.5 cursor-pointer hover:border-[var(--ax-amber)]/40 transition"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -1137,7 +1157,7 @@ export default function Account() {
             </div>
           </div>
 
-          <div className="relative h-1.5 rounded-full bg-white/10 overflow-hidden">
+          <div className="relative h-1.5 rounded-full bg-[var(--ax-s2)] overflow-hidden">
             <div
               style={{ width: `${vvipStats.pct}%` }}
               className="h-full rounded-full bg-gradient-to-l from-[#F6E6BE] via-[#E5C78B] to-[#C8A15A]"
@@ -1184,11 +1204,11 @@ export default function Account() {
         )}
 
         {/* 5. CARD GROUP 1 (EXACT MEXC 1000148254.jpg — 7 ITEMS) */}
-        <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-white/[0.04] overflow-hidden">
+        <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70 overflow-hidden">
           <button
             type="button"
             onClick={() => setActiveSheet("rewards")}
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <Gift size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1200,7 +1220,7 @@ export default function Account() {
           <button
             type="button"
             onClick={() => setActiveSheet("events")}
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <Calendar size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1212,7 +1232,7 @@ export default function Account() {
           <button
             type="button"
             onClick={() => setActiveSheet("fees")}
-            className="w-full px-4 py-4 flex items-center justify-between gap-2 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-2 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)] shrink-0">
               <Percent size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1233,7 +1253,7 @@ export default function Account() {
               setSubPage("transactions");
             }}
             data-testid="account-transactions-btn"
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <FileText size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1245,7 +1265,7 @@ export default function Account() {
           <button
             type="button"
             onClick={() => setActiveSheet("vvip")}
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <Gem size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1263,7 +1283,7 @@ export default function Account() {
           <button
             type="button"
             onClick={() => setActiveSheet("card")}
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <CreditCard size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1275,7 +1295,7 @@ export default function Account() {
           <button
             type="button"
             onClick={() => setActiveSheet("referral")}
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <UserPlus size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1289,12 +1309,12 @@ export default function Account() {
         </section>
 
         {/* 6. CARD GROUP 2 (EXACT MEXC 1000148256.jpg — 5 ITEMS) */}
-        <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-white/[0.04] overflow-hidden">
+        <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70 overflow-hidden">
           <button
             type="button"
             onClick={() => setSubPage("settings")}
             data-testid="account-settings-btn"
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <Settings size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1306,7 +1326,7 @@ export default function Account() {
           <button
             type="button"
             onClick={() => { setSecModal(null); setSubPage("security"); }}
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <Shield size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1318,7 +1338,7 @@ export default function Account() {
           <button
             type="button"
             onClick={() => setActiveSheet("notifications")}
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <Bell size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1330,7 +1350,7 @@ export default function Account() {
           <button
             type="button"
             onClick={() => setActiveSheet("api")}
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <Code2 size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1343,7 +1363,7 @@ export default function Account() {
             type="button"
             onClick={() => setSubPage("network")}
             data-testid="account-network-btn"
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <SlidersHorizontal size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1357,11 +1377,11 @@ export default function Account() {
         </section>
 
         {/* 7. CARD GROUP 3 (EXACT MEXC 1000148256.jpg — 3 ITEMS) */}
-        <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-white/[0.04] overflow-hidden">
+        <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70 overflow-hidden">
           <button
             type="button"
             onClick={() => setActiveSheet("rate")}
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <ThumbsUp size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1373,7 +1393,7 @@ export default function Account() {
           <button
             type="button"
             onClick={() => setActiveSheet("community")}
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <MessageSquare size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1385,7 +1405,7 @@ export default function Account() {
           <button
             type="button"
             onClick={() => setSubPage("support_chat")}
-            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+            className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[var(--ax-s2)]/70 transition"
           >
             <span className="flex items-center gap-3 text-[14.5px] font-bold text-[var(--ax-text)]">
               <HeartHandshake size={19} className="text-[var(--ax-text)] shrink-0" />
@@ -1438,7 +1458,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1000] bg-[#0B0D12] text-white flex flex-col"
+            className="fixed inset-0 z-[1000] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
             data-testid="account-transactions-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -1449,7 +1469,7 @@ export default function Account() {
                     if (txSubView) setTxSubView(null);
                     else setSubPage(null);
                   }}
-                  className="p-1 text-white hover:opacity-80"
+                  className="p-1 text-[var(--ax-text)] hover:opacity-80"
                   aria-label="رجوع"
                 >
                   <ChevronRight size={24} />
@@ -1457,7 +1477,7 @@ export default function Account() {
                 <span className="w-8" />
               </div>
 
-              <h2 className="font-heading text-2xl font-extrabold text-white pb-4 shrink-0">
+              <h2 className="font-heading text-2xl font-extrabold text-[var(--ax-text)] pb-4 shrink-0">
                 {txSubView === "convert"
                   ? "تحويل الطلبات"
                   : txSubView === "spot"
@@ -1474,7 +1494,7 @@ export default function Account() {
               </h2>
 
               {!txSubView ? (
-                <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden">
+                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70 overflow-hidden">
                   {[
                     { id: "convert", label: "تحويل الطلبات" },
                     { id: "spot", label: "طلبات العقود الفورية" },
@@ -1487,17 +1507,17 @@ export default function Account() {
                       key={item.id}
                       type="button"
                       onClick={() => setTxSubView(item.id)}
-                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition text-sm font-bold text-white"
+                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition text-sm font-bold text-white"
                     >
                       <span>{item.label}</span>
-                      <ChevronLeft size={16} className="text-[#7F889B]" />
+                      <ChevronLeft size={16} className="text-[var(--ax-text3)]" />
                     </button>
                   ))}
                 </div>
               ) : (
                 <div className="flex-1 overflow-y-auto space-y-2.5 pb-[calc(24px+env(safe-area-inset-bottom))]">
                   {txLoading ? (
-                    <div className="py-16 text-center text-xs text-[#7F889B]">جارٍ تحميل السجل...</div>
+                    <div className="py-16 text-center text-xs text-[var(--ax-text3)]">جارٍ تحميل السجل...</div>
                   ) : txSubView === "spot" || txSubView === "convert" ? (
                     (() => {
                       const list = txOrders.filter((o) => (o.market || "spot") === "spot");
@@ -1505,22 +1525,22 @@ export default function Account() {
                         list.map((o) => (
                           <div
                             key={o.id}
-                            className="rounded-2xl bg-[#141720] border border-white/[0.05] p-3.5 flex items-center justify-between text-xs"
+                            className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 flex items-center justify-between text-xs"
                           >
                             <div>
                               <div className="font-extrabold mono text-sm">{o.pair}</div>
-                              <div className="text-[#7F889B] mt-0.5">
+                              <div className="text-[var(--ax-text3)] mt-0.5">
                                 {o.side === "buy" || o.side === "long" ? "شراء" : "بيع"} • {o.order_type || "market"}
                               </div>
                             </div>
                             <div className="text-left mono">
                               <div dir="ltr" className="font-extrabold">{o.amount}</div>
-                              <div dir="ltr" className="text-[#7F889B]">@ {o.price}</div>
+                              <div dir="ltr" className="text-[var(--ax-text3)]">@ {o.price}</div>
                             </div>
                           </div>
                         ))
                       ) : (
-                        <div className="py-16 text-center text-xs text-[#7F889B]">لا توجد طلبات فورية مسجّلة بعد</div>
+                        <div className="py-16 text-center text-xs text-[var(--ax-text3)]">لا توجد طلبات فورية مسجّلة بعد</div>
                       );
                     })()
                   ) : txSubView === "futures" ? (
@@ -1530,11 +1550,11 @@ export default function Account() {
                         return (
                           <div
                             key={t.id}
-                            className="rounded-2xl bg-[#141720] border border-white/[0.05] p-3.5 flex items-center justify-between text-xs"
+                            className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 flex items-center justify-between text-xs"
                           >
                             <div>
                               <div className="font-extrabold mono text-sm">{t.pair}</div>
-                              <div className="text-[#7F889B] mt-0.5">
+                              <div className="text-[var(--ax-text3)] mt-0.5">
                                 {t.side === "long" ? "طويل" : "قصير"} • {t.leverage || 20}X
                               </div>
                             </div>
@@ -1545,13 +1565,13 @@ export default function Account() {
                               >
                                 {pnlVal >= 0 ? "+" : ""}{pnlVal.toFixed(2)} USDT
                               </div>
-                              <div dir="ltr" className="text-[#7F889B]">{t.exit_price}</div>
+                              <div dir="ltr" className="text-[var(--ax-text3)]">{t.exit_price}</div>
                             </div>
                           </div>
                         );
                       })
                     ) : (
-                      <div className="py-16 text-center text-xs text-[#7F889B]">لا توجد صفقات عقود آجلة مسجّلة بعد</div>
+                      <div className="py-16 text-center text-xs text-[var(--ax-text3)]">لا توجد صفقات عقود آجلة مسجّلة بعد</div>
                     )
                   ) : txSubView === "dep_wdr" ? (
                     (() => {
@@ -1563,13 +1583,13 @@ export default function Account() {
                         merged.map((item) => (
                           <div
                             key={`${item._kind}_${item.id}`}
-                            className="rounded-2xl bg-[#141720] border border-white/[0.05] p-3.5 flex items-center justify-between text-xs"
+                            className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 flex items-center justify-between text-xs"
                           >
                             <div>
                               <div className="font-extrabold text-sm">
                                 {item._kind === "deposit" ? "إيداع" : "سحب"} {item.currency}
                               </div>
-                              <div className="text-[#7F889B] mono mt-0.5">{item.network}</div>
+                              <div className="text-[var(--ax-text3)] mono mt-0.5">{item.network}</div>
                             </div>
                             <div className="text-left mono">
                               <div
@@ -1580,16 +1600,16 @@ export default function Account() {
                               >
                                 {item._kind === "deposit" ? "+" : "-"}{item.amount} {item.currency}
                               </div>
-                              <div className="text-[#7F889B] text-[11px]">{item.status}</div>
+                              <div className="text-[var(--ax-text3)] text-[11px]">{item.status}</div>
                             </div>
                           </div>
                         ))
                       ) : (
-                        <div className="py-16 text-center text-xs text-[#7F889B]">لا توجد عمليات إيداع أو سحب بعد</div>
+                        <div className="py-16 text-center text-xs text-[var(--ax-text3)]">لا توجد عمليات إيداع أو سحب بعد</div>
                       );
                     })()
                   ) : (
-                    <div className="py-16 text-center space-y-2 text-xs text-[#7F889B]">
+                    <div className="py-16 text-center space-y-2 text-xs text-[var(--ax-text3)]">
                       <Gift size={28} className="mx-auto text-[var(--ax-amber)]" />
                       <div>لا توجد مكافآت أو هدايا غير مستلمة حالياً</div>
                     </div>
@@ -1609,7 +1629,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1000] bg-[#0B0D12] text-white flex flex-col"
+            className="fixed inset-0 z-[1000] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
             data-testid="account-settings-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -1617,7 +1637,7 @@ export default function Account() {
                 <button
                   type="button"
                   onClick={() => setSubPage(null)}
-                  className="p-1 text-white hover:opacity-80"
+                  className="p-1 text-[var(--ax-text)] hover:opacity-80"
                   aria-label="رجوع"
                 >
                   <ChevronRight size={24} />
@@ -1625,18 +1645,18 @@ export default function Account() {
                 <span className="w-8" />
               </div>
 
-              <h2 className="font-heading text-2xl font-extrabold text-white pb-4 shrink-0">الإعدادات</h2>
+              <h2 className="font-heading text-2xl font-extrabold text-[var(--ax-text)] pb-4 shrink-0">الإعدادات</h2>
 
               <div className="flex-1 overflow-y-auto space-y-4 pb-[calc(28px+env(safe-area-inset-bottom))]">
                 {/* Settings Group 1: اللغة + العملة */}
-                <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
+                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70 overflow-hidden text-sm font-bold">
                   <button
                     type="button"
                     onClick={() => setSubPage("language")}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
                     <span>اللغة</span>
-                    <span className="inline-flex items-center gap-1.5 text-xs text-[#9AA4B8] font-semibold">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ax-text2)] font-semibold">
                       <span>{activeLangObj.label}</span>
                       <ChevronLeft size={15} />
                     </span>
@@ -1645,10 +1665,10 @@ export default function Account() {
                   <button
                     type="button"
                     onClick={() => setSubPage("currency")}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
                     <span>العملة</span>
-                    <span className="inline-flex items-center gap-1.5 text-xs text-[#9AA4B8] font-semibold mono">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ax-text2)] font-semibold mono">
                       <span>{displayCurrency}</span>
                       <ChevronLeft size={15} />
                     </span>
@@ -1656,7 +1676,7 @@ export default function Account() {
                 </div>
 
                 {/* Settings Group 2: الثيم + المظهر + أيقونة التطبيق + تفضيل الألوان + الشموع + القيمة + الوقت */}
-                <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
+                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70 overflow-hidden text-sm font-bold">
                   <button
                     type="button"
                     onClick={() => {
@@ -1664,10 +1684,10 @@ export default function Account() {
                       setPreviewThemeIdx(idx >= 0 ? idx : 0);
                       setSubPage("theme");
                     }}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
                     <span>الثيم</span>
-                    <span className="inline-flex items-center gap-1.5 text-xs text-[#9AA4B8] font-semibold">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ax-text2)] font-semibold">
                       <span
                         style={{ backgroundColor: activeThemeObj.dotColor }}
                         className="w-2 h-2 rounded-full inline-block"
@@ -1680,10 +1700,10 @@ export default function Account() {
                   <button
                     type="button"
                     onClick={() => setSubPage("appearance")}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
                     <span>المظهر</span>
-                    <span className="inline-flex items-center gap-1.5 text-xs text-[#9AA4B8] font-semibold">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ax-text2)] font-semibold">
                       <span>{activeAppearanceObj.shortLabel}</span>
                       <ChevronLeft size={15} />
                     </span>
@@ -1692,16 +1712,16 @@ export default function Account() {
                   <button
                     type="button"
                     onClick={() => setActiveSheet("app_icon")}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
                     <span>أيقونة التطبيق</span>
-                    <ChevronLeft size={15} className="text-[#9AA4B8]" />
+                    <ChevronLeft size={15} className="text-[var(--ax-text2)]" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setSubPage("color_pref")}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
                     <span>تفضيل الألوان</span>
                     <span className="inline-flex items-center gap-1.5">
@@ -1709,40 +1729,40 @@ export default function Account() {
                         <ArrowUp size={13} style={{ color: activeColorPrefObj.upColor }} strokeWidth={2.8} />
                         <ArrowDown size={13} style={{ color: activeColorPrefObj.downColor }} strokeWidth={2.8} />
                       </span>
-                      <ChevronLeft size={15} className="text-[#9AA4B8]" />
+                      <ChevronLeft size={15} className="text-[var(--ax-text2)]" />
                     </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setActiveSheet("candle_price")}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
                     <span>سعر فتح الشموع</span>
-                    <ChevronLeft size={15} className="text-[#9AA4B8]" />
+                    <ChevronLeft size={15} className="text-[var(--ax-text2)]" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setActiveSheet("value_format")}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
                     <span>صيغة عرض القيمة</span>
-                    <ChevronLeft size={15} className="text-[#9AA4B8]" />
+                    <ChevronLeft size={15} className="text-[var(--ax-text2)]" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setActiveSheet("price_change_time")}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
                     <span>وقت بدء تغيير السعر</span>
-                    <ChevronLeft size={15} className="text-[#9AA4B8]" />
+                    <ChevronLeft size={15} className="text-[var(--ax-text2)]" />
                   </button>
                 </div>
 
                 {/* Settings Group 3: ردود الفعل + النوافذ + فحص الشبكة + اختبار + مسح الكاش + نبذة */}
-                <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
+                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70 overflow-hidden text-sm font-bold">
                   <button
                     type="button"
                     onClick={() => {
@@ -1756,10 +1776,10 @@ export default function Account() {
                       if (next && navigator.vibrate) navigator.vibrate(20);
                       toast.success(next ? "تم تفعيل ردود الفعل اللمسية" : "تم إيقاف ردود الفعل اللمسية");
                     }}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
-                    <span className="border-b border-dotted border-white/25 pb-0.5">ردود الفعل اللمسية</span>
-                    <span className="inline-flex items-center gap-1.5 text-xs text-[#9AA4B8]">
+                    <span className="border-b border-dotted border-[var(--ax-border)] pb-0.5">ردود الفعل اللمسية</span>
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ax-text2)]">
                       <span>{hapticEnabled ? "مفعّل" : "موقف"}</span>
                       <ChevronLeft size={15} />
                     </span>
@@ -1777,10 +1797,10 @@ export default function Account() {
                       }
                       toast.success(next ? "تم تفعيل النوافذ العائمة" : "تم إيقاف النوافذ العائمة");
                     }}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
                     <span>النوافذ العائمة</span>
-                    <span className="inline-flex items-center gap-1.5 text-xs text-[#9AA4B8]">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ax-text2)]">
                       <span>{floatingWindowEnabled ? "مفعّل" : "موقف"}</span>
                       <ChevronLeft size={15} />
                     </span>
@@ -1789,38 +1809,38 @@ export default function Account() {
                   <button
                     type="button"
                     onClick={() => setSubPage("network")}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
                     <span>فحص الشبكة</span>
-                    <ChevronLeft size={15} className="text-[#9AA4B8]" />
+                    <ChevronLeft size={15} className="text-[var(--ax-text2)]" />
                   </button>
 
                   <button
                     type="button"
                     disabled={diagRunning}
                     onClick={handleRunAppTest}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition disabled:opacity-60"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition disabled:opacity-60"
                   >
                     <span>{diagRunning ? "جارٍ اختبار التطبيق..." : "اختبار التطبيق"}</span>
-                    <ChevronLeft size={15} className="text-[#9AA4B8]" />
+                    <ChevronLeft size={15} className="text-[var(--ax-text2)]" />
                   </button>
 
                   <button
                     type="button"
                     onClick={handleClearCache}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
                     <span>مسح ذاكرة التخزين المؤقت</span>
-                    <ChevronLeft size={15} className="text-[#9AA4B8]" />
+                    <ChevronLeft size={15} className="text-[var(--ax-text2)]" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setActiveSheet("about")}
-                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                    className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                   >
                     <span>نبذة عن AuraX</span>
-                    <span className="inline-flex items-center gap-1.5 text-xs text-[#9AA4B8] mono">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ax-text2)] mono">
                       <span>7.4.1</span>
                       <ChevronLeft size={15} />
                     </span>
@@ -1964,7 +1984,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1010] bg-[#0B0D12] text-white flex flex-col"
+            className="fixed inset-0 z-[1010] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
             data-testid="account-appearance-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -1972,7 +1992,7 @@ export default function Account() {
                 <button
                   type="button"
                   onClick={() => setSubPage("settings")}
-                  className="p-1 text-white hover:opacity-80"
+                  className="p-1 text-[var(--ax-text)] hover:opacity-80"
                   aria-label="رجوع"
                 >
                   <ChevronRight size={24} />
@@ -1980,7 +2000,7 @@ export default function Account() {
                 <span className="w-8" />
               </div>
 
-              <h2 className="font-heading text-2xl font-extrabold text-white pb-4 shrink-0">المظهر</h2>
+              <h2 className="font-heading text-2xl font-extrabold text-[var(--ax-text)] pb-4 shrink-0">المظهر</h2>
 
               <div className="space-y-3">
                 {APPEARANCE_OPTIONS.map((opt) => {
@@ -1990,13 +2010,13 @@ export default function Account() {
                       key={opt.id}
                       type="button"
                       onClick={() => handleSelectAppearance(opt.id)}
-                      className="w-full rounded-2xl bg-[#141720] hover:bg-[#1A1F2B] border border-white/[0.05] px-4 py-4 flex items-center justify-between gap-3 text-right transition"
+                      className="w-full rounded-2xl bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] px-4 py-4 flex items-center justify-between gap-3 text-right transition"
                     >
                       <div className="space-y-1">
-                        <div className="text-[15px] font-bold text-white">{opt.label}</div>
-                        {opt.desc && <div className="text-xs text-[#7F889B]">{opt.desc}</div>}
+                        <div className="text-[15px] font-bold text-[var(--ax-text)]">{opt.label}</div>
+                        {opt.desc && <div className="text-xs text-[var(--ax-text3)]">{opt.desc}</div>}
                       </div>
-                      {active && <Check size={18} className="text-white shrink-0" />}
+                      {active && <Check size={18} className="text-[var(--ax-text)] shrink-0" />}
                     </button>
                   );
                 })}
@@ -2014,7 +2034,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1010] bg-[#0B0D12] text-white flex flex-col"
+            className="fixed inset-0 z-[1010] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
             data-testid="account-colorpref-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -2022,7 +2042,7 @@ export default function Account() {
                 <button
                   type="button"
                   onClick={() => setSubPage("settings")}
-                  className="p-1 text-white hover:opacity-80"
+                  className="p-1 text-[var(--ax-text)] hover:opacity-80"
                   aria-label="رجوع"
                 >
                   <ChevronRight size={24} />
@@ -2030,7 +2050,7 @@ export default function Account() {
                 <span className="w-8" />
               </div>
 
-              <h2 className="font-heading text-2xl font-extrabold text-white pb-4 shrink-0">تفضيل الألوان</h2>
+              <h2 className="font-heading text-2xl font-extrabold text-[var(--ax-text)] pb-4 shrink-0">تفضيل الألوان</h2>
 
               <div className="space-y-3">
                 {COLOR_PREFERENCES.map((pref) => {
@@ -2040,16 +2060,16 @@ export default function Account() {
                       key={pref.id}
                       type="button"
                       onClick={() => handleSelectColorPref(pref.id)}
-                      className="w-full rounded-2xl bg-[#141720] hover:bg-[#1A1F2B] border border-white/[0.05] px-4 py-4 flex items-center justify-between gap-3 transition"
+                      className="w-full rounded-2xl bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] px-4 py-4 flex items-center justify-between gap-3 transition"
                     >
                       <div className="flex items-center gap-3">
                         <span className="inline-flex items-center gap-0.5">
                           <ArrowUp size={15} style={{ color: pref.upColor }} strokeWidth={2.8} />
                           <ArrowDown size={15} style={{ color: pref.downColor }} strokeWidth={2.8} />
                         </span>
-                        <span className="text-[14.5px] font-bold text-white">{pref.label}</span>
+                        <span className="text-[14.5px] font-bold text-[var(--ax-text)]">{pref.label}</span>
                       </div>
-                      {active && <Check size={18} className="text-white shrink-0" />}
+                      {active && <Check size={18} className="text-[var(--ax-text)] shrink-0" />}
                     </button>
                   );
                 })}
@@ -2067,7 +2087,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1010] bg-[#0B0D12] text-white flex flex-col"
+            className="fixed inset-0 z-[1010] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
             data-testid="account-language-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -2075,7 +2095,7 @@ export default function Account() {
                 <button
                   type="button"
                   onClick={() => setSubPage("settings")}
-                  className="p-1 text-white hover:opacity-80"
+                  className="p-1 text-[var(--ax-text)] hover:opacity-80"
                   aria-label="رجوع"
                 >
                   <ChevronRight size={24} />
@@ -2083,10 +2103,10 @@ export default function Account() {
                 <span className="w-8" />
               </div>
 
-              <h2 className="font-heading text-2xl font-extrabold text-white pb-4 shrink-0">اللغة</h2>
+              <h2 className="font-heading text-2xl font-extrabold text-[var(--ax-text)] pb-4 shrink-0">اللغة</h2>
 
               <div className="flex-1 overflow-y-auto pb-[calc(24px+env(safe-area-inset-bottom))]">
-                <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden">
+                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70 overflow-hidden">
                   {LANGUAGE_CATALOG.map((item) => {
                     const active = selectedLangId === item.id;
                     return (
@@ -2094,10 +2114,10 @@ export default function Account() {
                         key={item.id}
                         type="button"
                         onClick={() => handleSelectLanguage(item)}
-                        className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition text-sm font-bold text-white"
+                        className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition text-sm font-bold text-white"
                       >
                         <span>{item.label}</span>
-                        {active && <Check size={17} className="text-white shrink-0" />}
+                        {active && <Check size={17} className="text-[var(--ax-text)] shrink-0" />}
                       </button>
                     );
                   })}
@@ -2116,7 +2136,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1010] bg-[#0B0D12] text-white flex flex-col"
+            className="fixed inset-0 z-[1010] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
             data-testid="account-currency-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -2124,7 +2144,7 @@ export default function Account() {
                 <button
                   type="button"
                   onClick={() => setSubPage("settings")}
-                  className="p-1 text-white hover:opacity-80"
+                  className="p-1 text-[var(--ax-text)] hover:opacity-80"
                   aria-label="رجوع"
                 >
                   <ChevronRight size={24} />
@@ -2132,10 +2152,10 @@ export default function Account() {
                 <span className="w-8" />
               </div>
 
-              <h2 className="font-heading text-2xl font-extrabold text-white pb-4 shrink-0">العملة</h2>
+              <h2 className="font-heading text-2xl font-extrabold text-[var(--ax-text)] pb-4 shrink-0">العملة</h2>
 
               <div className="flex-1 overflow-y-auto pb-[calc(24px+env(safe-area-inset-bottom))]">
-                <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden">
+                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70 overflow-hidden">
                   {CURRENCY_CATALOG.map((item) => {
                     const active = displayCurrency === item.code;
                     return (
@@ -2143,10 +2163,10 @@ export default function Account() {
                         key={item.code}
                         type="button"
                         onClick={() => handleSelectCurrency(item)}
-                        className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition text-sm font-bold text-white mono"
+                        className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition text-sm font-bold text-[var(--ax-text)] mono"
                       >
                         <span>{item.label}</span>
-                        {active && <Check size={17} className="text-white shrink-0" />}
+                        {active && <Check size={17} className="text-[var(--ax-text)] shrink-0" />}
                       </button>
                     );
                   })}
@@ -2165,7 +2185,7 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1010] bg-[#0B0D12] text-white flex flex-col"
+            className="fixed inset-0 z-[1010] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
             data-testid="account-network-page"
           >
             <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -2174,16 +2194,16 @@ export default function Account() {
                 <button
                   type="button"
                   onClick={() => setSubPage(null)}
-                  className="p-1 text-white hover:opacity-80"
+                  className="p-1 text-[var(--ax-text)] hover:opacity-80"
                   aria-label="رجوع"
                 >
                   <ChevronRight size={24} />
                 </button>
-                <h2 className="font-heading text-[17px] font-extrabold text-white">فحص الشبكة</h2>
+                <h2 className="font-heading text-[17px] font-extrabold text-[var(--ax-text)]">فحص الشبكة</h2>
                 <button
                   type="button"
                   onClick={() => setSubPage("support_chat")}
-                  className="p-1 text-white hover:opacity-80"
+                  className="p-1 text-[var(--ax-text)] hover:opacity-80"
                   aria-label="الدعم"
                 >
                   <Headphones size={20} />
@@ -2201,27 +2221,27 @@ export default function Account() {
                     }}
                     className="w-[214px] h-[214px] rounded-full border border-[#D99B38]/40 flex flex-col items-center justify-center gap-2.5"
                   >
-                    <div dir="ltr" className="font-heading text-[32px] leading-none font-extrabold mono text-white">
+                    <div dir="ltr" className="font-heading text-[32px] leading-none font-extrabold mono text-[var(--ax-text)]">
                       {speedTesting ? "..." : speedText}
                     </div>
-                    <div className="text-xs text-[#9AA4B8] font-semibold">سرعة التنزيل</div>
+                    <div className="text-xs text-[var(--ax-text2)] font-semibold">سرعة التنزيل</div>
                     <button
                       type="button"
                       disabled={speedTesting}
                       onClick={runNetworkSpeedTest}
-                      className="mt-1 px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-bold text-white inline-flex items-center gap-1.5 transition"
+                      className="mt-1 px-4 py-1.5 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-xs font-bold text-[var(--ax-text)] inline-flex items-center gap-1.5 transition"
                     >
                       {speedTesting && <RefreshCw size={12} className="animate-spin" />}
                       <span>اختبار السرعة</span>
                     </button>
                   </div>
 
-                  <div className="text-sm font-bold text-[#CBD5E1]">{speedStatusLabel}</div>
+                  <div className="text-sm font-bold text-[var(--ax-text2)]">{speedStatusLabel}</div>
 
                   <button
                     type="button"
                     onClick={() => setActiveSheet("network_solutions")}
-                    className="px-6 py-2 rounded-full bg-white text-[#0B0D12] font-heading font-extrabold text-xs inline-flex items-center gap-1.5 hover:opacity-90 transition"
+                    className="px-6 py-2 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-heading font-extrabold text-xs inline-flex items-center gap-1.5 hover:opacity-90 transition"
                   >
                     <Search size={14} />
                     <span>عرض الحلول</span>
@@ -2230,7 +2250,7 @@ export default function Account() {
 
                 {/* Server Switcher */}
                 <div className="space-y-2.5">
-                  <div className="text-xs text-[#7F889B] font-bold px-1">تبديل الخادم</div>
+                  <div className="text-xs text-[var(--ax-text3)] font-bold px-1">تبديل الخادم</div>
 
                   <button
                     type="button"
@@ -2243,7 +2263,7 @@ export default function Account() {
                       }
                       toast.success("تم تفعيل الاختيار التلقائي لأسرع خادم");
                     }}
-                    className="w-full rounded-2xl bg-[#141720] hover:bg-[#1A1F2B] border border-white/[0.05] px-4 py-4 flex items-center justify-between transition text-sm font-bold"
+                    className="w-full rounded-2xl bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] px-4 py-4 flex items-center justify-between transition text-sm font-bold"
                   >
                     <span>الاختيار التلقائي : الخادم 1</span>
                     {selectedServer === "auto" && <Check size={17} className="text-white" />}
@@ -2265,7 +2285,7 @@ export default function Account() {
                           }
                           toast.success(`تم التبديل إلى الخادم ${idx + 1}`);
                         }}
-                        className="w-full rounded-2xl bg-[#141720] hover:bg-[#1A1F2B] border border-white/[0.05] px-4 py-4 flex items-center justify-between transition text-sm font-bold"
+                        className="w-full rounded-2xl bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] px-4 py-4 flex items-center justify-between transition text-sm font-bold"
                       >
                         <div className="flex items-center gap-2.5">
                           <span
@@ -2274,7 +2294,7 @@ export default function Account() {
                             }`}
                           />
                           <span>الخادم {idx + 1}</span>
-                          <span dir="ltr" className="mono text-xs text-[#CBD5E1] font-semibold">
+                          <span dir="ltr" className="mono text-xs text-[var(--ax-text2)] font-semibold">
                             {ms}ms
                           </span>
                         </div>
@@ -2286,14 +2306,14 @@ export default function Account() {
 
                 {/* Network Switch */}
                 <div className="space-y-2.5">
-                  <div className="text-xs text-[#7F889B] font-bold px-1">تبديل الشبكة</div>
+                  <div className="text-xs text-[var(--ax-text3)] font-bold px-1">تبديل الشبكة</div>
                   <button
                     type="button"
                     onClick={runNetworkSpeedTest}
-                    className="w-full rounded-2xl bg-[#141720] hover:bg-[#1A1F2B] border border-white/[0.05] px-4 py-4 flex items-center justify-between transition text-sm font-bold"
+                    className="w-full rounded-2xl bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] px-4 py-4 flex items-center justify-between transition text-sm font-bold"
                   >
                     <span>تبديل شبكة الهاتف</span>
-                    <span className="inline-flex items-center gap-1 text-xs text-[#9AA4B8]">
+                    <span className="inline-flex items-center gap-1 text-xs text-[var(--ax-text2)]">
                       <span>تبديل</span>
                       <ChevronLeft size={14} />
                     </span>
@@ -2303,24 +2323,24 @@ export default function Account() {
                 {/* Device Metadata Rows (Exact 1000148276.jpg) */}
                 <div className="space-y-3.5 px-1 pt-2 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-[#7F889B] font-semibold">اللغة</span>
-                    <span dir="ltr" className="mono text-[#CBD5E1] font-semibold">{networkInfo.locale}</span>
+                    <span className="text-[var(--ax-text3)] font-semibold">اللغة</span>
+                    <span dir="ltr" className="mono text-[var(--ax-text2)] font-semibold">{networkInfo.locale}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[#7F889B] font-semibold">المنصة</span>
-                    <span dir="ltr" className="mono text-[#CBD5E1] font-semibold">{networkInfo.platform}</span>
+                    <span className="text-[var(--ax-text3)] font-semibold">المنصة</span>
+                    <span dir="ltr" className="mono text-[var(--ax-text2)] font-semibold">{networkInfo.platform}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[#7F889B] font-semibold">معلومات الجهاز</span>
-                    <span dir="ltr" className="mono text-[#CBD5E1] font-semibold">{networkInfo.model}</span>
+                    <span className="text-[var(--ax-text3)] font-semibold">معلومات الجهاز</span>
+                    <span dir="ltr" className="mono text-[var(--ax-text2)] font-semibold">{networkInfo.model}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[#7F889B] font-semibold">موقع تسجيل الدخول</span>
-                    <span dir="ltr" className="mono text-[#CBD5E1] font-semibold">{networkInfo.region}</span>
+                    <span className="text-[var(--ax-text3)] font-semibold">موقع تسجيل الدخول</span>
+                    <span dir="ltr" className="mono text-[var(--ax-text2)] font-semibold">{networkInfo.region}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[#7F889B] font-semibold">عنوان IP</span>
-                    <span dir="ltr" className="mono text-[#CBD5E1] font-semibold">{networkInfo.ip}</span>
+                    <span className="text-[var(--ax-text3)] font-semibold">عنوان IP</span>
+                    <span dir="ltr" className="mono text-[var(--ax-text2)] font-semibold">{networkInfo.ip}</span>
                   </div>
                 </div>
               </div>
@@ -2340,17 +2360,17 @@ export default function Account() {
           <div
             dir="rtl"
             style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1020] bg-[#0B0D12] text-white flex flex-col"
+            className="fixed inset-0 z-[1020] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
             data-testid="account-support-chat-page"
           >
             <div className="max-w-[560px] w-full mx-auto flex flex-col h-full">
               {/* Top Support Chat Header */}
-              <div className="px-4 py-3 border-b border-white/[0.07] bg-[#10141F] flex items-center justify-between gap-3 shrink-0">
+              <div className="px-4 py-3 border-b border-[var(--ax-border)] bg-[var(--ax-s1)] flex items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
                     onClick={() => setSubPage(null)}
-                    className="p-1 text-white hover:opacity-80"
+                    className="p-1 text-[var(--ax-text)] hover:opacity-80"
                     aria-label="رجوع"
                   >
                     <ChevronRight size={24} />
@@ -2362,7 +2382,7 @@ export default function Account() {
                     <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#16C784] border-2 border-[#10141F]" />
                   </div>
                   <div className="min-w-0">
-                    <div className="font-heading text-[15px] font-extrabold text-white truncate">
+                    <div className="font-heading text-[15px] font-extrabold text-[var(--ax-text)] truncate">
                       دعم AuraX المباشر
                     </div>
                     <div className="text-[11px] text-[#16C784] font-semibold">
@@ -2374,7 +2394,7 @@ export default function Account() {
                 <button
                   type="button"
                   onClick={() => loadSupportMessages(false)}
-                  className="p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-[#9AA4B8] hover:text-white transition"
+                  className="p-2 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-[var(--ax-text2)] hover:text-[var(--ax-text)] transition"
                   aria-label="تحديث المحادثة"
                 >
                   <RefreshCw size={16} className={supportLoading ? "animate-spin" : ""} />
@@ -2382,37 +2402,37 @@ export default function Account() {
               </div>
 
               {/* Chat Thread */}
-              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-[#080A10]">
+              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-[var(--ax-bg)]">
                 {/* Welcome Message from AuraX Support */}
                 <div className="flex justify-end">
-                  <div className="max-w-[85%] rounded-2xl rounded-tl-sm bg-[#141926] border border-white/[0.08] p-3.5 space-y-2 text-xs leading-relaxed">
+                  <div className="max-w-[85%] rounded-2xl rounded-tl-sm bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 space-y-2 text-xs leading-relaxed">
                     <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--ax-amber)]">
                       <Headphones size={13} />
                       <span>دعم AuraX</span>
                     </div>
-                    <p className="text-[#E2E8F0]">
+                    <p className="text-[var(--ax-text)]">
                       مرحباً بك {user ? `يا ${displayName}` : ""} في خدمة عملاء منصة{" "}
-                      <strong className="text-white">AuraX</strong>! اكتب رسالتك أو استفسارك هنا وستصل مباشرةً لفريق الإدارة وسنرد عليك في أسرع وقت.
+                      <strong className="text-[var(--ax-text)]">AuraX</strong>! اكتب رسالتك أو استفسارك هنا وستصل مباشرةً لفريق الإدارة وسنرد عليك في أسرع وقت.
                     </p>
                   </div>
                 </div>
 
                 {!user ? (
-                  <div className="rounded-2xl bg-[#141720] border border-white/[0.07] p-5 text-center space-y-3">
-                    <div className="text-sm font-extrabold text-white">يرجى تسجيل الدخول لبدء المحادثة</div>
+                  <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5 text-center space-y-3">
+                    <div className="text-sm font-extrabold text-[var(--ax-text)]">يرجى تسجيل الدخول لبدء المحادثة</div>
                     <button
                       type="button"
                       onClick={() => {
                         setSubPage(null);
                         nav("/login");
                       }}
-                      className="px-6 py-2.5 rounded-full bg-white text-[#0B0D12] font-extrabold text-xs"
+                      className="px-6 py-2.5 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-xs"
                     >
                       تسجيل الدخول الآن
                     </button>
                   </div>
                 ) : supportLoading && supportMsgs.length === 0 ? (
-                  <div className="py-10 text-center text-xs text-[#7F889B]">جارٍ تحميل المحادثة...</div>
+                  <div className="py-10 text-center text-xs text-[var(--ax-text3)]">جارٍ تحميل المحادثة...</div>
                 ) : (
                   supportMsgs.map((m) => {
                     const isMine = m.sender_role === "user";
@@ -2425,7 +2445,7 @@ export default function Account() {
                           className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed space-y-1 ${
                             isMine
                               ? "bg-[#2563EB] text-white rounded-tr-sm"
-                              : "bg-[#141926] border border-[#F5B942]/30 text-[#F1F5F9] rounded-tl-sm"
+                              : "bg-[var(--ax-s1)] border border-[#F5B942]/30 text-[var(--ax-text)] rounded-tl-sm"
                           }`}
                         >
                           {!isMine && (
@@ -2437,7 +2457,7 @@ export default function Account() {
                           <div
                             dir="ltr"
                             className={`text-[10px] mono text-left ${
-                              isMine ? "text-white/75" : "text-[#7F889B]"
+                              isMine ? "text-white/75" : "text-[var(--ax-text3)]"
                             }`}
                           >
                             {formatChatTime(m.created_at)}
@@ -2452,14 +2472,14 @@ export default function Account() {
 
               {/* Quick Suggestions */}
               {user && (
-                <div className="px-3.5 pt-2 pb-1 bg-[#0E121B] border-t border-white/[0.06] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                <div className="px-3.5 pt-2 pb-1 bg-[var(--ax-s1)] border-t border-[var(--ax-border)] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
                   {SUPPORT_QUICK_CHIPS.map((chip) => (
                     <button
                       key={chip}
                       type="button"
                       disabled={supportSending}
                       onClick={() => handleSendSupportMessage(null, chip)}
-                      className="shrink-0 px-3 py-1.5 rounded-full bg-[#161B28] hover:bg-[#1E2536] border border-white/[0.08] text-[11px] font-bold text-[#CBD5E1] transition"
+                      className="shrink-0 px-3 py-1.5 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[11px] font-bold text-[var(--ax-text2)] transition"
                     >
                       {chip}
                     </button>
@@ -2471,20 +2491,20 @@ export default function Account() {
               {user && (
                 <form
                   onSubmit={(e) => handleSendSupportMessage(e)}
-                  className="px-3.5 pt-2 pb-[calc(14px+env(safe-area-inset-bottom))] bg-[#0E121B] flex items-center gap-2 shrink-0"
+                  className="px-3.5 pt-2 pb-[calc(14px+env(safe-area-inset-bottom))] bg-[var(--ax-s1)] flex items-center gap-2 shrink-0"
                 >
                   <input
                     value={supportInput}
                     onChange={(e) => setSupportInput(e.target.value)}
                     placeholder="اكتب رسالتك لدعم AuraX..."
                     data-testid="support-chat-input"
-                    className="flex-1 h-11 rounded-full bg-[#161B28] border border-white/[0.08] focus:border-white/30 px-4 text-sm text-white placeholder:text-[#647087] outline-none"
+                    className="flex-1 h-11 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] focus:border-white/30 px-4 text-sm text-[var(--ax-text)] placeholder:text-[var(--ax-text3)] outline-none"
                   />
                   <button
                     type="submit"
                     disabled={supportSending || !supportInput.trim()}
                     data-testid="support-chat-send-btn"
-                    className="w-11 h-11 rounded-full bg-white text-[#0B0D12] flex items-center justify-center shrink-0 hover:opacity-90 disabled:opacity-40 transition"
+                    className="w-11 h-11 rounded-full bg-[#16C784] text-white flex items-center justify-center shrink-0 hover:opacity-90 disabled:opacity-40 transition"
                     aria-label="إرسال"
                   >
                     {supportSending ? (
@@ -2516,7 +2536,7 @@ export default function Account() {
             <div
               dir="rtl"
               style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-              className="fixed inset-0 z-[1010] bg-[#0B0D12] text-white flex flex-col"
+              className="fixed inset-0 z-[1010] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
               data-testid="account-security-page"
             >
               <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
@@ -2528,7 +2548,7 @@ export default function Account() {
                       setSecModal(null);
                       setSubPage(null);
                     }}
-                    className="p-1 text-white hover:opacity-80"
+                    className="p-1 text-[var(--ax-text)] hover:opacity-80"
                     aria-label="رجوع"
                   >
                     <ChevronRight size={24} />
@@ -2537,12 +2557,12 @@ export default function Account() {
                 </div>
 
                 <div className="flex-1 overflow-y-auto pb-[calc(32px+env(safe-area-inset-bottom))] space-y-4">
-                  <h2 className="font-heading text-2xl font-extrabold text-white">الأمن</h2>
+                  <h2 className="font-heading text-2xl font-extrabold text-[var(--ax-text)]">الأمن</h2>
 
                   {/* 2FA Header + 3-Bar Green Strength Indicator */}
                   <div className="space-y-1.5 pt-1">
                     <div className="flex items-center justify-between">
-                      <span className="font-heading text-[15px] font-extrabold text-white">
+                      <span className="font-heading text-[15px] font-extrabold text-[var(--ax-text)]">
                         المصادقة الثنائية (2FA)
                       </span>
                       <div className="flex items-center gap-1" dir="ltr">
@@ -2556,70 +2576,70 @@ export default function Account() {
                         ))}
                       </div>
                     </div>
-                    <p className="text-xs text-[#7F889B]">
+                    <p className="text-xs text-[var(--ax-text3)]">
                       لحماية حسابك، نوصيك بتمكين مصادقة ذو عاملين واحد على الأقل.
                     </p>
                   </div>
 
                   {/* Security Card Group 1: 2FA Methods (Exact 1000148286.jpg) */}
-                  <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
+                  <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70 overflow-hidden text-sm font-bold">
                     <button
                       type="button"
                       onClick={() => setSecModal("passkey")}
-                      className="w-full px-4 py-4 flex items-center justify-between gap-2 hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between gap-2 hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span className="flex items-center gap-3">
-                        <KeyRound size={18} className="text-white shrink-0" />
+                        <KeyRound size={18} className="text-[var(--ax-text)] shrink-0" />
                         <span>مفتاح المرور</span>
                       </span>
                       <span className="flex items-center gap-2 shrink-0">
                         {secPrefs.passkey && (
-                          <span className="w-4 h-4 rounded-full bg-white text-[#0B0D12] flex items-center justify-center">
+                          <span className="w-4 h-4 rounded-full bg-[#16C784] text-white flex items-center justify-center">
                             <Check size={11} strokeWidth={3.2} />
                           </span>
                         )}
                         <span className="px-2 py-0.5 rounded bg-[#1D4ED8]/25 text-[#60A5FA] text-[10.5px] font-bold">
                           موصى به
                         </span>
-                        <ChevronLeft size={15} className="text-[#7F889B]" />
+                        <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
                       </span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setSecModal("gauth")}
-                      className="w-full px-4 py-4 flex items-center justify-between gap-2 hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between gap-2 hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span className="flex items-center gap-3">
-                        <Asterisk size={19} className="text-white shrink-0" strokeWidth={2.5} />
+                        <Asterisk size={19} className="text-[var(--ax-text)] shrink-0" strokeWidth={2.5} />
                         <span>أداة Google Authenticator</span>
                       </span>
                       <span className="flex items-center gap-2 shrink-0">
                         {secPrefs.googleAuth && (
-                          <span className="w-4 h-4 rounded-full bg-white text-[#0B0D12] flex items-center justify-center">
+                          <span className="w-4 h-4 rounded-full bg-[#16C784] text-white flex items-center justify-center">
                             <Check size={11} strokeWidth={3.2} />
                           </span>
                         )}
-                        <ChevronLeft size={15} className="text-[#7F889B]" />
+                        <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
                       </span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setSecModal("email")}
-                      className="w-full px-4 py-4 flex items-center justify-between gap-2 hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between gap-2 hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span className="flex items-center gap-3">
-                        <Mail size={18} className="text-white shrink-0" />
+                        <Mail size={18} className="text-[var(--ax-text)] shrink-0" />
                         <span>البريد الإلكتروني</span>
                       </span>
                       <span className="flex items-center gap-2 shrink-0">
                         {user?.email && (
-                          <span className="w-4 h-4 rounded-full bg-white text-[#0B0D12] flex items-center justify-center">
+                          <span className="w-4 h-4 rounded-full bg-[#16C784] text-white flex items-center justify-center">
                             <Check size={11} strokeWidth={3.2} />
                           </span>
                         )}
-                        <ChevronLeft size={15} className="text-[#7F889B]" />
+                        <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
                       </span>
                     </button>
 
@@ -2629,35 +2649,35 @@ export default function Account() {
                         setSecInputA(secPrefs.phone || "");
                         setSecModal("phone");
                       }}
-                      className="w-full px-4 py-4 flex items-center justify-between gap-2 hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between gap-2 hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span className="flex items-center gap-3">
-                        <Smartphone size={18} className="text-white shrink-0" />
+                        <Smartphone size={18} className="text-[var(--ax-text)] shrink-0" />
                         <span>رقم الهاتف</span>
                       </span>
                       <span className="flex items-center gap-2 shrink-0">
                         {secPrefs.phone && (
-                          <span className="w-4 h-4 rounded-full bg-white text-[#0B0D12] flex items-center justify-center">
+                          <span className="w-4 h-4 rounded-full bg-[#16C784] text-white flex items-center justify-center">
                             <Check size={11} strokeWidth={3.2} />
                           </span>
                         )}
-                        <ChevronLeft size={15} className="text-[#7F889B]" />
+                        <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
                       </span>
                     </button>
                   </div>
 
                   {/* Security Card Group 2: 12 Items Exact Order (1000148286.jpg & 1000148288.jpg) */}
-                  <div className="rounded-2xl bg-[#141720] border border-white/[0.05] divide-y divide-white/[0.04] overflow-hidden text-sm font-bold">
+                  <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70 overflow-hidden text-sm font-bold">
                     <button
                       type="button"
                       onClick={() => {
                         setSecInputA(secPrefs.antiPhishing || "");
                         setSecModal("phishing");
                       }}
-                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span>رمز مكافحة التصيد الاحتيالي</span>
-                      <span className="inline-flex items-center gap-1.5 text-xs text-[#7F889B] font-semibold">
+                      <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ax-text3)] font-semibold">
                         <span>{secPrefs.antiPhishing ? "مرتبط" : "غير مرتبط"}</span>
                         <ChevronLeft size={15} />
                       </span>
@@ -2670,10 +2690,10 @@ export default function Account() {
                         setSecInputB("");
                         setSecModal("password");
                       }}
-                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span>كلمة السر</span>
-                      <span className="inline-flex items-center gap-1.5 text-xs text-[#7F889B] font-semibold">
+                      <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ax-text3)] font-semibold">
                         <span>تغيير</span>
                         <ChevronLeft size={15} />
                       </span>
@@ -2682,10 +2702,10 @@ export default function Account() {
                     <button
                       type="button"
                       onClick={() => setSecModal("biometric")}
-                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span>القياسات البيومترية</span>
-                      <ChevronLeft size={15} className="text-[#7F889B]" />
+                      <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
                     </button>
 
                     <div className="px-4 py-3.5 flex items-center justify-between">
@@ -2700,7 +2720,7 @@ export default function Account() {
                         }}
                         aria-label="تبديل معرف البصمة"
                         className={`w-12 h-7 rounded-full transition flex items-center px-1 ${
-                          secPrefs.fingerprint ? "bg-[#16C784] justify-start" : "bg-[#2C313E] justify-end"
+                          secPrefs.fingerprint ? "bg-[#16C784] justify-start" : "bg-[var(--ax-s3)] justify-end"
                         }`}
                       >
                         <span className="w-5 h-5 rounded-full bg-white shadow" />
@@ -2713,10 +2733,10 @@ export default function Account() {
                         setSecInputA(secPrefs.gesturePin || "");
                         setSecModal("gesture");
                       }}
-                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span>كلمة السر الإيماءة</span>
-                      <span className="inline-flex items-center gap-1.5 text-xs text-[#7F889B] font-semibold">
+                      <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ax-text3)] font-semibold">
                         <span>{secPrefs.gestureEnabled ? "مفعّل" : "إيقاف"}</span>
                         <ChevronLeft size={15} />
                       </span>
@@ -2725,60 +2745,60 @@ export default function Account() {
                     <button
                       type="button"
                       onClick={() => setSecModal("login_history")}
-                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span>سجل تسجيل الدخول الأخير</span>
-                      <ChevronLeft size={15} className="text-[#7F889B]" />
+                      <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setSecModal("devices")}
-                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span>إدارة الجهاز</span>
-                      <ChevronLeft size={15} className="text-[#7F889B]" />
+                      <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setSecModal("third_party")}
-                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span>تسجيل الدخول إلى حساب الطرف الثالث</span>
-                      <ChevronLeft size={15} className="text-[#7F889B]" />
+                      <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setSecModal("account_mgmt")}
-                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span>إدارة الحساب</span>
-                      <ChevronLeft size={15} className="text-[#7F889B]" />
+                      <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setSecModal("payment")}
-                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span>إعدادات الدفع</span>
-                      <ChevronLeft size={15} className="text-[#7F889B]" />
+                      <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setSecModal("asset_sec")}
-                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-white/[0.03] transition"
+                      className="w-full px-4 py-4 flex items-center justify-between hover:bg-[var(--ax-s2)]/70 transition"
                     >
                       <span>إعدادات أمان الأصول</span>
-                      <ChevronLeft size={15} className="text-[#7F889B]" />
+                      <ChevronLeft size={15} className="text-[var(--ax-text3)]" />
                     </button>
 
                     <div className="px-4 py-4 flex items-center justify-between">
                       <span>وقت التسجيل</span>
-                      <span dir="ltr" className="mono text-xs text-[#7F889B] font-semibold">
+                      <span dir="ltr" className="mono text-xs text-[var(--ax-text3)] font-semibold">
                         {formatRegDateTime(user?.created_at)}
                       </span>
                     </div>
@@ -2796,14 +2816,14 @@ export default function Account() {
                 <div
                   onClick={(e) => e.stopPropagation()}
                   dir="rtl"
-                  className="w-full max-w-[560px] rounded-t-3xl sm:rounded-3xl bg-[#11151E] border-t sm:border border-white/10 px-5 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-4 text-white"
+                  className="w-full max-w-[560px] rounded-t-3xl sm:rounded-3xl bg-[var(--ax-s1)] border-t sm:border border-[var(--ax-border)] px-5 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-4 text-white"
                 >
-                  <div className="w-10 h-1 rounded-full bg-white/20 mx-auto" />
+                  <div className="w-10 h-1 rounded-full bg-[var(--ax-border)] mx-auto" />
 
                   {secModal === "passkey" && (
                     <div className="space-y-3.5">
                       <h3 className="font-heading text-lg font-extrabold">مفتاح المرور (Passkey)</h3>
-                      <p className="text-xs text-[#9AA4B8] leading-relaxed">
+                      <p className="text-xs text-[var(--ax-text2)] leading-relaxed">
                         استخدم مفتاح المرور لتأمين تسجيل الدخول وعمليات السحب عبر بصمة الجهاز أو الوجه بدون كلمة مرور.
                       </p>
                       <button
@@ -2814,7 +2834,7 @@ export default function Account() {
                           toast.success(next ? "تم تفعيل مفتاح المرور بنجاح" : "تم تعطيل مفتاح المرور");
                           setSecModal(null);
                         }}
-                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                       >
                         {secPrefs.passkey ? "تعطيل مفتاح المرور" : "تفعيل مفتاح المرور"}
                       </button>
@@ -2824,8 +2844,8 @@ export default function Account() {
                   {secModal === "gauth" && (
                     <div className="space-y-3.5">
                       <h3 className="font-heading text-lg font-extrabold">أداة Google Authenticator</h3>
-                      <div className="rounded-xl bg-[#1A1F2B] p-3.5 text-xs space-y-2">
-                        <div className="text-[#9AA4B8]">المفتاح السري لحسابك (UID: {userUid})</div>
+                      <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 text-xs space-y-2">
+                        <div className="text-[var(--ax-text2)]">المفتاح السري لحسابك (UID: {userUid})</div>
                         <div className="flex items-center justify-between gap-2">
                           <span dir="ltr" className="mono font-extrabold text-[var(--ax-amber)]">
                             AURAX{userUid.slice(0, 4)}GA2FA
@@ -2833,7 +2853,7 @@ export default function Account() {
                           <button
                             type="button"
                             onClick={() => copyText(`AURAX${userUid.slice(0, 4)}GA2FA`, "تم نسخ مفتاح المصادقة")}
-                            className="px-3 py-1 rounded-full bg-white text-[#0B0D12] text-[11px] font-bold"
+                            className="px-3 py-1 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] text-[11px] font-bold"
                           >
                             نسخ
                           </button>
@@ -2847,7 +2867,7 @@ export default function Account() {
                           toast.success(next ? "تم ربط أداة Google Authenticator" : "تم إلغاء الربط");
                           setSecModal(null);
                         }}
-                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                       >
                         {secPrefs.googleAuth ? "إلغاء الربط" : "تفعيل وربط الأداة"}
                       </button>
@@ -2857,14 +2877,14 @@ export default function Account() {
                   {secModal === "email" && (
                     <div className="space-y-3.5">
                       <h3 className="font-heading text-lg font-extrabold">البريد الإلكتروني</h3>
-                      <div className="rounded-xl bg-[#1A1F2B] p-4 flex items-center justify-between text-xs">
-                        <span className="text-[#9AA4B8]">البريد المرتبط</span>
-                        <span dir="ltr" className="mono font-bold text-white">{user?.email || "—"}</span>
+                      <div className="rounded-xl bg-[var(--ax-s2)] p-4 flex items-center justify-between text-xs">
+                        <span className="text-[var(--ax-text2)]">البريد المرتبط</span>
+                        <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">{user?.email || "—"}</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => setSecModal(null)}
-                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                       >
                         تم
                       </button>
@@ -2879,7 +2899,7 @@ export default function Account() {
                         value={secInputA}
                         onChange={(e) => setSecInputA(e.target.value)}
                         placeholder="+966 5X XXX XXXX"
-                        className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 px-3.5 text-sm mono text-white outline-none text-right"
+                        className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3.5 text-sm mono text-[var(--ax-text)] outline-none text-right"
                       />
                       <button
                         type="button"
@@ -2888,7 +2908,7 @@ export default function Account() {
                           toast.success(secInputA.trim() ? "تم ربط رقم الهاتف بنجاح" : "تم إزالة رقم الهاتف");
                           setSecModal(null);
                         }}
-                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                       >
                         حفظ رقم الهاتف
                       </button>
@@ -2898,14 +2918,14 @@ export default function Account() {
                   {secModal === "phishing" && (
                     <div className="space-y-3.5">
                       <h3 className="font-heading text-lg font-extrabold">رمز مكافحة التصيد الاحتيالي</h3>
-                      <p className="text-xs text-[#9AA4B8]">
+                      <p className="text-xs text-[var(--ax-text2)]">
                         أدخل كلمة أو رمزاً خاصاً سيظهر في رسائل AuraX الرسمية للتأكد من أصالتها.
                       </p>
                       <input
                         value={secInputA}
                         onChange={(e) => setSecInputA(e.target.value)}
                         placeholder="مثال: AuraX-Safe-77"
-                        className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 px-3.5 text-sm text-white outline-none"
+                        className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3.5 text-sm text-[var(--ax-text)] outline-none"
                       />
                       <button
                         type="button"
@@ -2914,7 +2934,7 @@ export default function Account() {
                           toast.success(secInputA.trim() ? "تم ربط رمز مكافحة التصيد الاحتيالي" : "تم إزالة الرمز");
                           setSecModal(null);
                         }}
-                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                       >
                         حفظ الرمز
                       </button>
@@ -2929,14 +2949,14 @@ export default function Account() {
                         value={secInputA}
                         onChange={(e) => setSecInputA(e.target.value)}
                         placeholder="كلمة السر الجديدة (6 أحرف على الأقل)"
-                        className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 px-3.5 text-sm text-white outline-none"
+                        className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3.5 text-sm text-[var(--ax-text)] outline-none"
                       />
                       <input
                         type="password"
                         value={secInputB}
                         onChange={(e) => setSecInputB(e.target.value)}
                         placeholder="تأكيد كلمة السر الجديدة"
-                        className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 px-3.5 text-sm text-white outline-none"
+                        className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3.5 text-sm text-[var(--ax-text)] outline-none"
                       />
                       <button
                         type="button"
@@ -2952,7 +2972,7 @@ export default function Account() {
                           toast.success("تم إرسال طلب تحديث كلمة السر بنجاح");
                           setSecModal(null);
                         }}
-                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                       >
                         تحديث كلمة السر
                       </button>
@@ -2962,7 +2982,7 @@ export default function Account() {
                   {secModal === "biometric" && (
                     <div className="space-y-3.5">
                       <h3 className="font-heading text-lg font-extrabold">القياسات البيومترية</h3>
-                      <div className="rounded-xl bg-[#1A1F2B] p-4 flex items-center justify-between text-xs">
+                      <div className="rounded-xl bg-[var(--ax-s2)] p-4 flex items-center justify-between text-xs">
                         <span className="font-bold">تفعيل التحقق بالوجه / البصمة عند السحب</span>
                         <button
                           type="button"
@@ -2972,7 +2992,7 @@ export default function Account() {
                             toast.success(next ? "تم تفعيل القياسات البيومترية" : "تم الإيقاف");
                           }}
                           className={`w-11 h-6 rounded-full transition flex items-center px-0.5 ${
-                            secPrefs.biometric ? "bg-[#16C784] justify-start" : "bg-white/20 justify-end"
+                            secPrefs.biometric ? "bg-[#16C784] justify-start" : "bg-[var(--ax-border)] justify-end"
                           }`}
                         >
                           <span className="w-5 h-5 rounded-full bg-white shadow" />
@@ -2990,7 +3010,7 @@ export default function Account() {
                         value={secInputA}
                         onChange={(e) => setSecInputA(e.target.value)}
                         placeholder="أدخل رمز قفل سريع (4-6 أرقام)"
-                        className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 px-3.5 text-sm mono text-white outline-none"
+                        className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3.5 text-sm mono text-[var(--ax-text)] outline-none"
                       />
                       <div className="grid grid-cols-2 gap-2.5">
                         <button
@@ -3000,7 +3020,7 @@ export default function Account() {
                             toast.success("تم إيقاف كلمة السر الإيماءة");
                             setSecModal(null);
                           }}
-                          className="h-11 rounded-full bg-[#1C212C] text-white font-bold text-xs"
+                          className="h-11 rounded-full bg-[var(--ax-s2)] text-[var(--ax-text)] font-bold text-xs"
                         >
                           إيقاف
                         </button>
@@ -3015,7 +3035,7 @@ export default function Account() {
                             toast.success("تم تفعيل كلمة السر الإيماءة");
                             setSecModal(null);
                           }}
-                          className="h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-xs"
+                          className="h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-xs"
                         >
                           تفعيل
                         </button>
@@ -3026,12 +3046,12 @@ export default function Account() {
                   {secModal === "login_history" && (
                     <div className="space-y-3">
                       <h3 className="font-heading text-lg font-extrabold">سجل تسجيل الدخول الأخير</h3>
-                      <div className="rounded-xl bg-[#1A1F2B] p-3.5 space-y-1.5 text-xs">
+                      <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 space-y-1.5 text-xs">
                         <div className="flex justify-between font-bold">
                           <span>{networkInfo.model} ({networkInfo.platform})</span>
                           <span className="text-[#16C784]">نشط الآن</span>
                         </div>
-                        <div className="flex justify-between text-[#9AA4B8] mono text-[11px]">
+                        <div className="flex justify-between text-[var(--ax-text2)] mono text-[11px]">
                           <span>IP: {networkInfo.ip}</span>
                           <span dir="ltr">{formatRegDateTime(new Date().toISOString())}</span>
                         </div>
@@ -3042,10 +3062,10 @@ export default function Account() {
                   {secModal === "devices" && (
                     <div className="space-y-3">
                       <h3 className="font-heading text-lg font-extrabold">إدارة الجهاز</h3>
-                      <div className="rounded-xl bg-[#1A1F2B] p-3.5 flex items-center justify-between text-xs">
+                      <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 flex items-center justify-between text-xs">
                         <div>
-                          <div className="font-bold text-white">{networkInfo.model}</div>
-                          <div className="text-[#9AA4B8] text-[11px]">{networkInfo.platform} • الجهاز الحالي</div>
+                          <div className="font-bold text-[var(--ax-text)]">{networkInfo.model}</div>
+                          <div className="text-[var(--ax-text2)] text-[11px]">{networkInfo.platform} • الجهاز الحالي</div>
                         </div>
                         <span className="px-2.5 py-1 rounded-full bg-[#16C784]/15 text-[#16C784] text-[11px] font-bold">
                           موثوق
@@ -3057,7 +3077,7 @@ export default function Account() {
                   {secModal === "third_party" && (
                     <div className="space-y-3">
                       <h3 className="font-heading text-lg font-extrabold">حساب الطرف الثالث</h3>
-                      <div className="rounded-xl bg-[#1A1F2B] p-3.5 flex items-center justify-between text-xs">
+                      <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 flex items-center justify-between text-xs">
                         <span className="font-bold">حساب Google</span>
                         <span className="font-bold text-[#16C784]">
                           {user?.auth_provider === "google" ? "مرتبط ✓" : "متاح للربط"}
@@ -3069,13 +3089,13 @@ export default function Account() {
                   {secModal === "account_mgmt" && (
                     <div className="space-y-3">
                       <h3 className="font-heading text-lg font-extrabold">إدارة الحساب</h3>
-                      <div className="rounded-xl bg-[#1A1F2B] p-3.5 space-y-2 text-xs">
+                      <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 space-y-2 text-xs">
                         <div className="flex justify-between">
-                          <span className="text-[#9AA4B8]">معرّف المستخدم (UID)</span>
+                          <span className="text-[var(--ax-text2)]">معرّف المستخدم (UID)</span>
                           <span dir="ltr" className="mono font-extrabold text-[var(--ax-amber)]">{userUid}</span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-[#9AA4B8]">حالة الحساب</span>
+                          <span className="text-[var(--ax-text2)]">حالة الحساب</span>
                           <span className="font-bold text-[#16C784]">{user?.frozen ? "مجمّد" : "نشط"}</span>
                         </div>
                       </div>
@@ -3085,7 +3105,7 @@ export default function Account() {
                           setSecModal(null);
                           setSubPage("support_chat");
                         }}
-                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                       >
                         تواصل مع الدعم لإدارة الحساب
                       </button>
@@ -3095,7 +3115,7 @@ export default function Account() {
                   {secModal === "payment" && (
                     <div className="space-y-3">
                       <h3 className="font-heading text-lg font-extrabold">إعدادات الدفع</h3>
-                      <p className="text-xs text-[#9AA4B8]">
+                      <p className="text-xs text-[var(--ax-text2)]">
                         إدارة عناوين السحب الرقمية والتحويلات البنكية متاحة مباشرةً في صفحة الأصول.
                       </p>
                       <button
@@ -3105,7 +3125,7 @@ export default function Account() {
                           setSubPage(null);
                           nav("/wallet");
                         }}
-                        className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                        className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                       >
                         الذهاب إلى المحفظة والأصول
                       </button>
@@ -3115,7 +3135,7 @@ export default function Account() {
                   {secModal === "asset_sec" && (
                     <div className="space-y-3.5">
                       <h3 className="font-heading text-lg font-extrabold">إعدادات أمان الأصول</h3>
-                      <div className="rounded-xl bg-[#1A1F2B] p-4 flex items-center justify-between text-xs">
+                      <div className="rounded-xl bg-[var(--ax-s2)] p-4 flex items-center justify-between text-xs">
                         <span className="font-bold">تفعيل القائمة البيضاء لعناوين السحب</span>
                         <button
                           type="button"
@@ -3125,7 +3145,7 @@ export default function Account() {
                             toast.success(next ? "تم تفعيل القائمة البيضاء للسحب" : "تم الإيقاف");
                           }}
                           className={`w-11 h-6 rounded-full transition flex items-center px-0.5 ${
-                            secPrefs.withdrawWhitelist ? "bg-[#16C784] justify-start" : "bg-white/20 justify-end"
+                            secPrefs.withdrawWhitelist ? "bg-[#16C784] justify-start" : "bg-[var(--ax-border)] justify-end"
                           }`}
                         >
                           <span className="w-5 h-5 rounded-full bg-white shadow" />
@@ -3149,22 +3169,22 @@ export default function Account() {
             <div
               onClick={(e) => e.stopPropagation()}
               dir="rtl"
-              className="w-full max-w-[560px] rounded-t-3xl sm:rounded-3xl bg-[#11151E] border-t sm:border border-white/10 px-5 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-4 text-white max-h-[85vh] overflow-y-auto"
+              className="w-full max-w-[560px] rounded-t-3xl sm:rounded-3xl bg-[var(--ax-s1)] border-t sm:border border-[var(--ax-border)] px-5 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] space-y-4 text-[var(--ax-text)] max-h-[85vh] overflow-y-auto"
             >
-              <div className="w-10 h-1 rounded-full bg-white/20 mx-auto" />
+              <div className="w-10 h-1 rounded-full bg-[var(--ax-border)] mx-auto" />
 
               {/* SHEET: Profile & Nickname Edit */}
               {activeSheet === "profile" && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">تعديل الملف الشخصي</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
 
                   <div className="flex items-center gap-3.5">
-                    <div className="w-16 h-16 rounded-full overflow-hidden bg-[#1A1F2B] border border-white/15 flex items-center justify-center shrink-0">
+                    <div className="w-16 h-16 rounded-full overflow-hidden bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center shrink-0">
                       {avatarSrc ? (
                         <img src={avatarSrc} alt="Avatar" className="w-full h-full object-cover" />
                       ) : (
@@ -3184,7 +3204,7 @@ export default function Account() {
                       <button
                         type="button"
                         onClick={() => avatarInputRef.current?.click()}
-                        className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-bold inline-flex items-center gap-1.5"
+                        className="px-4 py-2 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] text-xs font-bold inline-flex items-center gap-1.5"
                       >
                         <Camera size={14} />
                         <span>تغيير الصورة الشخصية</span>
@@ -3193,19 +3213,19 @@ export default function Account() {
                   </div>
 
                   <label className="block space-y-1.5">
-                    <span className="text-xs text-[#9AA4B8] font-bold">الاسم المستعار</span>
+                    <span className="text-xs text-[var(--ax-text2)] font-bold">الاسم المستعار</span>
                     <input
                       value={nicknameDraft}
                       onChange={(e) => setNicknameDraft(e.target.value)}
                       placeholder="أدخل الاسم المستعار"
-                      className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 focus:border-white/30 px-3.5 text-sm text-white outline-none"
+                      className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] focus:border-white/30 px-3.5 text-sm text-[var(--ax-text)] outline-none"
                     />
                   </label>
 
                   <button
                     type="button"
                     onClick={handleSaveNickname}
-                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-heading font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-heading font-extrabold text-sm"
                   >
                     حفظ التغييرات
                   </button>
@@ -3217,21 +3237,21 @@ export default function Account() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">برنامج AuraX VVIP</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
-                  <div className="rounded-2xl bg-[#1A1F2B] p-4 space-y-2 text-xs">
+                  <div className="rounded-2xl bg-[var(--ax-s2)] p-4 space-y-2 text-xs">
                     <div className="flex justify-between">
-                      <span className="text-[#9AA4B8]">المستوى الحالي</span>
+                      <span className="text-[var(--ax-text2)]">المستوى الحالي</span>
                       <span className="font-extrabold text-[var(--ax-amber)]">{vvipStats.tier}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-[#9AA4B8]">نقاط التداول</span>
+                      <span className="text-[var(--ax-text2)]">نقاط التداول</span>
                       <span dir="ltr" className="mono font-extrabold">{vvipStats.points} نقطة</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-[#9AA4B8]">رسوم صانع السوق (Maker)</span>
+                      <span className="text-[var(--ax-text2)]">رسوم صانع السوق (Maker)</span>
                       <span dir="ltr" className="mono font-extrabold text-[#16C784]">0.00%</span>
                     </div>
                   </div>
@@ -3253,13 +3273,13 @@ export default function Account() {
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">مركز المكافآت</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
-                  <div className="rounded-2xl bg-[#1A1F2B] p-4 space-y-2 text-xs">
+                  <div className="rounded-2xl bg-[var(--ax-s2)] p-4 space-y-2 text-xs">
                     <div className="font-extrabold text-sm text-[var(--ax-amber)]">مكافأة الإيداع الأول</div>
-                    <p className="text-[#9AA4B8] leading-relaxed">
+                    <p className="text-[var(--ax-text2)] leading-relaxed">
                       أودع في محفظة AuraX وتداول العقود الآجلة لتحصل على خصم 50% على الرسوم ونقاط VVIP إضافية.
                     </p>
                   </div>
@@ -3269,7 +3289,7 @@ export default function Account() {
                       setActiveSheet(null);
                       nav("/wallet");
                     }}
-                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                   >
                     الذهاب إلى الأصول
                   </button>
@@ -3281,13 +3301,13 @@ export default function Account() {
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">مركز الأحداث</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
-                  <div className="rounded-2xl bg-[#1A1F2B] p-4 space-y-1.5 text-xs">
-                    <div className="font-extrabold text-sm text-white">تحدي تداول العقود الآجلة — جوائز $1M</div>
-                    <div className="text-[#9AA4B8]">تداول أزواج BTC/USDT وETH/USDT وSOL/USDT بصفر رسوم صانع.</div>
+                  <div className="rounded-2xl bg-[var(--ax-s2)] p-4 space-y-1.5 text-xs">
+                    <div className="font-extrabold text-sm text-[var(--ax-text)]">تحدي تداول العقود الآجلة — جوائز $1M</div>
+                    <div className="text-[var(--ax-text2)]">تداول أزواج BTC/USDT وETH/USDT وSOL/USDT بصفر رسوم صانع.</div>
                   </div>
                   <button
                     type="button"
@@ -3295,7 +3315,7 @@ export default function Account() {
                       setActiveSheet(null);
                       nav("/markets");
                     }}
-                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                   >
                     استعراض الأسواق
                   </button>
@@ -3307,21 +3327,21 @@ export default function Account() {
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">إعدادات الرسوم</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
-                  <div className="rounded-2xl bg-[#1A1F2B] p-4 space-y-2.5 text-xs">
+                  <div className="rounded-2xl bg-[var(--ax-s2)] p-4 space-y-2.5 text-xs">
                     <div className="flex justify-between">
-                      <span className="text-[#9AA4B8]">رسوم الفوري (Maker / Taker)</span>
+                      <span className="text-[var(--ax-text2)]">رسوم الفوري (Maker / Taker)</span>
                       <span dir="ltr" className="mono font-bold text-[#16C784]">0.00% / 0.05%</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-[#9AA4B8]">رسوم العقود الآجلة (Maker / Taker)</span>
+                      <span className="text-[var(--ax-text2)]">رسوم العقود الآجلة (Maker / Taker)</span>
                       <span dir="ltr" className="mono font-bold text-[#16C784]">0.00% / 0.02%</span>
                     </div>
-                    <div className="flex items-center justify-between pt-2 border-t border-white/10">
-                      <span className="font-bold text-white">خصم 50% على رسوم التداول</span>
+                    <div className="flex items-center justify-between pt-2 border-t border-[var(--ax-border)]">
+                      <span className="font-bold text-[var(--ax-text)]">خصم 50% على رسوم التداول</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -3329,7 +3349,7 @@ export default function Account() {
                           toast.success("تم تحديث إعداد خصم الرسوم");
                         }}
                         className={`w-11 h-6 rounded-full transition flex items-center px-0.5 ${
-                          feeDiscountEnabled ? "bg-[#16C784] justify-start" : "bg-white/20 justify-end"
+                          feeDiscountEnabled ? "bg-[#16C784] justify-start" : "bg-[var(--ax-border)] justify-end"
                         }`}
                       >
                         <span className="w-5 h-5 rounded-full bg-white shadow" />
@@ -3344,7 +3364,7 @@ export default function Account() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">بطاقة AuraX</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
@@ -3358,7 +3378,7 @@ export default function Account() {
                     <div dir="ltr" className="mono text-base tracking-widest text-white/90 font-bold">
                       4532 •••• •••• {userUid.slice(-4)}
                     </div>
-                    <div className="flex items-center justify-between text-xs text-[#9AA4B8]">
+                    <div className="flex items-center justify-between text-xs text-[var(--ax-text2)]">
                       <span>{displayName}</span>
                       <span className="mono">VISA</span>
                     </div>
@@ -3369,7 +3389,7 @@ export default function Account() {
                       toast.info("سيتم إشعارك فور تفعيل بطاقة AuraX لمنطقتك");
                       setActiveSheet(null);
                     }}
-                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                   >
                     تسجيل الاهتمام بالبطاقة
                   </button>
@@ -3381,14 +3401,14 @@ export default function Account() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">برنامج الإحالة (40%)</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
 
-                  <div className="rounded-2xl bg-[#1A1F2B] p-4 space-y-3 text-xs">
+                  <div className="rounded-2xl bg-[var(--ax-s2)] p-4 space-y-3 text-xs">
                     <div className="flex items-center justify-between">
-                      <span className="text-[#9AA4B8]">رمز الإحالة الخاص بك</span>
+                      <span className="text-[var(--ax-text2)]">رمز الإحالة الخاص بك</span>
                       <button
                         type="button"
                         onClick={() => copyText(referralCode, "تم نسخ رمز الإحالة")}
@@ -3398,8 +3418,8 @@ export default function Account() {
                         <Copy size={14} />
                       </button>
                     </div>
-                    <div className="pt-2 border-t border-white/10 space-y-1.5">
-                      <div className="text-[#9AA4B8]">رابط الدعوة</div>
+                    <div className="pt-2 border-t border-[var(--ax-border)] space-y-1.5">
+                      <div className="text-[var(--ax-text2)]">رابط الدعوة</div>
                       <div dir="ltr" className="mono text-[11px] text-[#60A5FA] break-all">
                         {referralUrl}
                       </div>
@@ -3410,7 +3430,7 @@ export default function Account() {
                     <button
                       type="button"
                       onClick={() => copyText(referralUrl, "تم نسخ رابط الإحالة")}
-                      className="h-11 rounded-full bg-[#1C212C] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                      className="h-11 rounded-full bg-[var(--ax-s2)] text-[var(--ax-text)] font-bold text-xs inline-flex items-center justify-center gap-1.5"
                     >
                       <Copy size={14} />
                       <span>نسخ الرابط</span>
@@ -3428,7 +3448,7 @@ export default function Account() {
                         }
                         copyText(referralUrl, "تم نسخ رابط الإحالة للمشاركة");
                       }}
-                      className="h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-xs inline-flex items-center justify-center gap-1.5"
+                      className="h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-xs inline-flex items-center justify-center gap-1.5"
                     >
                       <Share2 size={14} />
                       <span>مشاركة الآن</span>
@@ -3442,11 +3462,11 @@ export default function Account() {
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">إعدادات الإشعارات</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
-                  <div className="rounded-2xl bg-[#1A1F2B] divide-y divide-white/[0.06] text-xs">
+                  <div className="rounded-2xl bg-[var(--ax-s2)] divide-y divide-[var(--ax-border)]/70 text-xs">
                     {[
                       { key: "push", label: "إشعارات الجوال الفورية (Push)" },
                       { key: "deposits", label: "تنبيهات الإيداع والسحب" },
@@ -3454,12 +3474,12 @@ export default function Account() {
                       { key: "security", label: "تنبيهات الأمن وتسجيل الدخول" },
                     ].map((row) => (
                       <div key={row.key} className="p-3.5 flex items-center justify-between">
-                        <span className="font-bold text-white">{row.label}</span>
+                        <span className="font-bold text-[var(--ax-text)]">{row.label}</span>
                         <button
                           type="button"
                           onClick={() => handleToggleNotifPref(row.key)}
                           className={`w-11 h-6 rounded-full transition flex items-center px-0.5 ${
-                            notifPrefs[row.key] ? "bg-[#16C784] justify-start" : "bg-white/20 justify-end"
+                            notifPrefs[row.key] ? "bg-[#16C784] justify-start" : "bg-[var(--ax-border)] justify-end"
                           }`}
                         >
                           <span className="w-5 h-5 rounded-full bg-white shadow" />
@@ -3475,12 +3495,12 @@ export default function Account() {
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">إدارة API</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
-                  <div className="rounded-2xl bg-[#1A1F2B] p-4 space-y-2 text-xs text-[#9AA4B8] leading-relaxed">
-                    <div className="font-bold text-white">مفاتيح التداول البرمجي (AuraX OpenAPI)</div>
+                  <div className="rounded-2xl bg-[var(--ax-s2)] p-4 space-y-2 text-xs text-[var(--ax-text2)] leading-relaxed">
+                    <div className="font-bold text-[var(--ax-text)]">مفاتيح التداول البرمجي (AuraX OpenAPI)</div>
                     <p>لا توجد مفاتيح API نشطة على حسابك حالياً. يمكنك التواصل مع الدعم لتفعيل صلاحية إنشاء مفاتيح التداول الآلي.</p>
                   </div>
                 </div>
@@ -3491,7 +3511,7 @@ export default function Account() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">قيم خدمات AuraX</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
@@ -3514,7 +3534,7 @@ export default function Account() {
                     value={serviceComment}
                     onChange={(e) => setServiceComment(e.target.value)}
                     placeholder="اكتب ملاحظاتك لتحسين تجربتك (اختياري)..."
-                    className="w-full rounded-xl bg-[#0B0D12] border border-white/10 p-3 text-xs text-white outline-none"
+                    className="w-full rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] p-3 text-xs text-[var(--ax-text)] outline-none"
                   />
                   <button
                     type="button"
@@ -3523,7 +3543,7 @@ export default function Account() {
                       setServiceComment("");
                       setActiveSheet(null);
                     }}
-                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                   >
                     إرسال التقييم
                   </button>
@@ -3535,7 +3555,7 @@ export default function Account() {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">مجتمع AuraX الرسمي</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
@@ -3548,7 +3568,7 @@ export default function Account() {
                       key={ch.name}
                       type="button"
                       onClick={() => copyText(ch.handle, `تم نسخ ${ch.handle}`)}
-                      className="w-full rounded-xl bg-[#1A1F2B] p-3.5 flex items-center justify-between text-xs font-bold"
+                      className="w-full rounded-xl bg-[var(--ax-s2)] p-3.5 flex items-center justify-between text-xs font-bold"
                     >
                       <span>{ch.name}</span>
                       <span dir="ltr" className="mono text-[#60A5FA]">{ch.handle}</span>
@@ -3562,7 +3582,7 @@ export default function Account() {
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">ماسح رمز QR / تسجيل الدخول</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
@@ -3570,7 +3590,7 @@ export default function Account() {
                     value={scanInput}
                     onChange={(e) => setScanInput(e.target.value)}
                     placeholder="الصق رابط الدعوة أو عنوان المحفظة..."
-                    className="w-full h-11 rounded-xl bg-[#0B0D12] border border-white/10 px-3.5 text-xs mono text-white outline-none"
+                    className="w-full h-11 rounded-xl bg-[var(--ax-bg)] border border-[var(--ax-border)] px-3.5 text-xs mono text-[var(--ax-text)] outline-none"
                   />
                   <button
                     type="button"
@@ -3582,7 +3602,7 @@ export default function Account() {
                       copyText(scanInput.trim(), "تم حفظ الرمز بنجاح");
                       setActiveSheet(null);
                     }}
-                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                   >
                     متابعة
                   </button>
@@ -3594,7 +3614,7 @@ export default function Account() {
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">أيقونة التطبيق</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
@@ -3615,7 +3635,7 @@ export default function Account() {
                             toast.success(`تم اختيار ${ic.name}`);
                           }}
                           className={`rounded-2xl p-3.5 border flex flex-col items-center gap-2 transition ${
-                            active ? "bg-[#1C2233] border-white/40" : "bg-[#141720] border-white/[0.06]"
+                            active ? "bg-[var(--ax-s2)] border-[var(--ax-amber)]" : "bg-[var(--ax-s1)] border-[var(--ax-border)]"
                           }`}
                         >
                           <span
@@ -3654,7 +3674,7 @@ export default function Account() {
                         toast.success(`تم ضبط سعر فتح الشموع: ${opt.label}`);
                         setActiveSheet(null);
                       }}
-                      className="w-full rounded-xl bg-[#1A1F2B] px-4 py-3.5 flex items-center justify-between text-xs font-bold"
+                      className="w-full rounded-xl bg-[var(--ax-s2)] px-4 py-3.5 flex items-center justify-between text-xs font-bold"
                     >
                       <span>{opt.label}</span>
                       {candleOpenMode === opt.id && <Check size={16} />}
@@ -3683,7 +3703,7 @@ export default function Account() {
                         toast.success("تم حفظ صيغة عرض القيمة");
                         setActiveSheet(null);
                       }}
-                      className="w-full rounded-xl bg-[#1A1F2B] px-4 py-3.5 flex items-center justify-between text-xs font-bold"
+                      className="w-full rounded-xl bg-[var(--ax-s2)] px-4 py-3.5 flex items-center justify-between text-xs font-bold"
                     >
                       <span>{opt.label}</span>
                       {valueFormatMode === opt.id && <Check size={16} />}
@@ -3713,7 +3733,7 @@ export default function Account() {
                         toast.success("تم تحديث وقت بدء تغيير السعر");
                         setActiveSheet(null);
                       }}
-                      className="w-full rounded-xl bg-[#1A1F2B] px-4 py-3.5 flex items-center justify-between text-xs font-bold"
+                      className="w-full rounded-xl bg-[var(--ax-s2)] px-4 py-3.5 flex items-center justify-between text-xs font-bold"
                     >
                       <span>{opt.label}</span>
                       {priceChangeBasis === opt.id && <Check size={16} />}
@@ -3727,20 +3747,20 @@ export default function Account() {
                 <div className="space-y-3.5">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">حلول تسريع الاتصال</h3>
-                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[#9AA4B8]">
+                    <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
-                  <div className="space-y-2.5 text-xs text-[#CBD5E1]">
-                    <div className="rounded-xl bg-[#1A1F2B] p-3.5 flex items-start gap-2.5">
+                  <div className="space-y-2.5 text-xs text-[var(--ax-text2)]">
+                    <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 flex items-start gap-2.5">
                       <Wifi size={16} className="text-[#60A5FA] shrink-0 mt-0.5" />
                       <span>بدّل بين شبكة Wi-Fi وبيانات الهاتف 4G/5G ثم أعد اختبار السرعة.</span>
                     </div>
-                    <div className="rounded-xl bg-[#1A1F2B] p-3.5 flex items-start gap-2.5">
+                    <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 flex items-start gap-2.5">
                       <Smartphone size={16} className="text-[#16C784] shrink-0 mt-0.5" />
                       <span>أبقِ خيار الخادم على «الاختيار التلقائي» للاتصال بأقرب خادم مستقر.</span>
                     </div>
-                    <div className="rounded-xl bg-[#1A1F2B] p-3.5 flex items-start gap-2.5">
+                    <div className="rounded-xl bg-[var(--ax-s2)] p-3.5 flex items-start gap-2.5">
                       <AlertCircle size={16} className="text-[var(--ax-amber)] shrink-0 mt-0.5" />
                       <span>تأكد من عدم وجود VPN بطيء يرفع زمن الاستجابة (Ping).</span>
                     </div>
@@ -3757,14 +3777,14 @@ export default function Account() {
                   <h3 className="font-heading text-xl font-extrabold">
                     Aura<span className="text-[var(--ax-amber)]">X</span> Exchange
                   </h3>
-                  <div className="text-xs text-[#9AA4B8] mono">الإصدار 7.4.1 (Build 2026)</div>
-                  <p className="text-xs text-[#CBD5E1] leading-relaxed">
+                  <div className="text-xs text-[var(--ax-text2)] mono">الإصدار 7.4.1 (Build 2026)</div>
+                  <p className="text-xs text-[var(--ax-text2)] leading-relaxed">
                     منصة تداول رقمية متقدمة للعقود الفورية والعقود الآجلة بسيولة فورية وحماية أصول متكاملة.
                   </p>
                   <button
                     type="button"
                     onClick={() => setActiveSheet(null)}
-                    className="w-full h-11 rounded-full bg-white text-[#0B0D12] font-extrabold text-sm"
+                    className="w-full h-11 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-extrabold text-sm"
                   >
                     حسناً
                   </button>

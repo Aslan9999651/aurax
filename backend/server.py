@@ -2151,12 +2151,16 @@ async def wallet_deposit_config(user: dict = Depends(get_current_user)):
         }
         for m in markets
     ]
+    sar_cfg = effective_sar_config(user, s)
     return {
         "networks": s.get("networks") or DEFAULT_NETWORKS,
         "wallet_addresses": merged_wallets,
         "sub_admin_wallet_addresses": sub_wallets,
         "user_wallet_addresses": user_wallets,
         "global_wallet_addresses": global_wallets,
+        "sar_bank_details": sar_cfg.get("sar_bank_details") or {},
+        "sar_message": sar_cfg.get("sar_message") or "",
+        "sar_fee_amount": sar_cfg.get("sar_fee_amount"),
         "coins": coins,
         "usd_to_sar_rate": await get_sar_rate(),
     }

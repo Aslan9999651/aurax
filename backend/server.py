@@ -889,9 +889,19 @@ def generate_referral_code(seed: str = "") -> str:
     return f"AX{base}{suffix}"[:10]
 
 
+async def generate_unique_uid() -> str:
+    for _ in range(25):
+        candidate = str(secrets.randbelow(90000000) + 10000000)
+        taken = await db_fetchrow("SELECT user_id FROM users WHERE uid = $1", candidate)
+        if not taken:
+            return candidate
+    return str(int(time.time() * 1000) % 90000000 + 10000000)
+
+
 async def ensure_user_referral_code(u: dict) -> dict:
     if not u:
         return u
+    patch = {}
     code = (u.get("referral_code") or "").strip().upper()
     if not code:
         for _ in range(10):
@@ -902,10 +912,21 @@ async def ensure_user_referral_code(u: dict) -> dict:
                 break
         if not code:
             code = f"AX{uuid.uuid4().hex[:7].upper()}"
-        await update_user_fields(u["user_id"], {"referral_code": code})
+        patch["referral_code"] = code
         u["referral_code"] = code
     else:
         u["referral_code"] = code
+
+    cur_uid = str(u.get("uid") or "").strip()
+    if not cur_uid or not cur_uid.isdigit() or len(cur_uid) < 8:
+        new_uid = await generate_unique_uid()
+        patch["uid"] = new_uid
+        u["uid"] = new_uid
+    else:
+        u["uid"] = cur_uid
+
+    if patch:
+        await update_user_fields(u["user_id"], patch)
     return u
 
 
@@ -953,6 +974,7 @@ def public_user(u: dict) -> dict:
 
     return {
         "user_id": u["user_id"],
+        "uid": u.get("uid") or "",
         "email": u["email"],
         "name": u.get("name", ""),
         "role": role,
@@ -1001,6 +1023,7 @@ async def get_user_by_id(user_id: str) -> Optional[dict]:
 
 
 USER_COLUMNS = {
+    "uid",
     "email",
     "name",
     "password_hash",
@@ -1323,6 +1346,14 @@ class SubAdminSarConfigIn(BaseModel):
 class BroadcastIn(BaseModel):
     ntype: str = "market"
     message: str
+
+
+class SupportMessageIn(BaseModel):
+    message: str
+
+
+class ProfileUpdateIn(BaseModel):
+    name: Optional[str] = None
 
 
 # ================================================================== DEFAULTS
@@ -1665,11 +1696,13 @@ async def register(body: RegisterIn):
     su = data.get("user") or {}
     if not existing:
         user_id = f"user_{uuid.uuid4().hex[:12]}"
+        own_uid = await generate_unique_uid()
         await db_execute(
-            "INSERT INTO users (user_id, email, name, password_hash, role, referral_code, referred_by, "
+            "INSERT INTO users (user_id, uid, email, name, password_hash, role, referral_code, referred_by, "
             "is_verified, frozen, balances, auth_provider, created_at) "
-            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
             user_id,
+            own_uid,
             email,
             body.name,
             None,
@@ -1762,12 +1795,14 @@ async def login(body: LoginIn):
         if deleted_row:
             raise HTTPException(status_code=403, detail="تم حذف هذا الحساب نهائياً من قبل الإدارة")
         user_id = f"user_{uuid.uuid4().hex[:12]}"
+        own_uid = await generate_unique_uid()
         name_val = ((su or {}).get("user_metadata") or {}).get("name", "")
         await db_execute(
-            "INSERT INTO users (user_id, email, name, password_hash, role, referral_code, "
+            "INSERT INTO users (user_id, uid, email, name, password_hash, role, referral_code, "
             "is_verified, frozen, balances, auth_provider, created_at) "
-            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
             user_id,
+            own_uid,
             email,
             name_val,
             None,
@@ -1805,12 +1840,14 @@ async def google_session(body: GoogleSessionIn):
         if deleted_row:
             raise HTTPException(status_code=403, detail="تم حذف هذا الحساب نهائياً من قبل الإدارة")
         user_id = f"user_{uuid.uuid4().hex[:12]}"
+        own_uid = await generate_unique_uid()
         full_name = meta.get("full_name", meta.get("name", ""))
         await db_execute(
-            "INSERT INTO users (user_id, email, name, picture, role, referral_code, referred_by, "
+            "INSERT INTO users (user_id, uid, email, name, picture, role, referral_code, referred_by, "
             "is_verified, frozen, balances, auth_provider, created_at) "
-            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
             user_id,
+            own_uid,
             email,
             full_name,
             meta.get("avatar_url", ""),
@@ -1849,6 +1886,19 @@ async def google_session(body: GoogleSessionIn):
 @api_router.get("/auth/me")
 async def me(user: dict = Depends(get_current_user)):
     u = await ensure_user_referral_code(user)
+    return public_user(u)
+
+
+@api_router.patch("/auth/profile")
+async def update_profile(body: ProfileUpdateIn, user: dict = Depends(get_current_user)):
+    patch = {}
+    if body.name is not None:
+        clean_name = body.name.strip()[:80]
+        if clean_name:
+            patch["name"] = clean_name
+    if patch:
+        await update_user_fields(user["user_id"], patch)
+    u = await ensure_user_referral_code(await get_user_by_id(user["user_id"]))
     return public_user(u)
 
 
@@ -4067,6 +4117,218 @@ async def ws_endpoint(ws: WebSocket):
         ws_manager.disconnect(ws)
 
 
+# ================================================================== SUPPORT LIVE CHAT
+@api_router.get("/support/messages")
+async def get_my_support_messages(user: dict = Depends(get_current_user)):
+    rows = await db_fetch(
+        "SELECT * FROM support_messages WHERE user_id = $1 ORDER BY created_at ASC LIMIT 300",
+        user["user_id"],
+    )
+    await db_execute(
+        "UPDATE support_messages SET read_by_user = TRUE WHERE user_id = $1 AND sender_role = 'admin' AND read_by_user = FALSE",
+        user["user_id"],
+    )
+    return rows
+
+
+@api_router.post("/support/messages")
+async def send_my_support_message(body: SupportMessageIn, user: dict = Depends(get_current_user)):
+    msg_txt = (body.message or "").strip()
+    if not msg_txt:
+        raise HTTPException(status_code=400, detail="يرجى كتابة الرسالة أولاً")
+    u = await ensure_user_referral_code(await get_user_by_id(user["user_id"]) or user)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    rec = {
+        "id": f"sup_{uuid.uuid4().hex[:12]}",
+        "user_id": u["user_id"],
+        "user_uid": u.get("uid") or "",
+        "user_email": u.get("email") or "",
+        "user_name": u.get("name") or "",
+        "sender_role": "user",
+        "sender_name": u.get("name") or u.get("email") or "مستخدم",
+        "message": msg_txt[:2000],
+        "read_by_admin": False,
+        "read_by_user": True,
+        "created_at": now_iso,
+    }
+    await db_execute(
+        "INSERT INTO support_messages (id, user_id, user_uid, user_email, user_name, sender_role, sender_name, "
+        "message, read_by_admin, read_by_user, created_at) "
+        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        rec["id"],
+        rec["user_id"],
+        rec["user_uid"],
+        rec["user_email"],
+        rec["user_name"],
+        rec["sender_role"],
+        rec["sender_name"],
+        rec["message"],
+        rec["read_by_admin"],
+        rec["read_by_user"],
+        rec["created_at"],
+    )
+    asyncio.create_task(
+        ws_manager.broadcast(
+            {
+                "type": "support_message",
+                "user_id": u["user_id"],
+                "sender_role": "user",
+                "record": rec,
+            }
+        )
+    )
+    return rec
+
+
+@api_router.get("/admin/support/conversations")
+async def admin_support_conversations(admin: dict = Depends(get_admin_user)):
+    if admin.get("role") == "admin":
+        rows = await db_fetch(
+            "SELECT * FROM support_messages ORDER BY created_at DESC LIMIT 2000"
+        )
+    else:
+        ref_code = (admin.get("referral_code") or "").strip().upper()
+        scoped = await db_fetch(
+            "SELECT user_id FROM users WHERE UPPER(COALESCE(referred_by, '')) = $1",
+            ref_code,
+        )
+        ids = [r["user_id"] for r in scoped]
+        if not ids:
+            return []
+        rows = await db_fetch(
+            "SELECT * FROM support_messages WHERE user_id = ANY($1::text[]) ORDER BY created_at DESC LIMIT 2000",
+            ids,
+        )
+
+    conv_map: Dict[str, dict] = {}
+    for r in rows:
+        uid_key = r["user_id"]
+        if uid_key not in conv_map:
+            conv_map[uid_key] = {
+                "user_id": uid_key,
+                "user_uid": r.get("user_uid") or "",
+                "user_email": r.get("user_email") or "",
+                "user_name": r.get("user_name") or "",
+                "last_message": r.get("message") or "",
+                "last_sender_role": r.get("sender_role") or "user",
+                "last_at": r.get("created_at") or "",
+                "unread_count": 0,
+                "total_count": 0,
+            }
+        conv_map[uid_key]["total_count"] += 1
+        if r.get("sender_role") == "user" and not r.get("read_by_admin"):
+            conv_map[uid_key]["unread_count"] += 1
+
+    # Enrich missing UID/name from users table
+    for cid, conv in conv_map.items():
+        if not conv["user_uid"] or not conv["user_name"]:
+            u_row = await get_user_by_id(cid)
+            if u_row:
+                u_row = await ensure_user_referral_code(u_row)
+                conv["user_uid"] = u_row.get("uid") or conv["user_uid"]
+                conv["user_name"] = u_row.get("name") or conv["user_name"]
+                conv["user_email"] = u_row.get("email") or conv["user_email"]
+
+    result = list(conv_map.values())
+    result.sort(key=lambda x: (x["unread_count"] > 0, x["last_at"]), reverse=True)
+    return result
+
+
+@api_router.get("/admin/support/messages/{user_id}")
+async def admin_get_support_messages(user_id: str, admin: dict = Depends(get_admin_user)):
+    target_u = await get_user_by_id(user_id)
+    if target_u and not await _user_in_sub_admin_scope(admin, target_u):
+        raise HTTPException(status_code=403, detail="هذا المستخدم ليس ضمن إحالاتك")
+    rows = await db_fetch(
+        "SELECT * FROM support_messages WHERE user_id = $1 ORDER BY created_at ASC LIMIT 400",
+        user_id,
+    )
+    await db_execute(
+        "UPDATE support_messages SET read_by_admin = TRUE WHERE user_id = $1 AND sender_role = 'user' AND read_by_admin = FALSE",
+        user_id,
+    )
+    return rows
+
+
+@api_router.post("/admin/support/messages/{user_id}")
+async def admin_reply_support_message(
+    user_id: str,
+    body: SupportMessageIn,
+    admin: dict = Depends(get_admin_user),
+):
+    msg_txt = (body.message or "").strip()
+    if not msg_txt:
+        raise HTTPException(status_code=400, detail="يرجى كتابة الرد أولاً")
+    target_u = await get_user_by_id(user_id)
+    if not target_u:
+        raise HTTPException(status_code=404, detail="المستخدم غير موجود")
+    if not await _user_in_sub_admin_scope(admin, target_u):
+        raise HTTPException(status_code=403, detail="هذا المستخدم ليس ضمن إحالاتك")
+    target_u = await ensure_user_referral_code(target_u)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    rec = {
+        "id": f"sup_{uuid.uuid4().hex[:12]}",
+        "user_id": target_u["user_id"],
+        "user_uid": target_u.get("uid") or "",
+        "user_email": target_u.get("email") or "",
+        "user_name": target_u.get("name") or "",
+        "sender_role": "admin",
+        "sender_name": f"دعم {BRAND_NAME}",
+        "message": msg_txt[:2000],
+        "read_by_admin": True,
+        "read_by_user": False,
+        "created_at": now_iso,
+    }
+    await db_execute(
+        "UPDATE support_messages SET read_by_admin = TRUE WHERE user_id = $1 AND sender_role = 'user' AND read_by_admin = FALSE",
+        target_u["user_id"],
+    )
+    await db_execute(
+        "INSERT INTO support_messages (id, user_id, user_uid, user_email, user_name, sender_role, sender_name, "
+        "message, read_by_admin, read_by_user, created_at) "
+        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        rec["id"],
+        rec["user_id"],
+        rec["user_uid"],
+        rec["user_email"],
+        rec["user_name"],
+        rec["sender_role"],
+        rec["sender_name"],
+        rec["message"],
+        rec["read_by_admin"],
+        rec["read_by_user"],
+        rec["created_at"],
+    )
+    asyncio.create_task(
+        ws_manager.broadcast(
+            {
+                "type": "support_message",
+                "target_user_id": target_u["user_id"],
+                "user_id": target_u["user_id"],
+                "sender_role": "admin",
+                "record": rec,
+            }
+        )
+    )
+    asyncio.create_task(
+        send_mobile_notification_to_user(
+            user_id=target_u["user_id"],
+            title=f"دعم {BRAND_NAME}",
+            body=msg_txt[:140],
+            ntype="system",
+            url="/account",
+        )
+    )
+    await log_admin(
+        admin,
+        "support_reply",
+        target_u["user_id"],
+        target_u.get("email"),
+        {"message": msg_txt[:120]},
+    )
+    return rec
+
+
 # ================================================================== ADMIN
 @api_router.get("/admin/stats")
 async def admin_stats(admin: dict = Depends(get_admin_user)):
@@ -4076,12 +4338,14 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
         verified = await db_scalar("SELECT count(*) FROM users WHERE is_verified = TRUE")
         pending_fees = await db_scalar("SELECT count(*) FROM fee_submissions WHERE status = 'pending'")
         pending_withdrawals = await db_scalar("SELECT count(*) FROM withdrawals WHERE status = 'pending'") or 0
+        unread_support = await db_scalar("SELECT count(*) FROM support_messages WHERE sender_role = 'user' AND read_by_admin = FALSE") or 0
         orders = await db_scalar("SELECT count(*) FROM orders")
         return {
             "total_users": total_users,
             "verified_users": verified,
             "pending_fees": pending_fees,
             "pending_withdrawals": pending_withdrawals,
+            "unread_support": unread_support,
             "total_orders": orders,
             "referral_code": admin.get("referral_code"),
             "is_super_admin": True,
@@ -4101,6 +4365,7 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
     verified = sum(1 for r in scoped_users if r.get("is_verified"))
     pending_fees = 0
     pending_withdrawals = 0
+    unread_support = 0
     orders = 0
     if ids:
         pending_fees = (
@@ -4113,6 +4378,13 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
         pending_withdrawals = (
             await db_scalar(
                 "SELECT count(*) FROM withdrawals WHERE status = 'pending' AND user_id = ANY($1::text[])",
+                ids,
+            )
+            or 0
+        )
+        unread_support = (
+            await db_scalar(
+                "SELECT count(*) FROM support_messages WHERE sender_role = 'user' AND read_by_admin = FALSE AND user_id = ANY($1::text[])",
                 ids,
             )
             or 0
@@ -4130,6 +4402,7 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
         "verified_users": verified,
         "pending_fees": pending_fees,
         "pending_withdrawals": pending_withdrawals,
+        "unread_support": unread_support,
         "total_orders": orders,
         "referral_code": ref_code,
         "is_super_admin": False,
@@ -4500,6 +4773,7 @@ async def admin_delete_user(user_id: str, admin: dict = Depends(get_admin_user))
             await c.execute("DELETE FROM deposits WHERE user_id = $1", user_id)
             await c.execute("DELETE FROM withdrawals WHERE user_id = $1", user_id)
             await c.execute("DELETE FROM fee_submissions WHERE user_id = $1", user_id)
+            await c.execute("DELETE FROM support_messages WHERE user_id = $1", user_id)
             if target_email:
                 await c.execute("DELETE FROM verification_codes WHERE LOWER(email) = $1", target_email)
                 await c.execute(
@@ -4864,6 +5138,7 @@ async def download_platform():
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS users (
   user_id TEXT PRIMARY KEY,
+  uid TEXT UNIQUE,
   email TEXT UNIQUE NOT NULL,
   name TEXT DEFAULT '',
   password_hash TEXT,
@@ -5075,6 +5350,20 @@ CREATE TABLE IF NOT EXISTS settings (
   auto_verify_enabled BOOLEAN DEFAULT FALSE,
   auto_verify_delay INTEGER DEFAULT 20
 );
+CREATE TABLE IF NOT EXISTS support_messages (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  user_uid TEXT DEFAULT '',
+  user_email TEXT DEFAULT '',
+  user_name TEXT DEFAULT '',
+  sender_role TEXT NOT NULL,
+  sender_name TEXT DEFAULT '',
+  message TEXT NOT NULL,
+  read_by_admin BOOLEAN DEFAULT FALSE,
+  read_by_user BOOLEAN DEFAULT TRUE,
+  created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS support_messages_user_idx ON support_messages(user_id);
 """
 
 
@@ -5130,6 +5419,8 @@ async def ensure_schema():
         await c.execute("ALTER TABLE futures_trades ADD COLUMN IF NOT EXISTS opened_at TEXT")
         await c.execute("ALTER TABLE futures_trades ADD COLUMN IF NOT EXISTS margin_history JSONB DEFAULT '[]'::jsonb")
         await c.execute("ALTER TABLE futures_trades ADD COLUMN IF NOT EXISTS fee DOUBLE PRECISION DEFAULT 0")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS uid TEXT")
+        await c.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_uid_idx ON users(uid) WHERE uid IS NOT NULL")
 
 
 _SIM_TASK: Optional[asyncio.Task] = None
@@ -5150,11 +5441,13 @@ async def startup():
         admin_pw = os.environ.get("ADMIN_PASSWORD", "admin123")
         existing = await get_user_by_email(admin_email)
         if not existing:
+            admin_uid = await generate_unique_uid()
             await db_execute(
-                "INSERT INTO users (user_id, email, name, password_hash, role, referral_code, "
+                "INSERT INTO users (user_id, uid, email, name, password_hash, role, referral_code, "
                 "is_verified, frozen, balances, auth_provider, created_at) "
-                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
                 f"user_{uuid.uuid4().hex[:12]}",
+                admin_uid,
                 admin_email,
                 "AuraX Admin",
                 hash_password(admin_pw),
@@ -5176,6 +5469,10 @@ async def startup():
                 patch_admin["referral_code"] = generate_referral_code(existing.get("name") or admin_email)
             if patch_admin:
                 await update_user_fields(existing["user_id"], patch_admin)
+        # Backfill permanent unique 8-digit UIDs for any existing users without one
+        missing_uid_rows = await db_fetch("SELECT user_id FROM users WHERE uid IS NULL OR TRIM(uid) = ''")
+        for mr in missing_uid_rows:
+            await update_user_fields(mr["user_id"], {"uid": await generate_unique_uid()})
         count = await db_scalar("SELECT count(*) FROM notifications")
         if not count:
             seeds = [

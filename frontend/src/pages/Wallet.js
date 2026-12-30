@@ -1696,7 +1696,7 @@ export default function Wallet() {
       }
     }
     return "";
-  }, [selectedNetwork, depositCfg, user?.wallet_addresses]);
+  }, [selectedNetwork, depositCfg, feeCfg?.wallet_addresses, user?.wallet_addresses]);
 
   const bankAccountsList = useMemo(() => {
     const userBanks = extractBankAccounts(user);

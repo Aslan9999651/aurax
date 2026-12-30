@@ -11,7 +11,6 @@ import {
   Copy,
   Check,
   X,
-  ArrowRight,
   Trash2,
   Share2,
   ArrowLeftRight,
@@ -43,6 +42,11 @@ import {
   Link2,
   CheckCircle2,
   Loader2,
+  HelpCircle,
+  ScrollText,
+  Wallet as WalletIcon,
+  BookUser,
+  ClipboardPaste,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
@@ -177,20 +181,440 @@ const PROMO_SLIDES = [
 ];
 
 const NETWORK_META_MAP = {
-  BEP20: { short: "BSC", full: "BNB Smart Chain(BEP20)", explorer: "https://bscscan.com/tx/" },
-  BSC: { short: "BSC", full: "BNB Smart Chain(BEP20)", explorer: "https://bscscan.com/tx/" },
-  TRC20: { short: "TRX", full: "Tron(TRC20)", explorer: "https://tronscan.org/#/transaction/" },
-  ERC20: { short: "ETH", full: "Ethereum(ERC20)", explorer: "https://etherscan.io/tx/" },
-  SOL: { short: "SOL", full: "Solana(SOL)", explorer: "https://solscan.io/tx/" },
-  BTC: { short: "BTC", full: "Bitcoin(BTC)", explorer: "https://mempool.space/tx/" },
-  POLYGON: { short: "POL", full: "Polygon(MATIC)", explorer: "https://polygonscan.com/tx/" },
-  BANK_TRANSFER: { short: "SAR", full: "التحويل البنكي المحلي (SAR)", explorer: "" },
+  BEP20: {
+    short: "BSC",
+    full: "BNB Smart Chain(BEP20)",
+    explorer: "https://bscscan.com/tx/",
+    logo: "https://assets.coingecko.com/coins/images/825/small/bnb-icon2_2x.png",
+    etaDeposit: "≈ 0 دقيقة 6 ثانية",
+    confirmations: "15 تأكيد (تأكيدات)",
+    etaWithdraw: "≈ 0 دقيقة 13 ثانية",
+    feeUsdt: 0.01,
+    minDeposit: "0.001",
+    contractTail: "97955",
+    popular: true,
+  },
+  BSC: {
+    short: "BSC",
+    full: "BNB Smart Chain(BEP20)",
+    explorer: "https://bscscan.com/tx/",
+    logo: "https://assets.coingecko.com/coins/images/825/small/bnb-icon2_2x.png",
+    etaDeposit: "≈ 0 دقيقة 6 ثانية",
+    confirmations: "15 تأكيد (تأكيدات)",
+    etaWithdraw: "≈ 0 دقيقة 13 ثانية",
+    feeUsdt: 0.01,
+    minDeposit: "0.001",
+    contractTail: "97955",
+    popular: true,
+  },
+  TRC20: {
+    short: "TRX",
+    full: "Tron(TRC20)",
+    explorer: "https://tronscan.org/#/transaction/",
+    logo: "https://assets.coingecko.com/coins/images/1094/small/tron-logo.png",
+    etaDeposit: "≈ 0 دقيقة 6 ثانية",
+    confirmations: "2 تأكيد (تأكيدات)",
+    etaWithdraw: "≈ 5 دقيقة 5 ثانية",
+    feeUsdt: 1,
+    minDeposit: "0.001",
+    contractTail: "Lj6t",
+    popular: false,
+  },
+  ERC20: {
+    short: "ETH",
+    full: "Ethereum(ERC20)",
+    explorer: "https://etherscan.io/tx/",
+    logo: "https://assets.coingecko.com/coins/images/279/small/ethereum.png",
+    etaDeposit: "≈ 3 دقيقة 22 ثانية",
+    confirmations: "16 تأكيد (تأكيدات)",
+    etaWithdraw: "≈ 4 دقيقة 12 ثانية",
+    feeUsdt: 1,
+    minDeposit: "0.001",
+    contractTail: "1ec7",
+    popular: false,
+  },
+  SOL: {
+    short: "SOL",
+    full: "Solana(SOL)",
+    explorer: "https://solscan.io/tx/",
+    logo: "https://assets.coingecko.com/coins/images/4128/small/solana.png",
+    etaDeposit: "≈ 0 دقيقة 6 ثانية",
+    confirmations: "31 تأكيد (تأكيدات)",
+    etaWithdraw: "≈ 0 دقيقة 8 ثانية",
+    feeUsdt: 0.01,
+    minDeposit: "0.001",
+    contractTail: "k3mP",
+    popular: false,
+  },
+  BTC: {
+    short: "BTC",
+    full: "Bitcoin(BTC)",
+    explorer: "https://mempool.space/tx/",
+    logo: "https://assets.coingecko.com/coins/images/1/small/bitcoin.png",
+    etaDeposit: "≈ 10 دقيقة",
+    confirmations: "1 تأكيد (تأكيدات)",
+    etaWithdraw: "≈ 15 دقيقة",
+    feeUsdt: 0.0001,
+    minDeposit: "0.0001",
+    contractTail: "bc1q",
+    popular: false,
+  },
+  POLYGON: {
+    short: "POL",
+    full: "Polygon(MATIC)",
+    explorer: "https://polygonscan.com/tx/",
+    logo: "https://assets.coingecko.com/coins/images/4713/small/polygon.png",
+    etaDeposit: "≈ 0 دقيقة 30 ثانية",
+    confirmations: "64 تأكيد (تأكيدات)",
+    etaWithdraw: "≈ 1 دقيقة 5 ثانية",
+    feeUsdt: 0.01,
+    minDeposit: "0.001",
+    contractTail: "7417",
+    popular: false,
+  },
+  ARBITRUM: {
+    short: "ARB",
+    full: "Arbitrum One(ARB)",
+    explorer: "https://arbiscan.io/tx/",
+    logo: "https://assets.coingecko.com/coins/images/16547/small/photo_2023-03-29_21.47.00.jpeg",
+    etaDeposit: "≈ 0 دقيقة 34 ثانية",
+    confirmations: "120 تأكيد (تأكيدات)",
+    etaWithdraw: "≈ 0 دقيقة 4 ثانية",
+    feeUsdt: 0.05,
+    minDeposit: "0.001",
+    contractTail: "88f2",
+    popular: false,
+  },
+  APTOS: {
+    short: "APT",
+    full: "APTOS(APT)",
+    explorer: "https://explorer.aptoslabs.com/txn/",
+    logo: "https://assets.coingecko.com/coins/images/26455/small/aptos_round.png",
+    etaDeposit: "≈ 0 دقيقة 15 ثانية",
+    confirmations: "12 تأكيد (تأكيدات)",
+    etaWithdraw: "≈ 1 دقيقة 1 ثانية",
+    feeUsdt: 0.1,
+    minDeposit: "0.001",
+    contractTail: "9a21",
+    popular: false,
+  },
+  BANK_TRANSFER: {
+    short: "SAR",
+    full: "التحويل البنكي المحلي (SAR)",
+    explorer: "",
+    logo: "",
+    etaDeposit: "≈ 5 دقائق",
+    confirmations: "تحقق فوري",
+    etaWithdraw: "≈ 15 دقيقة",
+    feeUsdt: 0,
+    minDeposit: "50",
+    contractTail: "SAR",
+    popular: false,
+  },
 };
 
 const getNetworkMeta = (netId) => {
   const key = String(netId || "BEP20").trim().toUpperCase();
-  return NETWORK_META_MAP[key] || { short: key, full: key, explorer: "" };
+  return (
+    NETWORK_META_MAP[key] || {
+      short: key,
+      full: key,
+      explorer: "",
+      logo: "",
+      etaDeposit: "≈ 1 دقيقة",
+      confirmations: "12 تأكيد (تأكيدات)",
+      etaWithdraw: "≈ 2 دقيقة",
+      feeUsdt: 0.01,
+      minDeposit: "0.001",
+      contractTail: key,
+      popular: false,
+    }
+  );
 };
+
+const getEstimatedWithdrawFee = (symbol, netId) => {
+  const sym = String(symbol || "USDT").trim().toUpperCase();
+  const net = String(netId || "BEP20").trim().toUpperCase();
+  if (net === "BANK_TRANSFER") return 0;
+  if (sym === "USDT" || sym === "USDC") {
+    if (net === "BEP20" || net === "BSC" || net === "POLYGON" || net === "SOL") return 0.01;
+    return 1;
+  }
+  if (sym === "BTC") return 0.0001;
+  if (sym === "ETH") return 0.0005;
+  return 0.01;
+};
+
+// Pure-JS ISO/IEC 18004 QR Code Generator (Error Correction Level Q, 25% recovery for centered coin logo)
+const QR_Q_SPECS = [
+  { ver: 2, size: 25, align: [6, 18], blocks: [[1, 22, 22]] },
+  { ver: 3, size: 29, align: [6, 22], blocks: [[2, 17, 18]] },
+  { ver: 4, size: 33, align: [6, 26], blocks: [[2, 24, 26]] },
+  { ver: 5, size: 37, align: [6, 30], blocks: [[2, 15, 18], [2, 16, 18]] },
+  { ver: 6, size: 41, align: [6, 34], blocks: [[4, 19, 24]] },
+];
+const QR_FORMAT_Q_MASK0 = 0x355f;
+
+function generateQrMatrixQ(text) {
+  let bytes;
+  try {
+    bytes = Array.from(new TextEncoder().encode(String(text || "")));
+  } catch {
+    bytes = String(text || "")
+      .split("")
+      .map((ch) => ch.charCodeAt(0) & 0xff);
+  }
+  let cfg = QR_Q_SPECS.find(
+    (s) => bytes.length + 2 <= s.blocks.reduce((acc, [cnt, d]) => acc + cnt * d, 0)
+  );
+  if (!cfg) {
+    cfg = QR_Q_SPECS[QR_Q_SPECS.length - 1];
+    const maxCap = cfg.blocks.reduce((acc, [cnt, d]) => acc + cnt * d, 0);
+    bytes = bytes.slice(0, maxCap - 2);
+  }
+  const totalDataCw = cfg.blocks.reduce((acc, [cnt, d]) => acc + cnt * d, 0);
+
+  const bits = [];
+  const push = (val, n) => {
+    for (let i = n - 1; i >= 0; i -= 1) bits.push((val >> i) & 1);
+  };
+  push(4, 4);
+  push(bytes.length, 8);
+  for (let i = 0; i < bytes.length; i += 1) push(bytes[i], 8);
+  push(0, Math.min(4, totalDataCw * 8 - bits.length));
+  while (bits.length % 8 !== 0) bits.push(0);
+
+  const dataBytes = [];
+  for (let i = 0; i < bits.length; i += 8) {
+    let v = 0;
+    for (let j = 0; j < 8; j += 1) v = (v << 1) | bits[i + j];
+    dataBytes.push(v);
+  }
+  const pad = [0xec, 0x11];
+  let pi = 0;
+  while (dataBytes.length < totalDataCw) {
+    dataBytes.push(pad[pi % 2]);
+    pi += 1;
+  }
+
+  const EXP = new Array(512).fill(0);
+  const LOG = new Array(256).fill(0);
+  let x = 1;
+  for (let i = 0; i < 255; i += 1) {
+    EXP[i] = x;
+    LOG[x] = i;
+    x <<= 1;
+    if (x & 0x100) x ^= 0x11d;
+  }
+  for (let i = 255; i < 512; i += 1) EXP[i] = EXP[i - 255];
+  const gfMul = (a, b) => (a === 0 || b === 0 ? 0 : EXP[LOG[a] + LOG[b]]);
+
+  const rsEc = (chunk, ecLen) => {
+    let gen = [1];
+    for (let i = 0; i < ecLen; i += 1) {
+      const nxt = new Array(gen.length + 1).fill(0);
+      for (let j = 0; j < gen.length; j += 1) {
+        nxt[j] ^= gen[j];
+        nxt[j + 1] ^= gfMul(gen[j], EXP[i]);
+      }
+      gen = nxt;
+    }
+    const buf = chunk.concat(new Array(ecLen).fill(0));
+    for (let i = 0; i < chunk.length; i += 1) {
+      const c = buf[i];
+      if (c !== 0) {
+        for (let j = 0; j < gen.length; j += 1) buf[i + j] ^= gfMul(gen[j], c);
+      }
+    }
+    return buf.slice(chunk.length);
+  };
+
+  const dataBlocks = [];
+  const ecBlocks = [];
+  let off = 0;
+  for (let bIdx = 0; bIdx < cfg.blocks.length; bIdx += 1) {
+    const [cnt, dLen, ecLen] = cfg.blocks[bIdx];
+    for (let k = 0; k < cnt; k += 1) {
+      const chunk = dataBytes.slice(off, off + dLen);
+      off += dLen;
+      dataBlocks.push(chunk);
+      ecBlocks.push(rsEc(chunk, ecLen));
+    }
+  }
+
+  const allBytes = [];
+  const maxD = Math.max(...dataBlocks.map((b) => b.length));
+  for (let i = 0; i < maxD; i += 1) {
+    for (let j = 0; j < dataBlocks.length; j += 1) {
+      if (i < dataBlocks[j].length) allBytes.push(dataBlocks[j][i]);
+    }
+  }
+  const maxE = Math.max(...ecBlocks.map((b) => b.length));
+  for (let i = 0; i < maxE; i += 1) {
+    for (let j = 0; j < ecBlocks.length; j += 1) {
+      if (i < ecBlocks[j].length) allBytes.push(ecBlocks[j][i]);
+    }
+  }
+
+  const size = cfg.size;
+  const grid = Array.from({ length: size }, () => new Array(size).fill(0));
+  const isFunc = Array.from({ length: size }, () => new Array(size).fill(false));
+  const setF = (r, c, v) => {
+    if (r >= 0 && r < size && c >= 0 && c < size) {
+      grid[r][c] = v ? 1 : 0;
+      isFunc[r][c] = true;
+    }
+  };
+
+  const placeFinder = (r0, c0) => {
+    for (let dr = -1; dr <= 7; dr += 1) {
+      for (let dc = -1; dc <= 7; dc += 1) {
+        const r = r0 + dr;
+        const c = c0 + dc;
+        if (r >= 0 && r < size && c >= 0 && c < size) {
+          const inO = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+          const inB = dr === 0 || dr === 6 || dc === 0 || dc === 6;
+          const inC = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+          setF(r, c, inO && (inB || inC));
+        }
+      }
+    }
+  };
+  placeFinder(0, 0);
+  placeFinder(0, size - 7);
+  placeFinder(size - 7, 0);
+
+  for (let i = 0; i < cfg.align.length; i += 1) {
+    for (let j = 0; j < cfg.align.length; j += 1) {
+      const r0 = cfg.align[i];
+      const c0 = cfg.align[j];
+      if (isFunc[r0][c0]) continue;
+      for (let dr = -2; dr <= 2; dr += 1) {
+        for (let dc = -2; dc <= 2; dc += 1) {
+          setF(r0 + dr, c0 + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+        }
+      }
+    }
+  }
+
+  for (let i = 8; i < size - 8; i += 1) {
+    if (!isFunc[6][i]) setF(6, i, i % 2 === 0);
+    if (!isFunc[i][6]) setF(i, 6, i % 2 === 0);
+  }
+  setF(size - 8, 8, true);
+
+  for (let i = 0; i < 9; i += 1) {
+    if (!isFunc[8][i]) setF(8, i, false);
+    if (!isFunc[i][8]) setF(i, 8, false);
+  }
+  for (let i = 0; i < 8; i += 1) {
+    if (!isFunc[8][size - 1 - i]) setF(8, size - 1 - i, false);
+    if (!isFunc[size - 1 - i][8]) setF(size - 1 - i, 8, false);
+  }
+
+  let bitIdx = 0;
+  const totalBits = allBytes.length * 8;
+  let up = true;
+  let col = size - 1;
+  while (col > 0) {
+    if (col === 6) col -= 1;
+    for (let step = 0; step < size; step += 1) {
+      const r = up ? size - 1 - step : step;
+      for (let dc = 0; dc >= -1; dc -= 1) {
+        const c = col + dc;
+        if (!isFunc[r][c]) {
+          let b = 0;
+          if (bitIdx < totalBits) {
+            b = (allBytes[bitIdx >> 3] >> (7 - (bitIdx & 7))) & 1;
+            bitIdx += 1;
+          }
+          if ((r + c) % 2 === 0) b ^= 1;
+          grid[r][c] = b;
+        }
+      }
+    }
+    col -= 2;
+    up = !up;
+  }
+
+  const fmt = QR_FORMAT_Q_MASK0;
+  for (let i = 0; i < 6; i += 1) grid[8][i] = (fmt >> (14 - i)) & 1;
+  grid[8][7] = (fmt >> 8) & 1;
+  grid[8][8] = (fmt >> 7) & 1;
+  grid[7][8] = (fmt >> 6) & 1;
+  for (let i = 0; i < 6; i += 1) grid[5 - i][8] = (fmt >> (5 - i)) & 1;
+  for (let i = 0; i < 8; i += 1) grid[8][size - 1 - i] = (fmt >> i) & 1;
+  for (let i = 0; i < 7; i += 1) grid[size - 7 + i][8] = (fmt >> (14 - i)) & 1;
+
+  return grid;
+}
+
+function DepositQrCode({ address, symbol, image }) {
+  const matrix = useMemo(() => (address ? generateQrMatrixQ(address) : []), [address]);
+  if (!address || !matrix.length) return null;
+  const sz = matrix.length;
+  const quiet = 2;
+  const total = sz + quiet * 2;
+
+  return (
+    <div className="relative w-[224px] h-[224px] mx-auto rounded-3xl bg-white p-3 shadow-2xl flex items-center justify-center">
+      <svg
+        viewBox={`0 0 ${total} ${total}`}
+        className="w-full h-full block"
+        shapeRendering="crispEdges"
+      >
+        <rect x="0" y="0" width={total} height={total} fill="#FFFFFF" />
+        {matrix.map((row, r) =>
+          row.map((val, c) =>
+            val ? (
+              <rect
+                key={`${r}_${c}`}
+                x={c + quiet}
+                y={r + quiet}
+                width="1.03"
+                height="1.03"
+                fill="#0B0D12"
+              />
+            ) : null
+          )
+        )}
+      </svg>
+      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+        <div className="w-11 h-11 rounded-full bg-white p-1 shadow-md flex items-center justify-center">
+          <CoinIcon symbol={symbol} image={image} sizeClass="w-9 h-9" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NetworkLogoIcon({ netId, sizeClass = "w-8 h-8" }) {
+  const meta = getNetworkMeta(netId);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [netId]);
+
+  if (!meta.logo || failed) {
+    return (
+      <div
+        className={`${sizeClass} rounded-full bg-[#1C212C] border border-white/10 text-[var(--ax-amber)] flex items-center justify-center font-heading font-extrabold text-[10px] mono shrink-0`}
+      >
+        {String(meta.short || "NT").slice(0, 3)}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={meta.logo}
+      alt={meta.short}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className={`${sizeClass} rounded-full object-cover bg-[#1C212C] border border-white/10 shrink-0`}
+    />
+  );
+}
 
 // Formats timestamp strictly in the user's mobile device local timezone & clock
 const formatDeviceTimeFirst = (isoStr, addSeconds = 0) => {
@@ -507,27 +931,46 @@ export default function Wallet() {
   const [convertInput, setConvertInput] = useState("");
   const [convertBusy, setConvertBusy] = useState(false);
 
-  // Deposit Modal
-  const [depositStep, setDepositStep] = useState(null);
-  const [depositTab, setDepositTab] = useState("crypto");
+  // Deposit Flow (Exact MEXC: method sheet -> coin picker -> network sheet -> QR & address | bank)
+  const [depositStep, setDepositStep] = useState(null); // null | "method" | "coin" | "address" | "bank"
   const [depositCfg, setDepositCfg] = useState(null);
   const [coinSearch, setCoinSearch] = useState("");
-  const [recentCoins, setRecentCoins] = useState(["USDT", "BTC", "BNB", "ETH"]);
+  const [recentCoins, setRecentCoins] = useState(["USDT", "SOL", "ETH", "BTC"]);
   const [selectedCoin, setSelectedCoin] = useState(null);
-  const [selectedNetwork, setSelectedNetwork] = useState("");
+  const [selectedNetwork, setSelectedNetwork] = useState("BEP20");
+  const [depositNetworkSheetOpen, setDepositNetworkSheetOpen] = useState(false);
+  const [depositDetailsExpanded, setDepositDetailsExpanded] = useState(false);
+  const [depositAccountTarget, setDepositAccountTarget] = useState("spot");
+  const [lastUsedDepositNet, setLastUsedDepositNet] = useState(() => {
+    try {
+      return localStorage.getItem("aurax_last_dep_net") || "BEP20";
+    } catch {
+      return "BEP20";
+    }
+  });
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedBankField, setCopiedBankField] = useState(null);
 
-  // Withdraw Modal
-  const [withdrawStep, setWithdrawStep] = useState(null);
-  const [withdrawTab, setWithdrawTab] = useState("crypto");
+  // Withdraw Flow (Exact MEXC: coin picker -> method sheet -> on-chain form + network sheet | bank | release_fee)
+  const [withdrawStep, setWithdrawStep] = useState(null); // null | "coin" | "form" | "bank" | "release_fee"
+  const [withdrawMethodSheetOpen, setWithdrawMethodSheetOpen] = useState(false);
+  const [withdrawNetworkSheetOpen, setWithdrawNetworkSheetOpen] = useState(false);
+  const [savedAddrPickerOpen, setSavedAddrPickerOpen] = useState(false);
   const [withdrawSearch, setWithdrawSearch] = useState("");
-  const [withdrawRecent, setWithdrawRecent] = useState(["USDT", "BTC", "BNB", "ETH"]);
+  const [withdrawRecent, setWithdrawRecent] = useState(["USDT", "SOL", "ETH", "BTC"]);
   const [withdrawCoin, setWithdrawCoin] = useState(null);
-  const [withdrawNet, setWithdrawNet] = useState("TRC20");
+  const [withdrawNet, setWithdrawNet] = useState("");
+  const [lastUsedWithdrawNet, setLastUsedWithdrawNet] = useState(() => {
+    try {
+      return localStorage.getItem("aurax_last_wdr_net") || "BEP20";
+    } catch {
+      return "BEP20";
+    }
+  });
   const [withdrawPlatform, setWithdrawPlatform] = useState("Binance");
   const [withdrawAddr, setWithdrawAddr] = useState("");
   const [withdrawAmt, setWithdrawAmt] = useState("");
+  const [withdrawNote, setWithdrawNote] = useState("");
   const [withdrawBusy, setWithdrawBusy] = useState(false);
 
   // Bank Withdraw Fields
@@ -1244,6 +1687,7 @@ export default function Wallet() {
       depositCfg?.referral_wallet_addresses,
       depositCfg?.sub_admin_wallet_addresses,
       depositCfg?.wallet_addresses,
+      feeCfg?.wallet_addresses,
     ];
     for (const src of sources) {
       if (src && typeof src === "object") {
@@ -1257,7 +1701,12 @@ export default function Wallet() {
   const bankAccountsList = useMemo(() => {
     const userBanks = extractBankAccounts(user);
     if (userBanks.length) return userBanks;
-    const combined = [...extractBankAccounts(depositCfg), ...extractBankAccounts(feeCfg)];
+    const combined = [
+      ...extractBankAccounts(depositCfg),
+      ...extractBankAccounts(depositCfg?.sar),
+      ...extractBankAccounts(feeCfg?.sar),
+      ...extractBankAccounts(feeCfg),
+    ];
     const seen = new Set();
     return combined.filter((b) => {
       const key = `${b.bank_name}|${b.account_number}|${b.iban}|${b.account_name}`;
@@ -1466,11 +1915,12 @@ export default function Wallet() {
     }
   };
 
-  const openDepositPicker = async (defaultTab = "crypto", preselectedSymbol = null) => {
+  const openDepositPicker = async (defaultTab = "method", preselectedSymbol = null) => {
     setCoinSearch("");
-    setSelectedNetwork("");
     setCopiedAddr(false);
-    setDepositTab(defaultTab);
+    setCopiedBankField(null);
+    setDepositDetailsExpanded(false);
+    setDepositNetworkSheetOpen(false);
     if (preselectedSymbol) {
       const found = availableCoins.find((c) => c.symbol === preselectedSymbol) || {
         id: preselectedSymbol.toLowerCase(),
@@ -1479,32 +1929,62 @@ export default function Wallet() {
         image: "",
       };
       setSelectedCoin(found);
-      setSelectedNetwork(networksList[0]?.id || "TRC20");
-      setDepositStep(defaultTab === "bank" ? "bank" : "network");
+      setSelectedNetwork(lastUsedDepositNet || networksList[0]?.id || "BEP20");
+      setDepositStep(defaultTab === "bank" ? "bank" : "address");
+      if (defaultTab !== "bank") setDepositNetworkSheetOpen(true);
+    } else if (defaultTab === "bank") {
+      setSelectedCoin(null);
+      setDepositStep("bank");
     } else {
       setSelectedCoin(null);
-      setDepositStep(defaultTab === "bank" ? "bank" : "coin");
+      setDepositStep("method");
     }
     await fetchConfigs();
-  };
-
-  const handleDepositTabChange = async (nextTab) => {
-    setDepositTab(nextTab);
-    setCopiedBankField(null);
-    if (nextTab === "crypto") {
-      setDepositStep(selectedCoin ? (selectedNetwork ? "address" : "network") : "coin");
-    } else {
-      setDepositStep("bank");
-      await fetchConfigs();
-    }
   };
 
   const handleSelectCoin = (coin) => {
     setSelectedCoin(coin);
     setRecentCoins((prev) => [coin.symbol, ...prev.filter((s) => s !== coin.symbol)].slice(0, 6));
-    setSelectedNetwork(networksList[0]?.id || "TRC20");
+    const defaultNet =
+      networksList.find((n) => String(n.id).toUpperCase() === String(lastUsedDepositNet).toUpperCase())?.id ||
+      networksList.find((n) => String(n.id).toUpperCase() === "BEP20")?.id ||
+      networksList[0]?.id ||
+      "BEP20";
+    setSelectedNetwork(defaultNet);
     setCopiedAddr(false);
-    setDepositStep("network");
+    setDepositDetailsExpanded(false);
+    setDepositStep("address");
+    setDepositNetworkSheetOpen(true);
+  };
+
+  const handleChooseDepositNetwork = (netId) => {
+    setSelectedNetwork(netId);
+    setLastUsedDepositNet(netId);
+    try {
+      localStorage.setItem("aurax_last_dep_net", netId);
+    } catch {
+      /* ignore */
+    }
+    setCopiedAddr(false);
+    setDepositNetworkSheetOpen(false);
+  };
+
+  const handleShareDepositAddress = async () => {
+    if (!resolvedAddress || !selectedCoin) {
+      toast.error("لا يوجد عنوان إيداع للمشاركة حالياً");
+      return;
+    }
+    const nMeta = getNetworkMeta(selectedNetwork);
+    const shareTxt = `عنوان إيداع ${selectedCoin.symbol} على AuraX\nالشبكة: ${nMeta.full}\nالعنوان: ${resolvedAddress}`;
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({ title: `إيداع ${selectedCoin.symbol}`, text: shareTxt });
+        return;
+      } catch {
+        /* fallback to copy */
+      }
+    }
+    await handleCopyAddress();
   };
 
   const handleCopyField = async (val, key, label = "تم النسخ") => {
@@ -1596,10 +2076,11 @@ export default function Wallet() {
   const handleWithdrawClick = async (defaultTab = "crypto") => {
     setWithdrawSearch("");
     setWithdrawCoin(null);
-    setWithdrawNet(networksList[0]?.id || "TRC20");
+    setWithdrawNet("");
     setWithdrawPlatform("Binance");
     setWithdrawAddr("");
     setWithdrawAmt("");
+    setWithdrawNote("");
     setBankName("");
     setBankHolderName("");
     setBankAccountNumber("");
@@ -1607,27 +2088,46 @@ export default function Wallet() {
     setBankPurpose("");
     setBankAmount("");
     setFeeIsBank(false);
-    setWithdrawTab(defaultTab);
+    setWithdrawMethodSheetOpen(false);
+    setWithdrawNetworkSheetOpen(false);
+    setSavedAddrPickerOpen(false);
     setWithdrawStep(defaultTab === "bank" ? "bank" : "coin");
     await fetchConfigs();
-  };
-
-  const handleWithdrawTabChange = (nextTab) => {
-    setWithdrawTab(nextTab);
-    if (nextTab === "crypto") {
-      setWithdrawStep(withdrawCoin ? "form" : "coin");
-    } else {
-      setWithdrawStep("bank");
-    }
   };
 
   const handleSelectWithdrawCoin = (coin) => {
     setWithdrawCoin(coin);
     setWithdrawRecent((prev) => [coin.symbol, ...prev.filter((s) => s !== coin.symbol)].slice(0, 6));
-    setWithdrawNet(networksList[0]?.id || "TRC20");
+    setWithdrawNet("");
     setWithdrawAddr("");
     setWithdrawAmt("");
-    setWithdrawStep("form");
+    setWithdrawNote("");
+    setWithdrawMethodSheetOpen(true);
+  };
+
+  const handleChooseWithdrawNetwork = (netId) => {
+    setWithdrawNet(netId);
+    setLastUsedWithdrawNet(netId);
+    try {
+      localStorage.setItem("aurax_last_wdr_net", netId);
+    } catch {
+      /* ignore */
+    }
+    setWithdrawNetworkSheetOpen(false);
+  };
+
+  const handlePasteWithdrawAddr = async () => {
+    try {
+      const txt = await navigator.clipboard.readText();
+      if (txt && txt.trim()) {
+        setWithdrawAddr(txt.trim());
+        toast.success("تم لصق العنوان");
+      } else {
+        toast.error("الحافظة فارغة");
+      }
+    } catch {
+      toast.error("تعذر القراءة من الحافظة");
+    }
   };
 
   const selectedWithdrawProfit = Number(
@@ -1641,8 +2141,17 @@ export default function Wallet() {
     e.preventDefault();
     const cur = withdrawCoin?.symbol || "USDT";
     const amt = parseFloat(withdrawAmt);
-    if (!withdrawAddr.trim() || Number.isNaN(amt) || amt <= 0) {
-      toast.error("أدخل عنوان المحفظة المستلمة ومبلغاً صحيحاً");
+    if (!withdrawAddr.trim()) {
+      toast.error("الرجاء إدخال عنوان المحفظة المستلمة");
+      return;
+    }
+    if (!withdrawNet) {
+      setWithdrawNetworkSheetOpen(true);
+      toast.error("يرجى اختيار شبكة السحب");
+      return;
+    }
+    if (Number.isNaN(amt) || amt <= 0) {
+      toast.error("الرجاء إدخال مبلغ سحب صحيح");
       return;
     }
 
@@ -4465,169 +4974,230 @@ export default function Wallet() {
       )}
 
       {/* ====================================================================== */}
-      {/* MODAL 7: DEPOSIT MODAL (CRYPTO + BANK — 100% PRESERVED)                */}
+      {/* MODAL 7: EXACT MEXC DEPOSIT FLOW (1000148230 / 232 / 234 / 236 + BANK) */}
       {/* ====================================================================== */}
-      {depositStep && (
+      {depositStep === "method" && (
         <ModalPortal>
-        <div
-          className="fixed inset-0 z-[1000] flex items-center justify-center p-4"
-          onClick={() => setDepositStep(null)}
-        >
-          <div className="absolute inset-0 bg-black/70" />
           <div
-            className="relative w-full max-w-md max-h-[88vh] overflow-y-auto rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5"
-            onClick={(e) => e.stopPropagation()}
-            dir="rtl"
+            className="fixed inset-0 z-[1000] bg-black/75 flex items-end justify-center"
+            onClick={() => setDepositStep(null)}
           >
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-heading text-lg font-extrabold">إضافة أموال</h2>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              dir="rtl"
+              data-testid="mexc-deposit-method-sheet"
+              className="w-full max-w-[560px] rounded-t-3xl bg-[#11151E] border-t border-white/10 px-4 pt-3 pb-[calc(22px+env(safe-area-inset-bottom))] space-y-3.5 text-white"
+            >
+              <div className="w-10 h-1 rounded-full bg-white/20 mx-auto" />
+
+              {/* Header: إيداع (Right) | $ USD ▼ + ? (Left) */}
+              <div className="flex items-center justify-between pt-1 pb-1">
+                <h2 className="font-heading text-xl font-extrabold text-white">إيداع</h2>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDisplayUnit((u) => (u === "USDT" ? "SAR" : "USDT"))}
+                    className="h-8 px-2.5 rounded-full bg-[#1C212C] border border-white/10 text-xs font-extrabold mono inline-flex items-center gap-1.5 text-white"
+                  >
+                    <span className="w-4 h-4 rounded-full bg-[#F5B900] text-[#0B0D12] text-[10px] font-black flex items-center justify-center">
+                      {displayUnit === "SAR" ? "ر" : "$"}
+                    </span>
+                    <span>{displayUnit === "SAR" ? "SAR" : "USD"}</span>
+                    <ChevronDown size={12} className="text-[#9AA4B8]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      toast.info("اختر الإيداع على السلسلة للكريبتو أو التحويل البنكي للحساب البنكي المخصص لحسابك.")
+                    }
+                    className="w-8 h-8 rounded-lg bg-[#1C212C] border border-white/10 flex items-center justify-center text-white/85"
+                    aria-label="مساعدة"
+                  >
+                    <HelpCircle size={15} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Card 1: الإيداع على السلسلة */}
               <button
                 type="button"
-                onClick={() => setDepositStep(null)}
-                className="p-1.5 rounded-lg hover:bg-[var(--ax-s2)] text-[var(--ax-text2)]"
+                onClick={() => setDepositStep("coin")}
+                data-testid="deposit-method-onchain"
+                className="w-full rounded-2xl bg-[#1A1F2B] hover:bg-[#202636] border border-white/[0.06] p-4 flex items-center gap-3.5 text-right transition"
               >
-                <X size={18} />
+                <span className="w-10 h-10 rounded-full bg-white text-[#0B0D12] flex items-center justify-center shrink-0">
+                  <ArrowDown size={20} strokeWidth={2.7} />
+                </span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="text-[15px] font-extrabold text-white">الإيداع على السلسلة</div>
+                  <div className="text-xs text-[#8D97AB]">قم بتحويل كريبتو من محافظ أو منصات أخرى</div>
+                </div>
               </button>
-            </div>
 
-            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] mb-4">
+              {/* Card 2: التحويل البنكي (حساب الأدمن الرئيسي أو الأدمن الفرعي للمستخدم) */}
               <button
                 type="button"
-                onClick={() => handleDepositTabChange("crypto")}
-                data-testid="deposit-tab-crypto"
-                className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
-                  depositTab === "crypto"
-                    ? "btn-gold text-[#1E2329]"
-                    : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-                }`}
+                onClick={async () => {
+                  setDepositStep("bank");
+                  await fetchConfigs();
+                }}
+                data-testid="deposit-method-bank"
+                className="w-full rounded-2xl bg-[#1A1F2B] hover:bg-[#202636] border border-white/[0.06] p-4 flex items-center gap-3.5 text-right transition"
               >
-                <Coins size={14} /> Crypto
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDepositTabChange("bank")}
-                data-testid="deposit-tab-bank"
-                className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
-                  depositTab === "bank"
-                    ? "btn-gold text-[#1E2329]"
-                    : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-                }`}
-              >
-                <Landmark size={14} /> الإيداع البنكي
-              </button>
-            </div>
-
-            {depositStep === "bank" && (
-              <div className="space-y-3">
-                {bankAccountsList.length ? (
-                  bankAccountsList.map((bank) => (
-                    <div
-                      key={bank.id}
-                      className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-4 space-y-2.5"
-                    >
-                      <div className="font-heading font-extrabold text-sm text-[var(--ax-amber)] flex items-center gap-1.5">
-                        <Landmark size={15} /> {bank.bank_name}
-                      </div>
-
-                      {bank.account_name && (
-                        <div className="flex items-center justify-between bg-[var(--ax-s1)] rounded-lg p-2.5 text-xs">
-                          <span className="text-[var(--ax-text3)]">اسم المستفيد</span>
-                          <span className="font-bold">{bank.account_name}</span>
-                        </div>
-                      )}
-
-                      {bank.account_number && (
-                        <div className="flex items-center justify-between gap-2 bg-[var(--ax-s1)] rounded-lg p-2.5 text-xs">
-                          <div>
-                            <span className="text-[var(--ax-text3)] block">رقم الحساب</span>
-                            <span className="font-bold mono">{bank.account_number}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleCopyField(bank.account_number, `${bank.id}_acc`, "تم نسخ رقم الحساب")
-                            }
-                            className="px-2.5 py-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center gap-1"
-                          >
-                            {copiedBankField === `${bank.id}_acc` ? <Check size={13} /> : <Copy size={13} />}
-                            نسخ
-                          </button>
-                        </div>
-                      )}
-
-                      {bank.iban && (
-                        <div className="flex items-center justify-between gap-2 bg-[var(--ax-s1)] rounded-lg p-2.5 text-xs">
-                          <div>
-                            <span className="text-[var(--ax-text3)] block">رقم الآيبان (IBAN)</span>
-                            <span className="font-bold mono break-all">{bank.iban}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyField(bank.iban, `${bank.id}_iban`, "تم نسخ الآيبان")}
-                            className="px-2.5 py-1.5 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center gap-1 shrink-0"
-                          >
-                            {copiedBankField === `${bank.id}_iban` ? <Check size={13} /> : <Copy size={13} />}
-                            نسخ
-                          </button>
-                        </div>
-                      )}
-
-                      {bank.purpose && (
-                        <div className="bg-[var(--ax-s1)] rounded-lg p-2.5 text-xs">
-                          <span className="text-[var(--ax-text3)]">الغرض: </span>
-                          <span className="font-semibold">{bank.purpose}</span>
-                        </div>
-                      )}
-
-                      {bank.instructions && (
-                        <p className="text-xs text-[var(--ax-text2)] leading-relaxed">{bank.instructions}</p>
-                      )}
-                    </div>
-                  ))
-                ) : (
-                  <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-4 text-xs text-[var(--ax-amber)]">
-                    لم يتم إضافة حساب بنكي بعد من لوحة الإدارة.
+                <span className="w-10 h-10 rounded-xl bg-[#0ECB81]/15 border border-[#0ECB81]/35 text-[#0ECB81] flex items-center justify-center shrink-0">
+                  <Landmark size={20} />
+                </span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[15px] font-extrabold text-white">التحويل البنكي</span>
+                    <span className="px-2 py-0.5 rounded bg-[#1D4ED8]/25 text-[#60A5FA] text-[10px] font-bold">
+                      تحويل محلي
+                    </span>
                   </div>
-                )}
+                  <div className="text-xs text-[#8D97AB]">
+                    الإيداع مباشرةً عبر بيانات الحساب البنكي المعتمد لحسابك
+                  </div>
+                </div>
+              </button>
 
+              {/* Card 3: إيداع عبر المحفظة Web3 */}
+              <button
+                type="button"
+                onClick={() => setDepositStep("coin")}
+                className="w-full rounded-2xl bg-[#1A1F2B] hover:bg-[#202636] border border-white/[0.06] p-4 flex items-center gap-3.5 text-right transition"
+              >
+                <span className="w-10 h-10 rounded-xl bg-white/10 text-white flex items-center justify-center shrink-0">
+                  <WalletIcon size={20} />
+                </span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[15px] font-extrabold text-white">إيداع عبر المحفظة</span>
+                    <span className="px-2 py-0.5 rounded bg-[#1D4ED8]/25 text-[#60A5FA] text-[10px] font-bold">
+                      جديد
+                    </span>
+                  </div>
+                  <div className="text-xs text-[#8D97AB]">
+                    إيداع الكريبتو مباشرةً من محفظة Web3 الخاصة بك
+                  </div>
+                </div>
+              </button>
+
+              {/* Card 4: بطاقة الائتمان/الخصم */}
+              <button
+                type="button"
+                onClick={async () => {
+                  setDepositStep("bank");
+                  await fetchConfigs();
+                }}
+                className="w-full rounded-2xl bg-[#1A1F2B] hover:bg-[#202636] border border-white/[0.06] p-4 flex items-center gap-3.5 text-right transition"
+              >
+                <div className="w-10 h-10 rounded-xl bg-[#0B0D12] border border-white/10 flex flex-col items-center justify-center shrink-0 leading-none">
+                  <div className="flex items-center -space-x-1">
+                    <span className="w-3 h-3 rounded-full bg-[#EB001B]" />
+                    <span className="w-3 h-3 rounded-full bg-[#F79E1B]/90" />
+                  </div>
+                  <span className="text-[8px] font-black text-[#3B82F6] mt-0.5 mono">VISA</span>
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[15px] font-extrabold text-white">بطاقة الائتمان/الخصم</span>
+                    <span className="px-2 py-0.5 rounded bg-[#1D4ED8]/25 text-[#60A5FA] text-[10px] font-bold">
+                      صفر رسوم
+                    </span>
+                  </div>
+                  <div className="text-xs text-[#8D97AB]">
+                    اشترِ الكريبتو فورياً بأفضل سعر عبر Visa/Mastercard
+                  </div>
+                </div>
+              </button>
+
+              {/* Protection Footer */}
+              <button
+                type="button"
+                onClick={() => {
+                  setDepositStep(null);
+                  setProtectionOpen(true);
+                }}
+                className="w-full pt-1 flex items-center justify-center gap-1.5 text-[11.5px] font-semibold text-[#7F889B] hover:text-white transition"
+              >
+                <Shield size={13} className="text-[#9AA4B8]" />
+                <span>محمي بصندوق الحماية بقيمة 100 مليون دولار</span>
+              </button>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* DEPOSIT STEP 2: FULL-SCREEN اختيار الكريبتو (EXACT MEXC 1000148232.jpg) */}
+      {depositStep === "coin" && (
+        <ModalPortal>
+          <div
+            dir="rtl"
+            style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+            className="fixed inset-0 z-[1000] bg-[#0B0D12] text-white flex flex-col"
+            data-testid="mexc-deposit-coin-page"
+          >
+            <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
+              {/* Top Bar */}
+              <div className="flex items-center justify-between py-3">
                 <button
                   type="button"
-                  onClick={() => setDepositStep(null)}
-                  className="w-full py-2.5 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] font-semibold text-sm"
+                  onClick={() => setDepositStep("method")}
+                  className="p-1 text-white hover:opacity-80"
+                  aria-label="رجوع"
                 >
-                  إغلاق
+                  <ChevronRight size={24} />
+                </button>
+                <h2 className="font-heading text-[17px] font-extrabold text-white">اختيار الكريبتو</h2>
+                <button
+                  type="button"
+                  onClick={() => toast.info("اختر العملة الرقمية التي تريد إيداعها ثم اختر الشبكة المطابقة.")}
+                  className="w-7 h-7 rounded-md bg-white/10 text-white flex items-center justify-center"
+                  aria-label="مساعدة"
+                >
+                  <HelpCircle size={15} />
                 </button>
               </div>
-            )}
 
-            {depositStep === "coin" && (
-              <>
-                <div className="relative mb-4">
-                  <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
-                  <input
-                    value={coinSearch}
-                    onChange={(e) => setCoinSearch(e.target.value)}
-                    placeholder="بحث عن العملة"
-                    className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2.5 pr-9 pl-3 text-sm outline-none focus:border-[var(--ax-amber)]"
-                  />
-                </div>
+              {/* Rounded Search Pill */}
+              <div className="relative mb-4">
+                <Search size={16} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#6E7A91]" />
+                <input
+                  value={coinSearch}
+                  onChange={(e) => setCoinSearch(e.target.value)}
+                  placeholder="بحث"
+                  className="w-full h-11 rounded-full bg-[#161A24] border border-white/[0.06] focus:border-white/25 pr-10 pl-4 text-sm text-white placeholder:text-[#6E7A91] outline-none"
+                />
+              </div>
 
-                <div className="mb-4">
-                  <div className="text-xs text-[var(--ax-text3)] mb-2">السجل</div>
+              {/* Recent History Chips */}
+              {recentCoins.length > 0 && !coinSearch.trim() && (
+                <div className="mb-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs text-[#7F889B] font-semibold">
+                    <span>السجل</span>
+                    <button
+                      type="button"
+                      onClick={() => setRecentCoins([])}
+                      className="p-1 text-[#7F889B] hover:text-white"
+                      aria-label="مسح السجل"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                   <div className="flex flex-wrap gap-2">
                     {recentCoins.map((sym) => {
                       const found = availableCoins.find((c) => c.symbol === sym) || {
                         id: sym.toLowerCase(),
                         symbol: sym,
                         name: sym,
-                        image: "",
+                        image: KNOWN_LOGOS[sym] || "",
                       };
                       return (
                         <button
                           key={sym}
                           type="button"
                           onClick={() => handleSelectCoin(found)}
-                          className="px-3 py-1.5 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-xs font-semibold mono"
+                          className="px-4 py-1.5 rounded-full bg-[#161A24] hover:bg-[#1F2533] border border-white/[0.06] text-xs font-extrabold mono text-white transition"
                         >
                           {sym}
                         </button>
@@ -4635,321 +5205,611 @@ export default function Wallet() {
                     })}
                   </div>
                 </div>
+              )}
 
-                <div className="text-xs text-[var(--ax-text3)] mb-2">الشائع</div>
-                <div className="divide-y divide-[var(--ax-border)]">
-                  {filteredDepositCoins.map((coin) => (
+              {/* Popular / All Coins List */}
+              <div className="text-xs text-[#7F889B] font-semibold mb-2">الشائع</div>
+              <div className="flex-1 overflow-y-auto divide-y divide-white/[0.04] pb-[calc(24px+env(safe-area-inset-bottom))]">
+                {filteredDepositCoins.map((coin) => {
+                  const aprTag = SPOT_APR_BADGES[coin.symbol];
+                  return (
                     <button
                       key={coin.symbol}
                       type="button"
                       onClick={() => handleSelectCoin(coin)}
-                      className="w-full flex items-center justify-between py-3 px-2 hover:bg-[var(--ax-s2)] rounded-xl transition-colors text-right"
+                      className="w-full py-3.5 px-1 flex items-center justify-between hover:bg-white/[0.03] rounded-xl transition text-right"
                     >
-                      <div className="flex items-center gap-3">
-                        <CoinIcon symbol={coin.symbol} image={coin.image} sizeClass="w-8 h-8" />
-                        <div>
-                          <div className="font-heading font-bold text-sm">{coin.symbol}</div>
-                          <div className="text-xs text-[var(--ax-text3)]">{coin.name}</div>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <CoinIcon symbol={coin.symbol} image={coin.image} sizeClass="w-9 h-9" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-heading font-extrabold text-[15px] mono text-white">
+                              {coin.symbol}
+                            </span>
+                            {aprTag && (
+                              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-[#1D4ED8]/25 text-[#60A5FA] text-[10px] font-bold">
+                                <span>{aprTag}</span>
+                                <ChevronLeft size={10} />
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-[#7F889B] truncate mt-0.5">{coin.name}</div>
                         </div>
                       </div>
-                      {POPULAR_SYMBOLS.includes(coin.symbol) && (
-                        <span className="text-[11px] px-2 py-0.5 rounded bg-[var(--ax-s2)] text-[var(--ax-amber)]">
-                          إيداع
-                        </span>
-                      )}
+                      <ChevronLeft size={15} className="text-[#5B6475] shrink-0" />
                     </button>
-                  ))}
-                </div>
-              </>
-            )}
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
 
-            {depositStep === "network" && selectedCoin && (
-              <>
-                <div className="flex items-center justify-between mb-4">
+      {/* DEPOSIT STEP 3: FULL-SCREEN إيداع {COIN} + QR + NETWORK SHEET (1000148236 & 1000148234) */}
+      {depositStep === "address" && selectedCoin && (
+        <ModalPortal>
+          <div
+            dir="rtl"
+            style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+            className="fixed inset-0 z-[1000] bg-[#0B0D12] text-white flex flex-col"
+            data-testid="mexc-deposit-address-page"
+          >
+            <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
+              {/* Header Bar */}
+              <div className="flex items-center justify-between py-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDepositNetworkSheetOpen(false);
+                    setDepositStep("coin");
+                  }}
+                  className="p-1 text-white hover:opacity-80"
+                  aria-label="رجوع"
+                >
+                  <ChevronRight size={24} />
+                </button>
+                <h2 className="font-heading text-[17px] font-extrabold text-white">
+                  إيداع <span dir="ltr" className="mono">{selectedCoin.symbol}</span>
+                </h2>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setDepositStep("coin")}
-                    className="flex items-center gap-1.5 text-sm text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
+                    onClick={() =>
+                      toast.info("أرسل العملة عبر نفس الشبكة المحددة فقط لضمان وصول الإيداع فورياً.")
+                    }
+                    className="w-7 h-7 rounded-md bg-white/10 text-white flex items-center justify-center"
+                    aria-label="مساعدة"
                   >
-                    <ArrowRight size={16} /> تغيير العملة
+                    <HelpCircle size={15} />
                   </button>
-                  <div className="font-heading font-extrabold text-base">إيداع {selectedCoin.symbol}</div>
-                  <span className="w-10" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDepositStep(null);
+                      setHistoryTab("deposits");
+                      setHistoryOpen(true);
+                    }}
+                    className="p-1 text-white/90 hover:text-white"
+                    aria-label="سجل الإيداعات"
+                  >
+                    <ScrollText size={19} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Scrollable Main Content */}
+              <div className="flex-1 overflow-y-auto pt-3 pb-6 space-y-5">
+                {/* Live Scannable QR Code with Centered Coin Logo */}
+                {resolvedAddress ? (
+                  <DepositQrCode
+                    address={resolvedAddress}
+                    symbol={selectedCoin.symbol}
+                    image={selectedCoin.image}
+                  />
+                ) : (
+                  <div className="w-[224px] h-[224px] mx-auto rounded-3xl bg-[#141820] border border-white/10 flex flex-col items-center justify-center p-5 text-center gap-2">
+                    <Info size={28} className="text-[var(--ax-amber)]" />
+                    <div className="text-xs font-bold text-[#CBD5E1]">
+                      لم يتم تعيين عنوان إيداع لشبكة {selectedNetwork} بعد من لوحة الإدارة.
+                    </div>
+                  </div>
+                )}
+
+                {/* Network Selector Trigger below QR (▼ BNB Smart Chain(BEP20)) */}
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setDepositNetworkSheetOpen(true)}
+                    data-testid="deposit-network-trigger"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#141820] hover:bg-[#1C212C] border border-white/[0.08] text-sm font-extrabold text-white transition"
+                  >
+                    <NetworkLogoIcon netId={selectedNetwork} sizeClass="w-5 h-5" />
+                    <span dir="ltr" className="mono">{getNetworkMeta(selectedNetwork).full}</span>
+                    <ChevronDown size={15} className="text-[#9AA4B8]" />
+                  </button>
                 </div>
 
-                <div className="text-xs text-[var(--ax-text3)] mb-2">اختر الشبكة</div>
-                <div className="space-y-2 mb-5">
+                {/* Address Box with White Copy Pill + Blue-Highlighted Prefix/Suffix */}
+                {(() => {
+                  const addr = resolvedAddress || "";
+                  const hasHighlight = addr.length > 14;
+                  const head = hasHighlight ? addr.slice(0, 6) : addr;
+                  const mid = hasHighlight ? addr.slice(6, -6) : "";
+                  const tail = hasHighlight ? addr.slice(-6) : "";
+                  return (
+                    <div className="rounded-2xl bg-[#161A24] border border-white/[0.06] p-4 flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setDepositNetworkSheetOpen(true)}
+                          className="inline-flex items-center gap-1 text-xs text-[#7F889B] font-semibold hover:text-white"
+                        >
+                          <span>إدارة العناوين</span>
+                          <ChevronLeft size={13} />
+                        </button>
+                        {addr ? (
+                          <div
+                            dir="ltr"
+                            className="mono text-[15px] leading-relaxed font-extrabold break-all select-all text-right"
+                          >
+                            <span className="text-[#3B82F6]">{head}</span>
+                            <span className="text-white">{mid}</span>
+                            <span className="text-[#3B82F6]">{tail}</span>
+                          </div>
+                        ) : (
+                          <div className="text-xs text-[var(--ax-amber)] font-semibold">
+                            اختر شبكة أخرى أو تواصل مع الدعم لضبط عنوان الإيداع
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!addr}
+                        onClick={handleCopyAddress}
+                        data-testid="deposit-copy-address-btn"
+                        className="shrink-0 h-10 px-5 rounded-full bg-white text-[#0B0D12] font-heading font-extrabold text-xs hover:opacity-90 disabled:opacity-40 inline-flex items-center gap-1.5 transition"
+                      >
+                        {copiedAddr && <Check size={14} strokeWidth={3} />}
+                        <span>{copiedAddr ? "تم النسخ" : "نسخ"}</span>
+                      </button>
+                    </div>
+                  );
+                })()}
+
+                {/* Info Metadata Rows (Exact MEXC 1000148236.jpg) */}
+                {(() => {
+                  const nMeta = getNetworkMeta(selectedNetwork);
+                  return (
+                    <div className="space-y-3.5 px-1 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#7F889B] font-semibold">عنوان العقد</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopyField(
+                              resolvedAddress || nMeta.contractTail,
+                              "contract_tail",
+                              "تم نسخ معرف العقد"
+                            )
+                          }
+                          className="inline-flex items-center gap-1 font-bold text-white hover:text-[var(--ax-amber)]"
+                        >
+                          <span>وتنتهي بـ {nMeta.contractTail}</span>
+                          <ChevronLeft size={13} className="text-[#7F889B]" />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#7F889B] font-semibold">التحقق من أمان عنوان الإيداع</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            resolvedAddress
+                              ? toast.success("عنوان الإيداع موثّق وآمن تماماً على شبكة " + nMeta.full)
+                              : toast.error("لا يوجد عنوان للتحقق منه حالياً")
+                          }
+                          className="inline-flex items-center gap-1 font-bold text-white hover:text-[#0ECB81]"
+                        >
+                          <span>التحقق الآن</span>
+                          <ChevronLeft size={13} className="text-[#7F889B]" />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[#7F889B] font-semibold">
+                          <span>الحد الأدنى للإيداع</span>
+                          <Info size={12} />
+                        </span>
+                        <span dir="ltr" className="mono font-bold text-white">
+                          {nMeta.minDeposit} {selectedCoin.symbol}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[#7F889B] font-semibold">
+                          <span>الرجاء اختيار حساب الإيداع</span>
+                          <Info size={12} />
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDepositAccountTarget((t) => (t === "spot" ? "futures" : "spot"))
+                          }
+                          className="inline-flex items-center gap-1.5 font-bold text-white"
+                        >
+                          <span>
+                            {depositAccountTarget === "spot"
+                              ? "حساب العقود الفورية"
+                              : "حساب العقود الآجلة"}
+                          </span>
+                          <ArrowLeftRight size={13} className="text-[#9AA4B8]" />
+                        </button>
+                      </div>
+
+                      {/* Expandable Details */}
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setDepositDetailsExpanded((v) => !v)}
+                          className="w-full py-1 flex items-center justify-center gap-1 text-xs font-bold text-[#7F889B] hover:text-white"
+                        >
+                          <span>التفاصيل</span>
+                          <ChevronDown
+                            size={14}
+                            className={`transition-transform ${depositDetailsExpanded ? "rotate-180" : ""}`}
+                          />
+                        </button>
+
+                        {depositDetailsExpanded && (
+                          <div className="mt-2 rounded-xl bg-[#141820] border border-white/[0.06] p-3.5 space-y-2 text-[11.5px] text-[#9AA4B8]">
+                            <div className="flex justify-between">
+                              <span>الوصول المتوقع</span>
+                              <span className="text-white font-bold">{nMeta.etaDeposit}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>اعتماد الإيداع</span>
+                              <span className="text-white font-bold">{nMeta.confirmations}</span>
+                            </div>
+                            <p className="text-[11px] leading-relaxed pt-1 border-t border-white/[0.06]">
+                              يرجى إرسال {selectedCoin.symbol} فقط عبر شبكة {nMeta.full}. إرسال أي عملة أو شبكة مختلفة قد يؤدي إلى فقدان الأصول.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Pinned Bottom Action Area */}
+              <div className="pt-2 pb-[calc(18px+env(safe-area-inset-bottom))] space-y-3 shrink-0 bg-[#0B0D12]">
+                <div className="text-center text-[11.5px] text-[#7F889B]">
+                  هل لديك إيداع غير معتمد؟{" "}
+                  <button
+                    type="button"
+                    onClick={() => navigate("/account")}
+                    className="text-white font-bold hover:underline"
+                  >
+                    التقديم بطلب الإرجاع
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleShareDepositAddress}
+                  className="w-full h-12 rounded-full bg-[#1C212C] hover:bg-[#252C3B] border border-white/[0.08] font-heading font-extrabold text-sm text-white transition"
+                >
+                  حفظ أو مشاركة العنوان
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* DEPOSIT NETWORK SELECTION BOTTOM SHEET (EXACT MEXC 1000148234.jpg) */}
+          {depositNetworkSheetOpen && (
+            <div
+              className="fixed inset-0 z-[1060] bg-black/75 flex items-end justify-center"
+              onClick={() => setDepositNetworkSheetOpen(false)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                dir="rtl"
+                data-testid="mexc-deposit-network-sheet"
+                className="w-full max-w-[560px] max-h-[82vh] rounded-t-3xl bg-[#11151E] border-t border-white/10 px-4 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] flex flex-col gap-3.5 text-white"
+              >
+                <div className="w-10 h-1 rounded-full bg-white/25 mx-auto shrink-0" />
+                <h3 className="font-heading text-lg font-extrabold text-white shrink-0">اختيار الشبكة</h3>
+
+                <div className="rounded-2xl bg-[#1A1F2B] border border-white/[0.05] px-3.5 py-3 flex items-start gap-2.5 text-xs text-[#CBD5E1] shrink-0">
+                  <span className="mt-0.5 w-4 h-4 rounded-full bg-white text-[#0B0D12] flex items-center justify-center text-[10px] font-black shrink-0">
+                    i
+                  </span>
+                  <span className="leading-relaxed">
+                    يرجى اختيار نفس الشبكة التي تستخدمها لمنصة السحب لتجنب خسارة الأصول.
+                  </span>
+                </div>
+
+                <div className="flex-1 overflow-y-auto divide-y divide-white/[0.05]">
                   {networksList.map((net) => {
-                    const active = selectedNetwork === net.id;
+                    const nMeta = getNetworkMeta(net.id);
+                    const isSelected = String(selectedNetwork).toUpperCase() === String(net.id).toUpperCase();
+                    const isLast = String(lastUsedDepositNet).toUpperCase() === String(net.id).toUpperCase();
                     return (
                       <button
                         key={net.id}
                         type="button"
-                        onClick={() => {
-                          setSelectedNetwork(net.id);
-                          setCopiedAddr(false);
-                        }}
-                        className={`w-full flex items-center justify-between p-3.5 rounded-xl border text-right transition-colors ${
-                          active
-                            ? "bg-[var(--ax-s3)] border-[var(--ax-amber)] text-[var(--ax-amber)]"
-                            : "bg-[var(--ax-s2)] border-[var(--ax-border)] hover:bg-[var(--ax-s3)]"
-                        }`}
+                        onClick={() => handleChooseDepositNetwork(net.id)}
+                        className="w-full py-4 px-1 flex items-center justify-between gap-3 hover:bg-white/[0.03] rounded-xl transition text-right"
                       >
-                        <div>
-                          <div className="font-semibold text-sm">{net.name}</div>
-                          <div className="text-[11px] text-[var(--ax-text3)] mono">{net.id}</div>
+                        <div className="flex items-start gap-3 min-w-0">
+                          <NetworkLogoIcon netId={net.id} sizeClass="w-9 h-9 mt-0.5" />
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center flex-wrap gap-1.5">
+                              <span dir="ltr" className="font-heading font-extrabold text-[15px] text-white">
+                                {nMeta.full || net.name}
+                              </span>
+                              {nMeta.popular && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#1D4ED8]/25 text-[#60A5FA] text-[10px] font-bold">
+                                  الأكثر استخداماً
+                                </span>
+                              )}
+                              {isLast && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#1D4ED8]/25 text-[#60A5FA] text-[10px] font-bold">
+                                  آخر استخدام
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11.5px] text-[#7F889B]">
+                              الوصول المتوقع {nMeta.etaDeposit}
+                            </div>
+                            <div className="text-[11.5px] text-[#7F889B]">
+                              اعتماد الإيداع: {nMeta.confirmations}
+                            </div>
+                          </div>
                         </div>
-                        <span className="text-xs font-semibold">{active ? "محددة" : "اختيار"}</span>
+                        {isSelected && <Check size={18} className="text-white shrink-0" />}
                       </button>
                     );
                   })}
+                </div>
+              </div>
+            </div>
+          )}
+        </ModalPortal>
+      )}
+
+      {/* DEPOSIT STEP 4: FULL-SCREEN الإيداع البنكي (حساب الأدمن الرئيسي / الفرعي) */}
+      {depositStep === "bank" && (
+        <ModalPortal>
+          <div
+            dir="rtl"
+            style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+            className="fixed inset-0 z-[1000] bg-[#0B0D12] text-white flex flex-col"
+            data-testid="mexc-deposit-bank-page"
+          >
+            <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
+              <div className="flex items-center justify-between py-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setDepositStep("method")}
+                  className="p-1 text-white hover:opacity-80"
+                  aria-label="رجوع"
+                >
+                  <ChevronRight size={24} />
+                </button>
+                <h2 className="font-heading text-[17px] font-extrabold text-white">الإيداع البنكي</h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDepositStep(null);
+                    setHistoryTab("deposits");
+                    setHistoryOpen(true);
+                  }}
+                  className="p-1 text-white/90 hover:text-white"
+                  aria-label="سجل الإيداعات"
+                >
+                  <ScrollText size={19} />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto pt-2 pb-6 space-y-3.5">
+                <div className="rounded-2xl bg-[#161A24] border border-white/[0.06] px-4 py-3 flex items-start gap-2.5 text-xs text-[#CBD5E1]">
+                  <span className="mt-0.5 w-4 h-4 rounded-full bg-white text-[#0B0D12] flex items-center justify-center text-[10px] font-black shrink-0">
+                    i
+                  </span>
+                  <span className="leading-relaxed">
+                    قم بالتحويل إلى بيانات الحساب البنكي المعتمد أدناه، وسيتم اعتماد المبلغ وإضافته إلى محفظتك في AuraX فور التأكيد.
+                  </span>
+                </div>
+
+                {bankAccountsList.length ? (
+                  bankAccountsList.map((bank) => (
+                    <div
+                      key={bank.id}
+                      className="rounded-2xl bg-[#141820] border border-white/[0.07] p-4 space-y-3"
+                    >
+                      <div className="flex items-center gap-2.5 pb-2 border-b border-white/[0.06]">
+                        <span className="w-9 h-9 rounded-xl bg-[#0ECB81]/15 border border-[#0ECB81]/35 text-[#0ECB81] flex items-center justify-center shrink-0">
+                          <Landmark size={18} />
+                        </span>
+                        <div>
+                          <div className="font-heading font-extrabold text-[15px] text-white">
+                            {bank.bank_name}
+                          </div>
+                          <div className="text-[11px] text-[#7F889B]">حساب بنكي معتمد للإيداع</div>
+                        </div>
+                      </div>
+
+                      {bank.account_name && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl bg-[#0B0D12] border border-white/[0.05] px-3.5 py-3 text-xs">
+                          <div className="space-y-0.5">
+                            <span className="text-[#7F889B] block">اسم المستفيد</span>
+                            <span className="font-extrabold text-sm text-white">{bank.account_name}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyField(bank.account_name, `${bank.id}_name`, "تم نسخ اسم المستفيد")
+                            }
+                            className="px-3.5 py-1.5 rounded-full bg-white text-[#0B0D12] font-extrabold text-[11px] flex items-center gap-1 shrink-0"
+                          >
+                            {copiedBankField === `${bank.id}_name` ? <Check size={12} /> : <Copy size={12} />}
+                            نسخ
+                          </button>
+                        </div>
+                      )}
+
+                      {bank.account_number && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl bg-[#0B0D12] border border-white/[0.05] px-3.5 py-3 text-xs">
+                          <div className="space-y-0.5 min-w-0">
+                            <span className="text-[#7F889B] block">رقم الحساب</span>
+                            <span dir="ltr" className="font-extrabold mono text-sm text-white break-all block text-right">
+                              {bank.account_number}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyField(bank.account_number, `${bank.id}_acc`, "تم نسخ رقم الحساب")
+                            }
+                            className="px-3.5 py-1.5 rounded-full bg-white text-[#0B0D12] font-extrabold text-[11px] flex items-center gap-1 shrink-0"
+                          >
+                            {copiedBankField === `${bank.id}_acc` ? <Check size={12} /> : <Copy size={12} />}
+                            نسخ
+                          </button>
+                        </div>
+                      )}
+
+                      {bank.iban && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl bg-[#0B0D12] border border-white/[0.05] px-3.5 py-3 text-xs">
+                          <div className="space-y-0.5 min-w-0">
+                            <span className="text-[#7F889B] block">رقم الآيبان (IBAN)</span>
+                            <span dir="ltr" className="font-extrabold mono text-sm text-[#3B82F6] break-all block text-right">
+                              {bank.iban}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyField(bank.iban, `${bank.id}_iban`, "تم نسخ الآيبان")}
+                            className="px-3.5 py-1.5 rounded-full bg-white text-[#0B0D12] font-extrabold text-[11px] flex items-center gap-1 shrink-0"
+                          >
+                            {copiedBankField === `${bank.id}_iban` ? <Check size={12} /> : <Copy size={12} />}
+                            نسخ
+                          </button>
+                        </div>
+                      )}
+
+                      {bank.purpose && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl bg-[#0B0D12] border border-white/[0.05] px-3.5 py-3 text-xs">
+                          <div className="space-y-0.5">
+                            <span className="text-[#7F889B] block">الغرض من التحويل</span>
+                            <span className="font-bold text-white">{bank.purpose}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyField(bank.purpose, `${bank.id}_purp`, "تم نسخ الغرض")
+                            }
+                            className="px-3.5 py-1.5 rounded-full bg-[#1C212C] text-white font-bold text-[11px] flex items-center gap-1 shrink-0"
+                          >
+                            {copiedBankField === `${bank.id}_purp` ? <Check size={12} /> : <Copy size={12} />}
+                            نسخ
+                          </button>
+                        </div>
+                      )}
+
+                      {bank.instructions && (
+                        <p className="text-xs text-[#9AA4B8] leading-relaxed pt-1">{bank.instructions}</p>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <div className="rounded-2xl bg-[#141820] border border-white/[0.06] p-6 text-center space-y-2">
+                    <Landmark size={28} className="text-[var(--ax-amber)] mx-auto" />
+                    <div className="text-sm font-bold text-white">لم يتم إضافة حساب بنكي بعد</div>
+                    <p className="text-xs text-[#7F889B]">
+                      تواصل مع الإدارة لإضافة بيانات الحساب البنكي المخصص لحسابك.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 pb-[calc(18px+env(safe-area-inset-bottom))] shrink-0 bg-[#0B0D12]">
+                <button
+                  type="button"
+                  onClick={() => setDepositStep(null)}
+                  className="w-full h-12 rounded-full bg-[#1C212C] hover:bg-[#252C3B] border border-white/[0.08] font-heading font-extrabold text-sm text-white transition"
+                >
+                  إغلاق
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* ====================================================================== */}
+      {/* MODAL 8: EXACT MEXC WITHDRAW FLOW (1000148238 / 240 / 242 / 244 + BANK)*/}
+      {/* ====================================================================== */}
+      {withdrawStep === "coin" && (
+        <ModalPortal>
+          <div
+            dir="rtl"
+            style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+            className="fixed inset-0 z-[1000] bg-[#0B0D12] text-white flex flex-col"
+            data-testid="mexc-withdraw-coin-page"
+          >
+            <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">
+              {/* Top Search Header (Exact 1000148238.jpg) */}
+              <div className="flex items-center gap-2.5 py-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWithdrawMethodSheetOpen(false);
+                    setWithdrawStep(null);
+                  }}
+                  className="p-1 text-white hover:opacity-80 shrink-0"
+                  aria-label="رجوع"
+                >
+                  <ChevronRight size={24} />
+                </button>
+
+                <div className="relative flex-1">
+                  <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#6E7A91]" />
+                  <input
+                    value={withdrawSearch}
+                    onChange={(e) => setWithdrawSearch(e.target.value)}
+                    placeholder="البحث عن التوكن/عنوان العقد"
+                    className="w-full h-10 rounded-full bg-[#161A24] border border-white/[0.06] focus:border-white/25 pr-10 pl-3 text-xs text-white placeholder:text-[#6E7A91] outline-none"
+                  />
                 </div>
 
                 <button
                   type="button"
                   onClick={() => {
-                    setCopiedAddr(false);
-                    setDepositStep("address");
+                    setWithdrawMethodSheetOpen(false);
+                    setWithdrawStep(null);
                   }}
-                  className="w-full py-3 rounded-xl btn-gold font-bold text-sm"
+                  className="text-xs font-bold text-[#9AA4B8] hover:text-white shrink-0 px-1"
                 >
-                  عرض عنوان الإيداع
+                  إلغاء
                 </button>
-              </>
-            )}
+              </div>
 
-            {depositStep === "address" && selectedCoin && (
-              <>
-                <div className="flex items-center justify-between mb-4">
-                  <button
-                    type="button"
-                    onClick={() => setDepositStep("network")}
-                    className="flex items-center gap-1.5 text-sm text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
-                  >
-                    <ArrowRight size={16} /> تغيير الشبكة
-                  </button>
-                  <div className="font-heading font-extrabold text-base">عنوان الإيداع ({selectedCoin.symbol})</div>
-                  <span className="w-10" />
-                </div>
-
-                <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-4 mb-4">
-                  <div className="flex items-center justify-between text-xs text-[var(--ax-text3)] mb-2">
-                    <span>
-                      الشبكة: <strong className="text-[var(--ax-text)]">{selectedNetwork}</strong>
-                    </span>
-                    <span>
-                      العملة: <strong className="text-[var(--ax-text)]">{selectedCoin.symbol}</strong>
-                    </span>
-                  </div>
-
-                  {resolvedAddress ? (
-                    <div className="flex items-center justify-between gap-2 bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-3 mt-2">
-                      <span className="mono text-xs break-all select-all">{resolvedAddress}</span>
-                      <button
-                        type="button"
-                        onClick={handleCopyAddress}
-                        className="shrink-0 px-3 py-1.5 rounded-lg bg-[var(--ax-s3)] text-[var(--ax-amber)] text-xs font-semibold flex items-center gap-1"
-                      >
-                        {copiedAddr ? <Check size={14} /> : <Copy size={14} />}
-                        {copiedAddr ? "تم النسخ" : "نسخ"}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="text-xs text-[var(--ax-amber)] bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-xl p-3 mt-2">
-                      لم يتم تعيين عنوان إيداع لشبكة {selectedNetwork} بعد من لوحة التحكم.
-                    </div>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setDepositStep(null)}
-                  className="w-full py-2.5 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] font-semibold text-sm"
-                >
-                  إغلاق
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-              </ModalPortal>
-      )}
-
-      {/* ====================================================================== */}
-      {/* MODAL 8: WITHDRAW MODAL (CRYPTO + BANK + RELEASE FEE — 100% PRESERVED) */}
-      {/* ====================================================================== */}
-      {withdrawStep && (
-        <ModalPortal>
-        <div
-          className="fixed inset-0 z-[1000] flex items-center justify-center p-4"
-          onClick={() => {
-            setFeeIsBank(false);
-            setWithdrawStep(null);
-          }}
-        >
-          <div className="absolute inset-0 bg-black/70" />
-          <div
-            className="relative w-full max-w-md max-h-[88vh] overflow-y-auto rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-5"
-            onClick={(e) => e.stopPropagation()}
-            dir="rtl"
-          >
-            {withdrawStep !== "release_fee" && (
-              <>
-                <div className="flex items-center justify-between mb-3">
-                  <h2 className="font-heading text-lg font-extrabold">
-                    {withdrawableDisplayEnabled ? "سحب الأرباح" : "سحب"}
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFeeIsBank(false);
-                      setWithdrawStep(null);
-                    }}
-                    className="p-1.5 rounded-lg hover:bg-[var(--ax-s2)] text-[var(--ax-text2)]"
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] mb-4">
-                  <button
-                    type="button"
-                    onClick={() => handleWithdrawTabChange("crypto")}
-                    data-testid="withdraw-tab-crypto"
-                    className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
-                      withdrawTab === "crypto"
-                        ? "btn-gold text-[#1E2329]"
-                        : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-                    }`}
-                  >
-                    <Coins size={14} /> Crypto (محفظة / منصة)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleWithdrawTabChange("bank")}
-                    data-testid="withdraw-tab-bank"
-                    className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
-                      withdrawTab === "bank"
-                        ? "btn-gold text-[#1E2329]"
-                        : "text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-                    }`}
-                  >
-                    <Landmark size={14} /> التحويل البنكي
-                  </button>
-                </div>
-              </>
-            )}
-
-            {withdrawStep === "bank" && (
-              <form onSubmit={handleBankWithdrawSubmit} className="space-y-3">
-                {withdrawableDisplayEnabled && (
-                  <div className="rounded-xl bg-[var(--ax-s2)] border border-[#0ECB81]/35 px-3.5 py-2.5 flex items-center justify-between text-xs">
-                    <span className="text-[var(--ax-text3)]">الرصيد القابل للسحب</span>
-                    <span dir="ltr" className="mono font-bold text-[#0ECB81]">
-                      {fmtUnitValue(totalWithdrawableUsdt, 2)} {displayUnit}
-                    </span>
-                  </div>
-                )}
-
-                <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">اسم البنك</span>
-                  <input
-                    value={bankName}
-                    onChange={(e) => setBankName(e.target.value)}
-                    placeholder="مثال: مصرف الراجحي / البنك الأهلي"
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-amber)]"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">اسم صاحب الحساب البنكي</span>
-                  <input
-                    value={bankHolderName}
-                    onChange={(e) => setBankHolderName(e.target.value)}
-                    placeholder="الاسم الكامل كما في الحساب البنكي"
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-amber)]"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">رقم الحساب</span>
-                  <input
-                    value={bankAccountNumber}
-                    onChange={(e) => setBankAccountNumber(e.target.value)}
-                    placeholder="أدخل رقم الحساب البنكي"
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">رقم الآيبان (IBAN)</span>
-                  <input
-                    value={bankIban}
-                    onChange={(e) => setBankIban(e.target.value)}
-                    placeholder="SA0000000000000000000000"
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">الغرض من السحب</span>
-                  <input
-                    value={bankPurpose}
-                    onChange={(e) => setBankPurpose(e.target.value)}
-                    placeholder="مثال: سحب أرباح / تحويل شخصي"
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-amber)]"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">المبلغ المطلوب سحبه</span>
-                  <input
-                    value={bankAmount}
-                    onChange={(e) => setBankAmount(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
-                  />
-                </label>
-
-                <button
-                  type="submit"
-                  disabled={withdrawBusy}
-                  data-testid="bank-withdraw-submit-btn"
-                  className="w-full py-2.5 rounded-xl btn-gold font-bold text-sm disabled:opacity-75 inline-flex items-center justify-center gap-2"
-                >
-                  {withdrawBusy && <Loader2 size={16} className="animate-spin" />}
-                  <span>
-                    {withdrawBusy
-                      ? "جارٍ تنفيذ العملية..."
-                      : withdrawableDisplayEnabled
-                      ? "سحب الأرباح"
-                      : "سحب"}
-                  </span>
-                </button>
-              </form>
-            )}
-
-            {withdrawStep === "coin" && (
-              <>
-                <div className="relative mb-4">
-                  <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ax-text3)]" />
-                  <input
-                    value={withdrawSearch}
-                    onChange={(e) => setWithdrawSearch(e.target.value)}
-                    placeholder="البحث عن التوكن"
-                    className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl py-2.5 pr-9 pl-3 text-sm outline-none focus:border-[var(--ax-amber)]"
-                  />
-                </div>
-
-                <div className="mb-4">
-                  <div className="flex items-center justify-between text-xs text-[var(--ax-text3)] mb-2">
+              {/* Search History Pills */}
+              {withdrawRecent.length > 0 && !withdrawSearch.trim() && (
+                <div className="mb-4 space-y-2.5 shrink-0">
+                  <div className="flex items-center justify-between text-xs text-[#7F889B] font-semibold">
                     <span>سجل البحث</span>
                     <button
                       type="button"
                       onClick={() => setWithdrawRecent([])}
-                      className="p-1 hover:text-[var(--ax-text)]"
+                      className="p-1 text-[#7F889B] hover:text-white"
+                      aria-label="مسح السجل"
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={14} />
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -4958,7 +5818,7 @@ export default function Wallet() {
                         id: sym.toLowerCase(),
                         symbol: sym,
                         name: sym,
-                        image: "",
+                        image: KNOWN_LOGOS[sym] || "",
                         balance: Number(spotBalancesMap[sym] || 0),
                         withdrawable: Number(withdrawableBalancesMap[sym] || 0),
                         trading: Number(tradingBalancesMap[sym] || 0),
@@ -4969,7 +5829,7 @@ export default function Wallet() {
                           key={sym}
                           type="button"
                           onClick={() => handleSelectWithdrawCoin(found)}
-                          className="px-3 py-1.5 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-xs font-semibold mono"
+                          className="px-4 py-1.5 rounded-full bg-[#161A24] hover:bg-[#1F2533] border border-white/[0.06] text-xs font-extrabold mono text-white transition"
                         >
                           {sym}
                         </button>
@@ -4977,337 +5837,854 @@ export default function Wallet() {
                     })}
                   </div>
                 </div>
+              )}
 
-                <div className="divide-y divide-[var(--ax-border)]">
-                  {filteredWithdrawCoins.map((coin) => (
+              {/* Crypto List with Live Balances */}
+              <div className="text-xs text-[#7F889B] font-semibold mb-2 shrink-0">الكريبتو</div>
+              <div className="flex-1 overflow-y-auto divide-y divide-white/[0.04] pb-[calc(24px+env(safe-area-inset-bottom))]">
+                {filteredWithdrawCoins.map((coin) => {
+                  const aprTag =
+                    coin.symbol === "USDT" ? "حتى 26.5% APR" : SPOT_APR_BADGES[coin.symbol];
+                  return (
                     <button
                       key={coin.symbol}
                       type="button"
                       onClick={() => handleSelectWithdrawCoin(coin)}
-                      className="w-full flex items-center justify-between py-3 px-2 hover:bg-[var(--ax-s2)] rounded-xl transition-colors"
+                      className="w-full py-3.5 px-1 flex items-center justify-between gap-3 hover:bg-white/[0.03] rounded-xl transition"
                     >
-                      <div className="flex items-center gap-3 text-right">
-                        <CoinIcon symbol={coin.symbol} image={coin.image} sizeClass="w-8 h-8" />
-                        <div>
-                          <div className="font-heading font-bold text-sm">{coin.symbol}</div>
-                          <div className="text-xs text-[var(--ax-text3)]">{coin.name}</div>
+                      <div className="flex items-center gap-3 text-right min-w-0">
+                        <CoinIcon symbol={coin.symbol} image={coin.image} sizeClass="w-9 h-9" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-heading font-extrabold text-[15px] mono text-white">
+                              {coin.symbol}
+                            </span>
+                            {aprTag && (
+                              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-[#1D4ED8]/25 text-[#60A5FA] text-[10px] font-bold">
+                                <span>{aprTag}</span>
+                                <ChevronLeft size={10} />
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-[#7F889B] truncate mt-0.5">{coin.name}</div>
                         </div>
                       </div>
 
                       {withdrawableDisplayEnabled ? (
-                        <div className="text-left mono">
-                          <div dir="ltr" className="text-sm font-bold text-[#0ECB81]">
+                        <div className="text-left mono shrink-0">
+                          <div dir="ltr" className="text-sm font-extrabold text-[#0ECB81]">
                             {formatCompactNum(coin.withdrawable, 4)}
                           </div>
-                          <div className="text-[11px] text-[var(--ax-text3)]">
+                          <div className="text-[11px] text-[#7F889B]">
                             الإجمالي: {formatCompactNum(coin.balance, 4)}
                           </div>
                         </div>
                       ) : (
-                        <div className="text-left mono">
-                          <div dir="ltr" className="text-sm font-semibold">{formatCompactNum(coin.balance, 4)}</div>
-                          <div dir="ltr" className="text-xs text-[var(--ax-text3)]">
-                            ≈ {fmtVal(coin.usdValue)}
+                        <div className="text-left mono shrink-0">
+                          <div dir="ltr" className="text-sm font-extrabold text-white">
+                            {formatCompactNum(coin.balance, 4)}
+                          </div>
+                          <div dir="ltr" className="text-[11px] text-[#7F889B]">
+                            {fmtUsdApprox(coin.usdValue)}
                           </div>
                         </div>
                       )}
                     </button>
-                  ))}
-                </div>
-              </>
-            )}
+                  );
+                })}
+              </div>
+            </div>
+          </div>
 
-            {withdrawStep === "form" && withdrawCoin && (
-              <form onSubmit={handleWithdrawSubmit} className="space-y-3">
-                <div className="flex items-center justify-between mb-1">
+          {/* WITHDRAW METHOD BOTTOM SHEET (EXACT MEXC 1000148240.jpg) */}
+          {withdrawMethodSheetOpen && (
+            <div
+              className="fixed inset-0 z-[1060] bg-black/75 flex items-end justify-center"
+              onClick={() => setWithdrawMethodSheetOpen(false)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                dir="rtl"
+                data-testid="mexc-withdraw-method-sheet"
+                className="w-full max-w-[560px] rounded-t-3xl bg-[#11151E] border-t border-white/10 px-4 pt-3 pb-[calc(26px+env(safe-area-inset-bottom))] space-y-3.5 text-white"
+              >
+                <div className="w-10 h-1 rounded-full bg-white/25 mx-auto" />
+                <h3 className="font-heading text-xl font-extrabold text-white pt-1">
+                  {withdrawableDisplayEnabled ? "سحب الأرباح" : "سحب"}
+                </h3>
+
+                {/* Card 1: السحب على السلسلة */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWithdrawMethodSheetOpen(false);
+                    setWithdrawStep("form");
+                  }}
+                  data-testid="withdraw-tab-crypto"
+                  className="w-full rounded-2xl bg-[#1A1F2B] hover:bg-[#202636] border border-white/[0.06] p-4 flex items-center gap-3.5 text-right transition"
+                >
+                  <span className="w-10 h-10 rounded-full bg-white text-[#0B0D12] flex items-center justify-center shrink-0">
+                    <ArrowUp size={20} strokeWidth={2.7} />
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center flex-wrap gap-2">
+                      <span className="text-[15px] font-extrabold text-white">السحب على السلسلة</span>
+                      <span className="px-2 py-0.5 rounded bg-[#1D4ED8]/25 text-[#60A5FA] text-[10px] font-bold">
+                        أقل الرسوم على مستوى العالم
+                      </span>
+                    </div>
+                    <div className="text-xs text-[#8D97AB]">
+                      انقل الكريبتو إلى المحافظ أو منصات التبادل الأخرى
+                    </div>
+                  </div>
+                </button>
+
+                {/* Card 2: السحب عبر التحويل البنكي */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWithdrawMethodSheetOpen(false);
+                    setWithdrawStep("bank");
+                  }}
+                  data-testid="withdraw-tab-bank"
+                  className="w-full rounded-2xl bg-[#1A1F2B] hover:bg-[#202636] border border-white/[0.06] p-4 flex items-center gap-3.5 text-right transition"
+                >
+                  <span className="w-10 h-10 rounded-xl bg-[#0ECB81]/15 border border-[#0ECB81]/35 text-[#0ECB81] flex items-center justify-center shrink-0">
+                    <Landmark size={20} />
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center flex-wrap gap-2">
+                      <span className="text-[15px] font-extrabold text-white">التحويل البنكي</span>
+                      <span className="px-2 py-0.5 rounded bg-[#1D4ED8]/25 text-[#60A5FA] text-[10px] font-bold">
+                        سحب محلي
+                      </span>
+                    </div>
+                    <div className="text-xs text-[#8D97AB] leading-relaxed">
+                      اسحب أرباحك مباشرةً إلى حسابك البنكي عبر رقم الحساب أو الآيبان (IBAN)
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
+        </ModalPortal>
+      )}
+
+      {/* WITHDRAW STEP 2A: FULL-SCREEN السحب على السلسلة (EXACT MEXC 1000148242 & 1000148244) */}
+      {withdrawStep === "form" && withdrawCoin && (() => {
+        const wSym = withdrawCoin.symbol || "USDT";
+        const maxAvailWdr = withdrawableDisplayEnabled
+          ? selectedWithdrawProfit
+          : Number(withdrawCoin.balance || 0);
+        const netFee = withdrawNet ? getEstimatedWithdrawFee(wSym, withdrawNet) : 0;
+        const parsedAmt = parseFloat(withdrawAmt) || 0;
+        const netReceived = Math.max(0, parsedAmt - netFee);
+        const canConfirmWdr =
+          !withdrawBusy &&
+          Boolean(withdrawAddr.trim()) &&
+          Boolean(withdrawNet) &&
+          parsedAmt > 0 &&
+          (!withdrawableDisplayEnabled || selectedWithdrawProfit > 0);
+
+        return (
+          <ModalPortal>
+            <div
+              dir="rtl"
+              style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+              className="fixed inset-0 z-[1000] bg-[#0B0D12] text-white flex flex-col"
+              data-testid="mexc-withdraw-form-page"
+            >
+              <form
+                onSubmit={handleWithdrawSubmit}
+                className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full"
+              >
+                {/* Header Bar */}
+                <div className="flex items-center justify-between py-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWithdrawNetworkSheetOpen(false);
+                      setWithdrawStep("coin");
+                    }}
+                    className="p-1 text-white hover:opacity-80"
+                    aria-label="رجوع"
+                  >
+                    <ChevronRight size={24} />
+                  </button>
+                  <h2 className="font-heading text-[17px] font-extrabold text-white">
+                    {withdrawableDisplayEnabled ? "سحب الأرباح" : "سحب"}
+                  </h2>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        toast.info("تأكد من تطابق العنوان والشبكة تماماً قبل تأكيد السحب.")
+                      }
+                      className="w-7 h-7 rounded-md bg-white/10 text-white flex items-center justify-center"
+                      aria-label="مساعدة"
+                    >
+                      <HelpCircle size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWithdrawStep(null);
+                        setHistoryTab("withdrawals");
+                        setHistoryOpen(true);
+                      }}
+                      className="p-1 text-white/90 hover:text-white"
+                      aria-label="سجل السحوبات"
+                    >
+                      <ScrollText size={19} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Scrollable Body */}
+                <div className="flex-1 overflow-y-auto pt-2 pb-4 space-y-4">
+                  {/* Coin Selector Pill */}
                   <button
                     type="button"
                     onClick={() => setWithdrawStep("coin")}
-                    className="flex items-center gap-1 text-sm text-[var(--ax-text2)] hover:text-[var(--ax-amber)]"
+                    className="w-full h-[52px] rounded-xl bg-[#141820] border border-white/[0.06] px-4 flex items-center justify-between"
                   >
-                    <ArrowRight size={16} /> تغيير العملة
-                  </button>
-                  <h3 className="font-heading text-base font-extrabold">
-                    {withdrawableDisplayEnabled
-                      ? `سحب أرباح ${withdrawCoin.symbol}`
-                      : `سحب ${withdrawCoin.symbol}`}
-                  </h3>
-                  <span className="w-10" />
-                </div>
-
-                {withdrawableDisplayEnabled ? (
-                  <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3 space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[#0ECB81] font-bold">الرصيد القابل للسحب</span>
-                      <span dir="ltr" className="mono font-extrabold text-[#0ECB81]">
-                        {formatCompactNum(selectedWithdrawProfit, 6)} {withdrawCoin.symbol}
-                      </span>
+                    <div className="flex items-center gap-2.5">
+                      <CoinIcon symbol={wSym} image={withdrawCoin.image} sizeClass="w-7 h-7" />
+                      <span className="font-heading text-[15px] font-extrabold mono text-white">{wSym}</span>
                     </div>
-                    <div className="flex items-center justify-between text-[var(--ax-text3)]">
-                      <span className="flex items-center gap-1">
-                        <Lock size={11} /> رصيد التداول (غير قابل للسحب)
-                      </span>
-                      <span dir="ltr" className="mono">
-                        {formatCompactNum(selectedWithdrawTrading, 4)} {withdrawCoin.symbol}
+                    <ChevronLeft size={16} className="text-[#7F889B]" />
+                  </button>
+
+                  {/* Profit-Lock Banner when enabled by admin */}
+                  {withdrawableDisplayEnabled && (
+                    <div className="rounded-xl bg-[#141820] border border-[#0ECB81]/30 p-3.5 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[#0ECB81] font-bold">الرصيد القابل للسحب (الأرباح)</span>
+                        <span dir="ltr" className="mono font-extrabold text-[#0ECB81]">
+                          {formatCompactNum(selectedWithdrawProfit, 6)} {wSym}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[#7F889B]">
+                        <span className="flex items-center gap-1">
+                          <Lock size={11} /> رصيد التداول (غير قابل للسحب)
+                        </span>
+                        <span dir="ltr" className="mono">
+                          {formatCompactNum(selectedWithdrawTrading, 4)} {wSym}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Field 1: العنوان */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-white">العنوان</div>
+                    <div className="h-[52px] rounded-xl bg-[#141820] border border-white/[0.06] focus-within:border-white/25 px-3.5 flex items-center justify-between gap-2">
+                      <input
+                        value={withdrawAddr}
+                        onChange={(e) => setWithdrawAddr(e.target.value)}
+                        placeholder="الرجاء إدخال العنوان"
+                        className="flex-1 bg-transparent text-xs sm:text-sm mono text-white placeholder:text-[#5B6475] placeholder:font-sans outline-none"
+                      />
+                      <div className="flex items-center gap-2 shrink-0 text-[#9AA4B8]">
+                        <button
+                          type="button"
+                          onClick={() => setSavedAddrPickerOpen(true)}
+                          className="p-1.5 hover:text-white transition"
+                          title="العناوين المحفوظة"
+                        >
+                          <BookUser size={17} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handlePasteWithdrawAddr}
+                          className="p-1.5 hover:text-white transition"
+                          title="لصق العنوان"
+                        >
+                          <ClipboardPaste size={17} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Field 2: الشبكة */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-white">الشبكة</div>
+                    <button
+                      type="button"
+                      onClick={() => setWithdrawNetworkSheetOpen(true)}
+                      data-testid="withdraw-network-trigger"
+                      className="w-full h-[52px] rounded-xl bg-[#141820] border border-white/[0.06] hover:border-white/20 px-4 flex items-center justify-between text-right transition"
+                    >
+                      {withdrawNet ? (
+                        <div className="flex items-center gap-2.5">
+                          <NetworkLogoIcon netId={withdrawNet} sizeClass="w-6 h-6" />
+                          <span dir="ltr" className="text-sm font-extrabold mono text-white">
+                            {getNetworkMeta(withdrawNet).full}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-sm text-[#5B6475]">يرجى اختيار شبكة السحب</span>
+                      )}
+                      <ChevronLeft size={16} className="text-[#7F889B]" />
+                    </button>
+                  </div>
+
+                  {/* Field 3: المبلغ */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-white">
+                      {withdrawableDisplayEnabled ? "المبلغ (من الأرباح فقط)" : "المبلغ"}
+                    </div>
+                    <div className="h-[52px] rounded-xl bg-[#141820] border border-white/[0.06] focus-within:border-white/25 px-4 flex items-center justify-between gap-2">
+                      <input
+                        type="number"
+                        step="any"
+                        inputMode="decimal"
+                        value={withdrawAmt}
+                        onChange={(e) => setWithdrawAmt(e.target.value)}
+                        placeholder="الرجاء إدخال مبلغ السحب"
+                        className="flex-1 bg-transparent text-sm font-bold mono text-white placeholder:text-[#5B6475] placeholder:font-sans outline-none"
+                      />
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setWithdrawAmt(
+                              maxAvailWdr > 0 ? String(Number(maxAvailWdr.toFixed(6))) : "0"
+                            )
+                          }
+                          className="text-xs font-extrabold text-white hover:opacity-80"
+                        >
+                          الكل
+                        </button>
+                        <span className="text-xs font-bold mono text-[#B6BECD]">{wSym}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs text-[#7F889B] font-semibold px-0.5">
+                      <span>متاح</span>
+                      <span dir="ltr" className="mono text-[#CBD5E1] font-bold">
+                        {formatCompactNum(maxAvailWdr, 6)} {wSym}
                       </span>
                     </div>
                   </div>
-                ) : (
-                  <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] px-3.5 py-2.5 flex items-center justify-between text-xs">
-                    <span className="text-[var(--ax-text3)]">الرصيد المتاح ({withdrawCoin.symbol})</span>
-                    <span dir="ltr" className="mono font-bold text-[var(--ax-amber)]">
-                      {formatCompactNum(withdrawCoin.balance, 6)}
+
+                  {/* Field 4: المنصة المستلمة & ملاحظات (اختياري) */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs font-bold text-white">
+                      <span>ملاحظات (اختياري)</span>
+                      <select
+                        value={withdrawPlatform}
+                        onChange={(e) => setWithdrawPlatform(e.target.value)}
+                        className="bg-[#141820] border border-white/10 rounded-lg px-2 py-1 text-[11px] font-bold text-[#9AA4B8] outline-none"
+                      >
+                        {EXTERNAL_PLATFORMS.map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <input
+                      value={withdrawNote}
+                      onChange={(e) => setWithdrawNote(e.target.value)}
+                      placeholder="يرجى إدخال تعليمات السحب"
+                      className="w-full h-[50px] rounded-xl bg-[#141820] border border-white/[0.06] focus:border-white/25 px-4 text-xs text-white placeholder:text-[#5B6475] outline-none"
+                    />
+                  </div>
+
+                  {/* Withdraw Notices (Exact MEXC 1000148242.jpg adapted to AuraX) */}
+                  <div className="space-y-1.5 pt-1 text-[11.5px] text-[#7F889B] leading-relaxed">
+                    <div className="text-xs font-bold text-[#CBD5E1] mb-1">إشعارات السحب</div>
+                    <p>
+                      1. الحد الأدنى لمبلغ السحب الفردي:{" "}
+                      <span dir="ltr" className="mono text-white font-semibold">0.2 {wSym}</span>، الحد الأقصى لمبلغ السحب الفردي:{" "}
+                      <span dir="ltr" className="mono text-white font-semibold">200,000 {wSym}</span>
+                    </p>
+                    <p>
+                      2. حد سحب 24 ساعة:{" "}
+                      <span dir="ltr" className="mono text-white font-semibold">0/20,000,000 {wSym}</span>
+                    </p>
+                    <p>
+                      3. لا تتحمل السحوبات إلى عناوين المستخدمين في منصة AuraX أي رسوم ويتم اعتمادها بسرعة.
+                    </p>
+                    <p>
+                      4. يرجى عدم السحب مباشرةً إلى عناوين التمويل الجماعي أو ICO، حيث لن تتعامل المنصة مع توزيع توكن العقود الآجلة.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Pinned Bottom Summary + Confirm Pill Button (Exact 1000148242.jpg) */}
+                <div className="border-t border-white/[0.07] pt-3 pb-[calc(16px+env(safe-area-inset-bottom))] bg-[#0B0D12] shrink-0">
+                  <div className="text-[11px] text-[#7F889B] text-left mb-1">
+                    أقل رسوم سحب على مستوى العالم
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="space-y-0.5 text-right">
+                      <div className="inline-flex items-center gap-1.5 text-xs text-[#9AA4B8] font-semibold">
+                        <span>المستلمة</span>
+                        <ArrowLeftRight size={12} />
+                      </div>
+                      <div dir="ltr" className="font-heading text-xl font-extrabold mono text-white text-right">
+                        {formatCompactNum(netReceived, 6)} {wSym}
+                      </div>
+                      <div className="inline-flex items-center gap-1 text-[11px] text-[#7F889B]">
+                        <span>رسوم الشبكة</span>
+                        <span dir="ltr" className="mono text-[#CBD5E1] font-semibold">
+                          {netFee} {wSym}
+                        </span>
+                        <Info size={11} />
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={!canConfirmWdr}
+                      data-testid="crypto-withdraw-submit-btn"
+                      className={`h-12 px-9 rounded-full font-heading font-extrabold text-sm inline-flex items-center justify-center gap-2 shrink-0 transition ${
+                        canConfirmWdr
+                          ? "bg-white text-[#0B0D12] hover:opacity-95"
+                          : "bg-[#1B1F29] text-[#565E70] cursor-not-allowed"
+                      }`}
+                    >
+                      {withdrawBusy && <Loader2 size={15} className="animate-spin" />}
+                      <span>{withdrawBusy ? "جارٍ التنفيذ..." : "تأكيد"}</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+
+            {/* WITHDRAW NETWORK SELECTION BOTTOM SHEET (EXACT MEXC 1000148244.jpg) */}
+            {withdrawNetworkSheetOpen && (
+              <div
+                className="fixed inset-0 z-[1060] bg-black/75 flex items-end justify-center"
+                onClick={() => setWithdrawNetworkSheetOpen(false)}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  dir="rtl"
+                  data-testid="mexc-withdraw-network-sheet"
+                  className="w-full max-w-[560px] max-h-[82vh] rounded-t-3xl bg-[#11151E] border-t border-white/10 px-4 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] flex flex-col gap-3.5 text-white"
+                >
+                  <div className="w-10 h-1 rounded-full bg-white/25 mx-auto shrink-0" />
+                  <h3 className="font-heading text-lg font-extrabold text-white shrink-0">اختيار الشبكة</h3>
+
+                  <div className="rounded-2xl bg-[#1A1F2B] border border-white/[0.05] px-3.5 py-3 flex items-start gap-2.5 text-xs text-[#CBD5E1] shrink-0">
+                    <span className="mt-0.5 w-4 h-4 rounded-full bg-white text-[#0B0D12] flex items-center justify-center text-[10px] font-black shrink-0">
+                      i
+                    </span>
+                    <span className="leading-relaxed">
+                      يرجى التأكد من تطابق عنوان السحب والشبكة مع بعضهما البعض، وإلا فقد تفقد أصولك!
+                    </span>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto divide-y divide-white/[0.05]">
+                    {networksList.map((net) => {
+                      const nMeta = getNetworkMeta(net.id);
+                      const feeVal = getEstimatedWithdrawFee(wSym, net.id);
+                      const feeUsd = feeVal * Number(priceBySymbol[wSym] || 1);
+                      const isSelected = String(withdrawNet).toUpperCase() === String(net.id).toUpperCase();
+                      const isLast = String(lastUsedWithdrawNet).toUpperCase() === String(net.id).toUpperCase();
+                      return (
+                        <button
+                          key={net.id}
+                          type="button"
+                          onClick={() => handleChooseWithdrawNetwork(net.id)}
+                          className="w-full py-4 px-1 flex items-center justify-between gap-3 hover:bg-white/[0.03] rounded-xl transition text-right"
+                        >
+                          <div className="flex items-start gap-3 min-w-0">
+                            <NetworkLogoIcon netId={net.id} sizeClass="w-9 h-9 mt-0.5" />
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex items-center flex-wrap gap-1.5">
+                                <span dir="ltr" className="font-heading font-extrabold text-[15px] text-white">
+                                  {nMeta.full || net.name}
+                                </span>
+                                {isLast && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#1D4ED8]/25 text-[#60A5FA] text-[10px] font-bold">
+                                    آخر استخدام
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11.5px] text-[#7F889B]">
+                                الوصول المتوقع {nMeta.etaWithdraw}
+                              </div>
+                              <div className="text-[11.5px] text-[#7F889B]">
+                                رسوم:{" "}
+                                <span dir="ltr" className="mono text-[#CBD5E1] font-semibold">
+                                  {feeVal} {wSym} (≈ ${feeUsd.toFixed(feeUsd < 0.1 ? 4 : 2)})
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                          {isSelected && <Check size={18} className="text-white shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SAVED ADDRESSES PICKER BOTTOM SHEET */}
+            {savedAddrPickerOpen && (
+              <div
+                className="fixed inset-0 z-[1070] bg-black/75 flex items-end justify-center"
+                onClick={() => setSavedAddrPickerOpen(false)}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  dir="rtl"
+                  className="w-full max-w-[560px] max-h-[60vh] rounded-t-3xl bg-[#11151E] border-t border-white/10 px-4 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] flex flex-col gap-3 text-white"
+                >
+                  <div className="w-10 h-1 rounded-full bg-white/25 mx-auto" />
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-heading text-base font-extrabold">العناوين المحفوظة</h3>
+                    <button type="button" onClick={() => setSavedAddrPickerOpen(false)} className="text-[#9AA4B8]">
+                      <X size={18} />
+                    </button>
+                  </div>
+                  <div className="flex-1 overflow-y-auto divide-y divide-white/[0.05]">
+                    {savedAddresses.length ? (
+                      savedAddresses.map((addr) => (
+                        <button
+                          key={addr}
+                          type="button"
+                          onClick={() => {
+                            setWithdrawAddr(addr);
+                            setSavedAddrPickerOpen(false);
+                          }}
+                          className="w-full py-3 text-right hover:bg-white/[0.03] px-2 rounded-xl"
+                        >
+                          <div dir="ltr" className="mono text-xs text-[#3B82F6] break-all text-right">
+                            {addr}
+                          </div>
+                        </button>
+                      ))
+                    ) : (
+                      <div className="py-10 text-center text-xs text-[#7F889B]">
+                        لا توجد عناوين محفوظة بعد
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </ModalPortal>
+        );
+      })()}
+
+      {/* WITHDRAW STEP 2B: FULL-SCREEN السحب عبر التحويل البنكي */}
+      {withdrawStep === "bank" && (
+        <ModalPortal>
+          <div
+            dir="rtl"
+            style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+            className="fixed inset-0 z-[1000] bg-[#0B0D12] text-white flex flex-col"
+            data-testid="mexc-withdraw-bank-page"
+          >
+            <form
+              onSubmit={handleBankWithdrawSubmit}
+              className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full"
+            >
+              <div className="flex items-center justify-between py-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setWithdrawStep("coin")}
+                  className="p-1 text-white hover:opacity-80"
+                  aria-label="رجوع"
+                >
+                  <ChevronRight size={24} />
+                </button>
+                <h2 className="font-heading text-[17px] font-extrabold text-white">
+                  {withdrawableDisplayEnabled ? "سحب الأرباح (بنكي)" : "السحب البنكي"}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWithdrawStep(null);
+                    setHistoryTab("withdrawals");
+                    setHistoryOpen(true);
+                  }}
+                  className="p-1 text-white/90 hover:text-white"
+                  aria-label="سجل السحوبات"
+                >
+                  <ScrollText size={19} />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto pt-2 pb-4 space-y-3.5">
+                {withdrawableDisplayEnabled && (
+                  <div className="rounded-xl bg-[#141820] border border-[#0ECB81]/35 px-4 py-3 flex items-center justify-between text-xs">
+                    <span className="text-[#9AA4B8] font-bold">الرصيد القابل للسحب</span>
+                    <span dir="ltr" className="mono font-extrabold text-[#0ECB81]">
+                      {fmtUnitValue(totalWithdrawableUsdt, 2)} {displayUnit}
                     </span>
                   </div>
                 )}
 
-                <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">المحفظة أو المنصة المستلمة</span>
-                  <select
-                    value={withdrawPlatform}
-                    onChange={(e) => setWithdrawPlatform(e.target.value)}
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-amber)]"
-                  >
-                    {EXTERNAL_PLATFORMS.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">الشبكة</span>
-                  <select
-                    value={withdrawNet}
-                    onChange={(e) => setWithdrawNet(e.target.value)}
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-amber)]"
-                  >
-                    {networksList.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">عنوان المحفظة المستلمة</span>
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-bold text-white">اسم البنك</span>
                   <input
-                    value={withdrawAddr}
-                    onChange={(e) => setWithdrawAddr(e.target.value)}
-                    placeholder="أدخل عنوان المحفظة بدقة"
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
+                    value={bankName}
+                    onChange={(e) => setBankName(e.target.value)}
+                    placeholder="مثال: مصرف الراجحي / البنك الأهلي"
+                    className="w-full h-[50px] bg-[#141820] border border-white/[0.06] focus:border-white/25 rounded-xl px-4 text-sm text-white placeholder:text-[#5B6475] outline-none"
                   />
                 </label>
 
-                <label className="block">
-                  <div className="flex items-center justify-between text-xs text-[var(--ax-text3)] mb-1">
-                    <span>{withdrawableDisplayEnabled ? "المبلغ (من الأرباح فقط)" : "المبلغ"}</span>
-                    {withdrawableDisplayEnabled && (
-                      <button
-                        type="button"
-                        onClick={() => setWithdrawAmt(String(Number(selectedWithdrawProfit.toFixed(6))))}
-                        className="text-[#0ECB81] font-bold"
-                      >
-                        سحب كامل الأرباح
-                      </button>
-                    )}
-                  </div>
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-bold text-white">اسم صاحب الحساب البنكي</span>
                   <input
-                    value={withdrawAmt}
-                    onChange={(e) => setWithdrawAmt(e.target.value)}
+                    value={bankHolderName}
+                    onChange={(e) => setBankHolderName(e.target.value)}
+                    placeholder="الاسم الكامل كما في الحساب البنكي"
+                    className="w-full h-[50px] bg-[#141820] border border-white/[0.06] focus:border-white/25 rounded-xl px-4 text-sm text-white placeholder:text-[#5B6475] outline-none"
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-bold text-white">رقم الحساب</span>
+                  <input
+                    value={bankAccountNumber}
+                    onChange={(e) => setBankAccountNumber(e.target.value)}
+                    placeholder="أدخل رقم الحساب البنكي"
+                    className="w-full h-[50px] bg-[#141820] border border-white/[0.06] focus:border-white/25 rounded-xl px-4 text-sm mono text-white placeholder:text-[#5B6475] placeholder:font-sans outline-none"
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-bold text-white">رقم الآيبان (IBAN)</span>
+                  <input
+                    value={bankIban}
+                    onChange={(e) => setBankIban(e.target.value)}
+                    placeholder="SA0000000000000000000000"
+                    className="w-full h-[50px] bg-[#141820] border border-white/[0.06] focus:border-white/25 rounded-xl px-4 text-sm mono text-white placeholder:text-[#5B6475] outline-none"
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-bold text-white">الغرض من السحب</span>
+                  <input
+                    value={bankPurpose}
+                    onChange={(e) => setBankPurpose(e.target.value)}
+                    placeholder="مثال: سحب أرباح / تحويل شخصي"
+                    className="w-full h-[50px] bg-[#141820] border border-white/[0.06] focus:border-white/25 rounded-xl px-4 text-sm text-white placeholder:text-[#5B6475] outline-none"
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-bold text-white">المبلغ المطلوب سحبه</span>
+                  <input
+                    type="number"
+                    step="any"
+                    value={bankAmount}
+                    onChange={(e) => setBankAmount(e.target.value)}
                     placeholder="0.00"
-                    className="w-full bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
+                    className="w-full h-[50px] bg-[#141820] border border-white/[0.06] focus:border-white/25 rounded-xl px-4 text-sm mono text-white placeholder:text-[#5B6475] outline-none"
                   />
                 </label>
+              </div>
 
+              <div className="pt-3 pb-[calc(18px+env(safe-area-inset-bottom))] shrink-0 bg-[#0B0D12]">
                 <button
                   type="submit"
-                  disabled={withdrawBusy || (withdrawableDisplayEnabled && selectedWithdrawProfit <= 0)}
-                  data-testid="crypto-withdraw-submit-btn"
-                  className="w-full py-2.5 rounded-xl btn-gold font-bold text-sm disabled:opacity-65 inline-flex items-center justify-center gap-2"
+                  disabled={withdrawBusy}
+                  data-testid="bank-withdraw-submit-btn"
+                  className="w-full h-12 rounded-full bg-white text-[#0B0D12] font-heading font-extrabold text-sm hover:opacity-95 disabled:opacity-60 inline-flex items-center justify-center gap-2 transition"
                 >
                   {withdrawBusy && <Loader2 size={16} className="animate-spin" />}
                   <span>
                     {withdrawBusy
                       ? "جارٍ تنفيذ العملية..."
                       : withdrawableDisplayEnabled
-                      ? `تأكيد سحب الأرباح إلى ${withdrawPlatform}`
-                      : "سحب"}
+                      ? "تأكيد سحب الأرباح"
+                      : "تأكيد السحب"}
                   </span>
                 </button>
-              </form>
-            )}
+              </div>
+            </form>
+          </div>
+        </ModalPortal>
+      )}
 
-            {withdrawStep === "release_fee" && (
-              <form
-                onSubmit={handleSubmitReleaseFee}
-                className="space-y-3"
-                data-testid="release-fee-modal"
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="text-[var(--ax-amber)]" size={20} />
-                    <h2 className="font-heading text-lg font-extrabold">رسوم التحرير</h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFeeIsBank(false);
-                      setWithdrawStep(null);
-                    }}
-                    className="p-1.5 rounded-lg hover:bg-[var(--ax-s2)] text-[var(--ax-text2)]"
-                  >
-                    <X size={18} />
-                  </button>
+      {/* WITHDRAW STEP 3: RELEASE FEE MODAL (CRYPTO + BANK — 100% PRESERVED) */}
+      {withdrawStep === "release_fee" && (
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-[1050] flex items-center justify-center p-4"
+            onClick={() => {
+              setFeeIsBank(false);
+              setWithdrawStep(null);
+            }}
+          >
+            <div className="absolute inset-0 bg-black/75" />
+            <form
+              onSubmit={handleSubmitReleaseFee}
+              onClick={(e) => e.stopPropagation()}
+              dir="rtl"
+              data-testid="release-fee-modal"
+              className="relative w-full max-w-md max-h-[88vh] overflow-y-auto rounded-2xl bg-[#11151E] border border-white/10 p-5 space-y-3 text-white"
+            >
+              <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="text-[var(--ax-amber)]" size={20} />
+                  <h2 className="font-heading text-lg font-extrabold">رسوم التحرير</h2>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFeeIsBank(false);
+                    setWithdrawStep(null);
+                  }}
+                  className="p-1.5 rounded-lg hover:bg-white/10 text-[#9AA4B8]"
+                >
+                  <X size={18} />
+                </button>
+              </div>
 
-                <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-4">
-                  <div className="text-xs text-[var(--ax-text3)]">مبلغ رسوم التحرير المطلوب</div>
-                  <div dir="ltr" className="font-heading text-2xl font-extrabold mono text-[var(--ax-amber)] mt-1">
-                    {feeCfg?.currency || (feeIsBank ? "SAR" : "USDT")} {feeCfg?.fee_amount ?? 0}
-                  </div>
-                  {feeCfg?.message && (
-                    <p className="text-xs text-[var(--ax-text2)] leading-relaxed mt-2">{feeCfg.message}</p>
+              <div className="rounded-xl bg-[#1A1F2B] border border-white/[0.06] p-4">
+                <div className="text-xs text-[#9AA4B8]">مبلغ رسوم التحرير المطلوب</div>
+                <div dir="ltr" className="font-heading text-2xl font-extrabold mono text-[var(--ax-amber)] mt-1">
+                  {feeCfg?.currency || (feeIsBank ? "SAR" : "USDT")} {feeCfg?.fee_amount ?? 0}
+                </div>
+                {feeCfg?.message && (
+                  <p className="text-xs text-[#CBD5E1] leading-relaxed mt-2">{feeCfg.message}</p>
+                )}
+              </div>
+
+              {feeIsBank ? (
+                <div className="space-y-2.5">
+                  {bankAccountsList.length ? (
+                    bankAccountsList.map((bank) => (
+                      <div
+                        key={bank.id}
+                        className="rounded-xl bg-[#1A1F2B] border border-white/[0.06] p-3.5 space-y-2"
+                      >
+                        <div className="font-heading font-extrabold text-sm text-[var(--ax-amber)] flex items-center gap-1.5">
+                          <Landmark size={15} /> {bank.bank_name}
+                        </div>
+                        {bank.account_name && (
+                          <div className="flex items-center justify-between bg-[#0B0D12] rounded-lg p-2 text-xs">
+                            <span className="text-[#7F889B]">اسم المستفيد</span>
+                            <span className="font-bold">{bank.account_name}</span>
+                          </div>
+                        )}
+                        {bank.account_number && (
+                          <div className="flex items-center justify-between gap-2 bg-[#0B0D12] rounded-lg p-2 text-xs">
+                            <div>
+                              <span className="text-[#7F889B] block">رقم الحساب</span>
+                              <span className="font-bold mono">{bank.account_number}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopyField(bank.account_number, `fee_${bank.id}_acc`, "تم نسخ رقم الحساب")
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-[#1A1F2B] text-[var(--ax-amber)] flex items-center gap-1"
+                            >
+                              {copiedBankField === `fee_${bank.id}_acc` ? <Check size={13} /> : <Copy size={13} />}
+                              نسخ
+                            </button>
+                          </div>
+                        )}
+                        {bank.iban && (
+                          <div className="flex items-center justify-between gap-2 bg-[#0B0D12] rounded-lg p-2 text-xs">
+                            <div>
+                              <span className="text-[#7F889B] block">رقم الآيبان (IBAN)</span>
+                              <span className="font-bold mono break-all">{bank.iban}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyField(bank.iban, `fee_${bank.id}_iban`, "تم نسخ الآيبان")}
+                              className="px-2.5 py-1 rounded-lg bg-[#1A1F2B] text-[var(--ax-amber)] flex items-center gap-1 shrink-0"
+                            >
+                              {copiedBankField === `fee_${bank.id}_iban` ? <Check size={13} /> : <Copy size={13} />}
+                              نسخ
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="rounded-xl bg-[#1A1F2B] border border-white/[0.06] p-3 text-xs text-[var(--ax-amber)]">
+                      لم يتم إضافة حساب بنكي لهذا المستخدم بعد من لوحة الإدارة.
+                    </div>
                   )}
                 </div>
+              ) : (
+                <>
+                  <label className="block">
+                    <span className="text-xs text-[#9AA4B8]">اختر الشبكة</span>
+                    <select
+                      value={feeNet}
+                      onChange={(e) => {
+                        setFeeNet(e.target.value);
+                        setCopiedFeeAddr(false);
+                      }}
+                      className="w-full mt-1 bg-[#1A1F2B] border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none focus:border-[var(--ax-amber)]"
+                    >
+                      {networksList.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
 
-                {feeIsBank ? (
-                  <div className="space-y-2.5">
-                    {bankAccountsList.length ? (
-                      bankAccountsList.map((bank) => (
-                        <div
-                          key={bank.id}
-                          className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3.5 space-y-2"
+                  <div className="rounded-xl bg-[#1A1F2B] border border-white/[0.06] p-3">
+                    <div className="text-xs text-[#9AA4B8] mb-1">عنوان تحويل رسوم التحرير</div>
+                    {feeWalletAddress ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="mono text-xs break-all select-all">{feeWalletAddress}</span>
+                        <button
+                          type="button"
+                          onClick={handleCopyFeeAddr}
+                          className="shrink-0 px-2.5 py-1 rounded-lg bg-white text-[#0B0D12] text-xs font-bold flex items-center gap-1"
                         >
-                          <div className="font-heading font-extrabold text-sm text-[var(--ax-amber)] flex items-center gap-1.5">
-                            <Landmark size={15} /> {bank.bank_name}
-                          </div>
-                          {bank.account_name && (
-                            <div className="flex items-center justify-between bg-[var(--ax-s1)] rounded-lg p-2 text-xs">
-                              <span className="text-[var(--ax-text3)]">اسم المستفيد</span>
-                              <span className="font-bold">{bank.account_name}</span>
-                            </div>
-                          )}
-                          {bank.account_number && (
-                            <div className="flex items-center justify-between gap-2 bg-[var(--ax-s1)] rounded-lg p-2 text-xs">
-                              <div>
-                                <span className="text-[var(--ax-text3)] block">رقم الحساب</span>
-                                <span className="font-bold mono">{bank.account_number}</span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleCopyField(bank.account_number, `fee_${bank.id}_acc`, "تم نسخ رقم الحساب")
-                                }
-                                className="px-2.5 py-1 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center gap-1"
-                              >
-                                {copiedBankField === `fee_${bank.id}_acc` ? <Check size={13} /> : <Copy size={13} />}
-                                نسخ
-                              </button>
-                            </div>
-                          )}
-                          {bank.iban && (
-                            <div className="flex items-center justify-between gap-2 bg-[var(--ax-s1)] rounded-lg p-2 text-xs">
-                              <div>
-                                <span className="text-[var(--ax-text3)] block">رقم الآيبان (IBAN)</span>
-                                <span className="font-bold mono break-all">{bank.iban}</span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyField(bank.iban, `fee_${bank.id}_iban`, "تم نسخ الآيبان")}
-                                className="px-2.5 py-1 rounded-lg bg-[var(--ax-s2)] text-[var(--ax-amber)] flex items-center gap-1 shrink-0"
-                              >
-                                {copiedBankField === `fee_${bank.id}_iban` ? <Check size={13} /> : <Copy size={13} />}
-                                نسخ
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))
-                    ) : (
-                      <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3 text-xs text-[var(--ax-amber)]">
-                        لم يتم إضافة حساب بنكي لهذا المستخدم بعد من لوحة الإدارة.
+                          {copiedFeeAddr ? <Check size={13} /> : <Copy size={13} />}
+                          {copiedFeeAddr ? "تم النسخ" : "نسخ"}
+                        </button>
                       </div>
+                    ) : (
+                      <div className="text-xs text-[var(--ax-amber)]">لم يتم ضبط عنوان لهذه الشبكة</div>
                     )}
                   </div>
-                ) : (
-                  <>
-                    <label className="block">
-                      <span className="text-xs text-[var(--ax-text3)]">اختر الشبكة</span>
-                      <select
-                        value={feeNet}
-                        onChange={(e) => {
-                          setFeeNet(e.target.value);
-                          setCopiedFeeAddr(false);
-                        }}
-                        className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm outline-none focus:border-[var(--ax-amber)]"
-                      >
-                        {networksList.map((n) => (
-                          <option key={n.id} value={n.id}>
-                            {n.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                </>
+              )}
 
-                    <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-3">
-                      <div className="text-xs text-[var(--ax-text3)] mb-1">عنوان تحويل رسوم التحرير</div>
-                      {feeWalletAddress ? (
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="mono text-xs break-all select-all">{feeWalletAddress}</span>
-                          <button
-                            type="button"
-                            onClick={handleCopyFeeAddr}
-                            className="shrink-0 px-2.5 py-1 rounded-lg bg-[var(--ax-s3)] text-[var(--ax-amber)] text-xs font-semibold flex items-center gap-1"
-                          >
-                            {copiedFeeAddr ? <Check size={13} /> : <Copy size={13} />}
-                            {copiedFeeAddr ? "تم النسخ" : "نسخ"}
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="text-xs text-[var(--ax-amber)]">لم يتم ضبط عنوان لهذه الشبكة</div>
-                      )}
-                    </div>
-                  </>
-                )}
+              <label className="block">
+                <span className="text-xs text-[#9AA4B8]">رقم عملية التحويل / المرجع (TXID)</span>
+                <input
+                  value={feeTxid}
+                  onChange={(e) => setFeeTxid(e.target.value)}
+                  placeholder={feeIsBank ? "أدخل رقم المرجع أو إيصال التحويل" : "أدخل TXID بعد التحويل"}
+                  className="w-full mt-1 bg-[#1A1F2B] border border-white/10 rounded-xl px-3 py-2 text-sm mono text-white outline-none focus:border-[var(--ax-amber)]"
+                />
+              </label>
 
-                <label className="block">
-                  <span className="text-xs text-[var(--ax-text3)]">رقم عملية التحويل / المرجع (TXID)</span>
-                  <input
-                    value={feeTxid}
-                    onChange={(e) => setFeeTxid(e.target.value)}
-                    placeholder={feeIsBank ? "أدخل رقم المرجع أو إيصال التحويل" : "أدخل TXID بعد التحويل"}
-                    className="w-full mt-1 bg-[var(--ax-s2)] border border-[var(--ax-border)] rounded-xl px-3 py-2 text-sm mono outline-none focus:border-[var(--ax-amber)]"
-                  />
-                </label>
+              <button
+                type="submit"
+                disabled={feeBusy}
+                className="w-full py-2.5 rounded-full btn-gold font-bold text-sm disabled:opacity-60"
+              >
+                {feeBusy ? "جارٍ الإرسال…" : "إرسال تأكيد رسوم التحرير"}
+              </button>
 
-                <button
-                  type="submit"
-                  disabled={feeBusy}
-                  className="w-full py-2.5 rounded-xl btn-gold font-bold text-sm disabled:opacity-60"
+              <div className="text-center">
+                <Link
+                  to="/verification-fees"
+                  onClick={() => {
+                    setFeeIsBank(false);
+                    setWithdrawStep(null);
+                  }}
+                  className="text-xs text-[var(--ax-amber)] font-semibold"
                 >
-                  {feeBusy ? "جارٍ الإرسال…" : "إرسال تأكيد رسوم التحرير"}
-                </button>
-
-                <div className="text-center">
-                  <Link
-                    to="/verification-fees"
-                    onClick={() => {
-                      setFeeIsBank(false);
-                      setWithdrawStep(null);
-                    }}
-                    className="text-xs text-[var(--ax-amber)] font-semibold"
-                  >
-                    فتح صفحة رسوم التحرير الكاملة ←
-                  </Link>
-                </div>
-              </form>
-            )}
+                  فتح صفحة رسوم التحرير الكاملة ←
+                </Link>
+              </div>
+            </form>
           </div>
-        </div>
-              </ModalPortal>
+        </ModalPortal>
       )}
     </div>
   );

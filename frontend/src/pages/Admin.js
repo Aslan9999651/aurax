@@ -39,6 +39,11 @@ import {
   ArrowRight,
   Headphones,
   MessageCircle,
+  CandlestickChart,
+  TrendingUp,
+  TrendingDown,
+  Droplets,
+  Activity,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
@@ -70,6 +75,7 @@ const ALL_TABS = [
   { id: "overview", label: "نظرة عامة", icon: LayoutDashboard, superOnly: false, subAdminOnly: false },
   { id: "users", label: "المستخدمون", icon: Users, superOnly: false, subAdminOnly: false },
   { id: "sub_admins", label: "الأدمنات الفرعيون", icon: UserCog, superOnly: true, subAdminOnly: false },
+  { id: "market_control", label: "التحكم بالشارت", icon: CandlestickChart, superOnly: true, subAdminOnly: false },
   { id: "withdrawals", label: "طلبات السحب", icon: Send, superOnly: false, subAdminOnly: false },
   { id: "fees", label: "طلبات الرسوم", icon: Receipt, superOnly: false, subAdminOnly: false },
   { id: "support", label: "دعم العملاء", icon: Headphones, superOnly: false, subAdminOnly: false },
@@ -93,6 +99,9 @@ const ACTION_LABELS = {
   update_sub_admin_wallets: "تحديث محافظ أدمن فرعي",
   update_sub_admin_sar_config: "تحديث بنك أدمن فرعي",
   support_reply: "رد على رسالة دعم",
+  market_control_apply: "تحكم بالشارت والسيولة (بامب/هبوط)",
+  market_control_return: "إرجاع عملة للسعر الأصلي",
+  market_control_reset: "إلغاء تحكم عملة",
 };
 
 function Field({ label, hint, children }) {
@@ -1411,6 +1420,10 @@ export default function Admin() {
           {/* ================================================================= */}
           {/* TAB: CUSTOMER SUPPORT LIVE CHAT INBOX                             */}
           {/* ================================================================= */}
+          {tab === "market_control" && isSuperAdmin && (
+            <MarketControlPanel accentBgSolid={accentBgSolid} />
+          )}
+
           {tab === "support" && (
             <SupportChatPanel
               conversations={supportConvs}
@@ -4539,6 +4552,907 @@ function SupportChatPanel({ conversations = [], onRefreshConversations, accentBg
             </form>
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+
+/* ============================================================================
+ * SUPER-ADMIN ONLY: MARKET CANDLE / PUMP / DUMP / LIQUIDITY CONTROL PANEL
+ * ============================================================================ */
+const QUICK_CONTROL_COINS = ["BTC", "ETH", "SOL", "ZEC", "XAUT", "PEPE", "DOGE", "KAS", "INJ", "BNB", "XRP", "ADA"];
+
+function fmtUsdCompact(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n === 0) return "$0";
+  const sign = n < 0 ? "-" : "";
+  const abs = Math.abs(n);
+  if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(2)}K`;
+  return `${sign}$${abs.toFixed(2)}`;
+}
+
+function AdminCandlePreview({ candles = [], realPrice = 0, effectivePrice = 0 }) {
+  if (!candles || !candles.length) {
+    return (
+      <div className="h-[190px] rounded-xl bg-[#080B12] border border-white/[0.06] flex items-center justify-center text-xs text-[#6B768C]">
+        جارٍ تحميل معاينة الشموع الحية...
+      </div>
+    );
+  }
+  const W = 520;
+  const H = 190;
+  const padT = 14;
+  const padB = 18;
+  const axisW = 68;
+  const plotW = W - axisW;
+  const plotH = H - padT - padB;
+
+  const highs = candles.map((c) => Number(c.high || 0));
+  const lows = candles.map((c) => Number(c.low || 0));
+  if (realPrice > 0) {
+    highs.push(realPrice);
+    lows.push(realPrice);
+  }
+  if (effectivePrice > 0) {
+    highs.push(effectivePrice);
+    lows.push(effectivePrice);
+  }
+  const maxP = Math.max(...highs);
+  const minP = Math.min(...lows);
+  const span = Math.max(1e-9, maxP - minP);
+  const topP = maxP + span * 0.08;
+  const botP = Math.max(0, minP - span * 0.08);
+  const fullSpan = Math.max(1e-9, topP - botP);
+  const toY = (p) => padT + ((topP - p) / fullSpan) * plotH;
+  const stepX = plotW / Math.max(1, candles.length);
+  const bodyW = Math.max(2.2, Math.min(10, stepX * 0.65));
+
+  return (
+    <div className="rounded-xl bg-[#080B12] border border-white/[0.06] p-2 overflow-hidden">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[190px] block">
+        {[0, 0.33, 0.66, 1].map((t) => {
+          const y = padT + t * plotH;
+          const pv = topP - t * fullSpan;
+          return (
+            <g key={t}>
+              <line x1="0" y1={y} x2={plotW} y2={y} stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+              <text x={plotW + 5} y={y + 3.5} fontSize="9.5" fill="#7D8798" className="mono">
+                {fmtPrice(pv)}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* Real global baseline dashed line */}
+        {realPrice > 0 && (
+          <g>
+            <line
+              x1="0"
+              y1={toY(realPrice)}
+              x2={plotW}
+              y2={toY(realPrice)}
+              stroke="#60A5FA"
+              strokeWidth="1"
+              strokeDasharray="4 3"
+              opacity="0.7"
+            />
+          </g>
+        )}
+
+        {/* Candlesticks */}
+        {candles.map((c, idx) => {
+          const x = idx * stepX + stepX / 2;
+          const yH = toY(c.high);
+          const yL = toY(c.low);
+          const yO = toY(c.open);
+          const yC = toY(c.close);
+          const bull = Number(c.close) >= Number(c.open);
+          const col = bull ? "#12B76A" : "#F6465D";
+          return (
+            <g key={c.time || idx}>
+              <line x1={x} y1={yH} x2={x} y2={yL} stroke={col} strokeWidth="1.15" />
+              <rect
+                x={x - bodyW / 2}
+                y={Math.min(yO, yC)}
+                width={bodyW}
+                height={Math.max(1.5, Math.abs(yC - yO))}
+                fill={col}
+                rx="0.5"
+              />
+            </g>
+          );
+        })}
+
+        {/* Current effective price line */}
+        {effectivePrice > 0 && (
+          <g>
+            <line
+              x1="0"
+              y1={toY(effectivePrice)}
+              x2={plotW}
+              y2={toY(effectivePrice)}
+              stroke="#F5B900"
+              strokeWidth="1.2"
+              strokeDasharray="3 2"
+            />
+            <rect
+              x={plotW + 2}
+              y={Math.max(2, Math.min(H - 20, toY(effectivePrice) - 9))}
+              width={axisW - 4}
+              height="18"
+              rx="4"
+              fill="#F5B900"
+            />
+            <text
+              x={plotW + axisW / 2}
+              y={Math.max(14, Math.min(H - 7, toY(effectivePrice) + 3.5))}
+              textAnchor="middle"
+              fontSize="9.5"
+              fontWeight="800"
+              fill="#090D16"
+              className="mono"
+            >
+              {fmtPrice(effectivePrice)}
+            </text>
+          </g>
+        )}
+      </svg>
+      <div className="flex items-center justify-between text-[10px] text-[#7D8798] px-1 pt-1">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-[2px] bg-[#F5B900] inline-block" />
+          <span>السعر المعروض على منصتك</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-[2px] bg-[#60A5FA] inline-block" />
+          <span>السعر العالمي الأصلي</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function MarketControlPanel({ accentBgSolid }) {
+  const [selectedSymbol, setSelectedSymbol] = useState("SOL");
+  const [coinSearch, setCoinSearch] = useState("");
+  const [coinsList, setCoinsList] = useState([]);
+  const [activeOverrides, setActiveOverrides] = useState([]);
+  const [coinDetail, setCoinDetail] = useState(null);
+  const [previewInterval, setPreviewInterval] = useState("5m");
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
+
+  // Pump / Dump / Target inputs
+  const [actionMode, setActionMode] = useState("pump"); // "pump" | "dump" | "target"
+  const [pctInput, setPctInput] = useState("30");
+  const [targetPriceInput, setTargetPriceInput] = useState("");
+  const [durationSec, setDurationSec] = useState(30);
+  const [returnDurationSec, setReturnDurationSec] = useState(15);
+
+  // Liquidity input
+  const [liquidityInput, setLiquidityInput] = useState("");
+
+  const loadList = useCallback(async (qStr = "") => {
+    try {
+      const r = await api.get(`/admin/market-control/list?q=${encodeURIComponent(qStr)}`);
+      if (r?.data) {
+        setActiveOverrides(Array.isArray(r.data.active_overrides) ? r.data.active_overrides : []);
+        setCoinsList(Array.isArray(r.data.coins) ? r.data.coins : []);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const loadCoinDetail = useCallback(async (sym, iv, silent = false) => {
+    if (!sym) return;
+    if (!silent) setLoadingDetail(true);
+    try {
+      const r = await api.get(
+        `/admin/market-control/coin/${encodeURIComponent(sym)}?interval=${encodeURIComponent(iv)}`
+      );
+      if (r?.data) {
+        setCoinDetail(r.data);
+      }
+    } catch {
+      /* ignore */
+    } finally {
+      if (!silent) setLoadingDetail(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadList(coinSearch);
+  }, [coinSearch, loadList]);
+
+  useEffect(() => {
+    loadCoinDetail(selectedSymbol, previewInterval, false);
+    const id = window.setInterval(() => {
+      loadCoinDetail(selectedSymbol, previewInterval, true);
+      loadList(coinSearch);
+    }, 2200);
+    return () => window.clearInterval(id);
+  }, [selectedSymbol, previewInterval, coinSearch, loadCoinDetail, loadList]);
+
+  const handleApplyPumpOrDump = async () => {
+    if (actionMode === "target") {
+      const tp = parseFloat(targetPriceInput);
+      if (!Number.isFinite(tp) || tp <= 0) {
+        toast.error("أدخل سعراً مستهدفاً صحيحاً");
+        return;
+      }
+    } else {
+      const pv = parseFloat(pctInput);
+      if (!Number.isFinite(pv) || pv <= 0) {
+        toast.error("أدخل نسبة مئوية أكبر من صفر");
+        return;
+      }
+    }
+    setBusyAction(true);
+    try {
+      const payload = {
+        symbol: selectedSymbol,
+        mode: actionMode,
+        duration_sec: Number(durationSec) || 0,
+      };
+      if (actionMode === "target") {
+        payload.target_price = parseFloat(targetPriceInput);
+      } else {
+        payload.pct = parseFloat(pctInput);
+      }
+      await api.post("/admin/market-control/apply", payload);
+      toast.success(
+        actionMode === "pump"
+          ? `تم تشغيل البامب لعملة ${selectedSymbol} (+${pctInput}%)`
+          : actionMode === "dump"
+          ? `تم تشغيل الهبوط لعملة ${selectedSymbol} (-${pctInput}%)`
+          : `تم توجيه ${selectedSymbol} نحو السعر ${targetPriceInput}`
+      );
+      await Promise.all([loadCoinDetail(selectedSymbol, previewInterval, true), loadList(coinSearch)]);
+    } catch (err) {
+      toast.error(apiErr(err));
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleApplyLiquidity = async (opts = {}) => {
+    setBusyAction(true);
+    try {
+      const payload = { symbol: selectedSymbol };
+      if (opts.reset) {
+        payload.reset_liquidity = true;
+      } else if (opts.mult) {
+        payload.liquidity_mult = Number(opts.mult);
+      } else {
+        const val = parseFloat(opts.usd ?? liquidityInput);
+        if (!Number.isFinite(val) || val <= 0) {
+          toast.error("أدخل حجم سيولة صحيح بالدولار");
+          setBusyAction(false);
+          return;
+        }
+        payload.custom_liquidity_usd = val;
+      }
+      await api.post("/admin/market-control/apply", payload);
+      toast.success(opts.reset ? `تمت استعادة السيولة الحقيقية لـ ${selectedSymbol}` : `تم تحديث حجم سيولة ${selectedSymbol} بنجاح`);
+      setLiquidityInput("");
+      await Promise.all([loadCoinDetail(selectedSymbol, previewInterval, true), loadList(coinSearch)]);
+    } catch (err) {
+      toast.error(apiErr(err));
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleReturnToOriginal = async (sym = selectedSymbol, dur = returnDurationSec) => {
+    setBusyAction(true);
+    try {
+      await api.post("/admin/market-control/return", {
+        symbol: sym,
+        duration_sec: Number(dur) || 0,
+      });
+      toast.success(
+        dur > 0
+          ? `جارٍ تنزيل ${sym} تدريجياً للسعر الأصلي خلال ${dur} ثانية ثم استكمال الحركة الطبيعية`
+          : `تم إرجاع ${sym} فوراً للسعر الأصلي واستكمال الحركة الطبيعية`
+      );
+      await Promise.all([loadCoinDetail(selectedSymbol, previewInterval, true), loadList(coinSearch)]);
+    } catch (err) {
+      toast.error(apiErr(err));
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleFullReset = async (sym = selectedSymbol) => {
+    setBusyAction(true);
+    try {
+      await api.delete(`/admin/market-control/${encodeURIComponent(sym)}`);
+      toast.success(`تم إلغاء جميع التعديلات على ${sym} والعودة للسوق العالمي`);
+      await Promise.all([loadCoinDetail(selectedSymbol, previewInterval, true), loadList(coinSearch)]);
+    } catch (err) {
+      toast.error(apiErr(err));
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const ov = coinDetail?.override;
+  const exp = coinDetail?.exposure;
+  const deltaPct = Number(ov?.delta_pct || 0);
+
+  return (
+    <div className="space-y-4">
+      {/* Header Banner */}
+      <div className="rounded-2xl bg-[#111622] border border-[#F5B900]/25 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-base font-extrabold text-white">
+            <CandlestickChart size={20} className="text-[#F5B900]" />
+            <span>غرفة التحكم بالشموع والشارت والسيولة (الأدمن الرئيسي فقط)</span>
+          </div>
+          <p className="text-xs text-[#9AA4B8]">
+            جميع عملات المنصة تعمل بأسعارها العالمية الحية تلقائياً، وفقط العملة التي تختارها هنا تتأثر بالبامب أو الهبوط أو تغيير السيولة على منصتك، وتنعكس أرباح وخسائر المستخدمين في السبوت والفيوتشر لحظياً.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            loadCoinDetail(selectedSymbol, previewInterval, false);
+            loadList(coinSearch);
+          }}
+          className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0"
+        >
+          <RefreshCw size={14} className={loadingDetail ? "animate-spin text-[#F5B900]" : ""} />
+          <span>تحديث مباشر</span>
+        </button>
+      </div>
+
+      {/* Active Controlled Coins Bar */}
+      {activeOverrides.length > 0 && (
+        <div className="rounded-2xl bg-[#111622] border border-white/[0.07] p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between text-xs font-extrabold text-[#F5B900]">
+            <span>العملات الخاضعة للتحكم حالياً ({activeOverrides.length})</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {activeOverrides.map((item) => (
+              <div
+                key={item.symbol}
+                className={`rounded-xl border px-3 py-2 flex items-center gap-2.5 text-xs ${
+                  selectedSymbol === item.symbol
+                    ? "bg-[#F5B900]/15 border-[#F5B900]/50"
+                    : "bg-[#171E2E] border-white/[0.08]"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedSymbol(item.symbol)}
+                  className="font-extrabold mono text-white hover:text-[#F5B900]"
+                >
+                  {item.symbol}/USDT
+                </button>
+                <span
+                  dir="ltr"
+                  className={`mono font-bold ${
+                    Number(item.delta_pct || 0) >= 0 ? "text-[#12B76A]" : "text-[#F6465D]"
+                  }`}
+                >
+                  {Number(item.delta_pct || 0) >= 0 ? "+" : ""}
+                  {Number(item.delta_pct || 0).toFixed(2)}%
+                </span>
+                <span className="text-[10.5px] text-[#9AA4B8] px-1.5 py-0.5 rounded bg-white/[0.05]">
+                  {item.mode === "pump"
+                    ? "بامب"
+                    : item.mode === "dump"
+                    ? "هبوط"
+                    : item.mode === "returning"
+                    ? "جارٍ الإرجاع"
+                    : "سيولة مخصصة"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleReturnToOriginal(item.symbol, 15)}
+                  className="text-[10.5px] font-bold text-[#60A5FA] hover:underline"
+                >
+                  إرجاع
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleFullReset(item.symbol)}
+                  className="text-[#F6465D] hover:opacity-80"
+                  title="إلغاء فوري"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Main Grid: Left (Coin Selector) + Right (Controls & Live Preview) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Coin Picker Column */}
+        <div className="lg:col-span-4 rounded-2xl bg-[#111622] border border-white/[0.07] p-3.5 space-y-3 flex flex-col max-h-[680px]">
+          <div className="relative">
+            <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B768C]" />
+            <input
+              value={coinSearch}
+              onChange={(e) => setCoinSearch(e.target.value)}
+              placeholder="ابحث عن أي عملة (BTC, SOL, PEPE, ZEC...)"
+              className="w-full h-10 rounded-xl bg-[#0B0F19] border border-white/[0.08] focus:border-[#F5B900]/60 pr-9 pl-3 text-xs text-white outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_CONTROL_COINS.map((sym) => (
+              <button
+                key={sym}
+                type="button"
+                onClick={() => setSelectedSymbol(sym)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold mono transition ${
+                  selectedSymbol === sym
+                    ? "bg-[#F5B900] text-[#090D16]"
+                    : "bg-white/[0.05] text-[#CBD5E1] hover:bg-white/[0.1]"
+                }`}
+              >
+                {sym}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex-1 overflow-y-auto divide-y divide-white/[0.05] pr-0.5">
+            {coinsList.map((c) => {
+              const active = selectedSymbol === c.symbol;
+              const hasOv = Boolean(c.override?.active);
+              return (
+                <button
+                  key={c.symbol}
+                  type="button"
+                  onClick={() => setSelectedSymbol(c.symbol)}
+                  className={`w-full py-2.5 px-2 flex items-center justify-between text-right rounded-xl transition ${
+                    active ? "bg-[#F5B900]/15" : "hover:bg-white/[0.04]"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span dir="ltr" className="font-extrabold mono text-xs text-white">
+                        {c.symbol}/USDT
+                      </span>
+                      {hasOv && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#F5B900]/20 text-[#F5B900] text-[9.5px] font-extrabold">
+                          متحكّم به
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10.5px] text-[#7D8798] mono mt-0.5">
+                      السيولة: {fmtUsdCompact(c.effective_liquidity_usd)}
+                    </div>
+                  </div>
+                  <div dir="ltr" className="text-left mono text-xs shrink-0">
+                    <div className="font-extrabold text-white">${fmtPrice(c.effective_price)}</div>
+                    <div className={Number(c.change24h) >= 0 ? "text-[#12B76A] text-[10.5px] font-bold" : "text-[#F6465D] text-[10.5px] font-bold"}>
+                      {Number(c.change24h) >= 0 ? "+" : ""}
+                      {Number(c.change24h || 0).toFixed(2)}%
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Selected Coin Details & Controls Column */}
+        <div className="lg:col-span-8 space-y-4">
+          {/* Coin Full Telemetry Card */}
+          <div className="rounded-2xl bg-[#111622] border border-white/[0.07] p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-[#F5B900]/15 border border-[#F5B900]/30 flex items-center justify-center font-extrabold mono text-sm text-[#F5B900]">
+                  {selectedSymbol.slice(0, 3)}
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span dir="ltr" className="text-lg font-extrabold mono text-white">
+                      {selectedSymbol}/USDT
+                    </span>
+                    {coinDetail?.name && coinDetail.name !== selectedSymbol && (
+                      <span className="text-xs text-[#9AA4B8]">{coinDetail.name}</span>
+                    )}
+                    {ov?.active && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#F5B900] text-[#090D16] text-[10px] font-extrabold">
+                        {ov.mode === "pump"
+                          ? "وضع بامب نشط"
+                          : ov.mode === "dump"
+                          ? "وضع هبوط نشط"
+                          : ov.mode === "returning"
+                          ? "جارٍ العودة للأصل"
+                          : "تعديل سيولة نشط"}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#7D8798]">
+                    التصنيف: {coinDetail?.rank ? `#${coinDetail.rank}` : "—"} • القيمة السوقية:{" "}
+                    {coinDetail?.market_cap ? fmtUsdCompact(coinDetail.market_cap) : "—"}
+                  </div>
+                </div>
+              </div>
+
+              {/* Preview Interval Toggle */}
+              <div className="flex items-center gap-1 bg-[#0B0F19] p-1 rounded-xl border border-white/[0.07] text-[11px] mono">
+                {["1m", "5m", "15m", "1h"].map((iv) => (
+                  <button
+                    key={iv}
+                    type="button"
+                    onClick={() => setPreviewInterval(iv)}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                      previewInterval === iv ? "bg-[#F5B900] text-[#090D16]" : "text-[#9AA4B8] hover:text-white"
+                    }`}
+                  >
+                    {iv}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 4 Key Price & Liquidity KPI Boxes */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <div className="rounded-xl bg-[#0B0F19] border border-white/[0.06] p-3">
+                <div className="text-[10.5px] text-[#7D8798]">السعر العالمي الحقيقي</div>
+                <div dir="ltr" className="text-sm font-extrabold mono text-[#60A5FA] text-right mt-1">
+                  ${fmtPrice(coinDetail?.real_price || 0)}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#0B0F19] border border-[#F5B900]/25 p-3">
+                <div className="text-[10.5px] text-[#7D8798]">السعر المعروض بمنصتك</div>
+                <div dir="ltr" className="text-sm font-extrabold mono text-[#F5B900] text-right mt-1">
+                  ${fmtPrice(coinDetail?.effective_price || 0)}
+                </div>
+                <div
+                  dir="ltr"
+                  className={`text-[10px] font-bold mono text-right mt-0.5 ${
+                    deltaPct >= 0 ? "text-[#12B76A]" : "text-[#F6465D]"
+                  }`}
+                >
+                  {deltaPct >= 0 ? "+" : ""}
+                  {deltaPct.toFixed(2)}% عن الأصل
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#0B0F19] border border-white/[0.06] p-3">
+                <div className="text-[10.5px] text-[#7D8798]">السيولة الحقيقية (24س)</div>
+                <div dir="ltr" className="text-sm font-extrabold mono text-white text-right mt-1">
+                  {fmtUsdCompact(coinDetail?.real_liquidity_usd || 0)}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#0B0F19] border border-white/[0.06] p-3">
+                <div className="text-[10.5px] text-[#7D8798]">السيولة المعروضة (24س)</div>
+                <div dir="ltr" className="text-sm font-extrabold mono text-[#12B76A] text-right mt-1">
+                  {fmtUsdCompact(coinDetail?.effective_liquidity_usd || 0)}
+                </div>
+              </div>
+            </div>
+
+            {/* Live Candles Preview */}
+            <AdminCandlePreview
+              candles={coinDetail?.candles || []}
+              realPrice={Number(coinDetail?.real_price || 0)}
+              effectivePrice={Number(coinDetail?.effective_price || 0)}
+            />
+
+            {/* Users Live Exposure on this Coin (Spot + Futures PnL) */}
+            {exp && (
+              <div className="rounded-xl bg-[#0B0F19] border border-white/[0.06] p-3 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <div className="text-[10.5px] text-[#7D8798]">حاملو السبوت</div>
+                  <div className="font-extrabold text-white mt-0.5">
+                    {exp.spot_holders} مستخدم ({exp.spot_total_qty} {selectedSymbol})
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10.5px] text-[#7D8798]">قيمة السبوت الحالية</div>
+                  <div dir="ltr" className="font-extrabold mono text-white text-right mt-0.5">
+                    {fmtUsdCompact(exp.spot_total_usd)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10.5px] text-[#7D8798]">صفقات الفيوتشر المفتوحة</div>
+                  <div className="font-extrabold text-white mt-0.5">
+                    {exp.futures_open_count} (
+                    <span className="text-[#12B76A]">{exp.futures_long_count} شراء</span> /{" "}
+                    <span className="text-[#F6465D]">{exp.futures_short_count} بيع</span>)
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10.5px] text-[#7D8798]">صافي ربح/خسارة المستخدمين</div>
+                  <div
+                    dir="ltr"
+                    className={`font-extrabold mono text-right mt-0.5 ${
+                      Number(exp.futures_live_pnl_usd || 0) >= 0 ? "text-[#12B76A]" : "text-[#F6465D]"
+                    }`}
+                  >
+                    {Number(exp.futures_live_pnl_usd || 0) >= 0 ? "+" : ""}
+                    {fmtUsdCompact(exp.futures_live_pnl_usd || 0)}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Pump / Dump / Target + Return Controls Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Card 1: Pump / Dump / Target Price */}
+            <div className="rounded-2xl bg-[#111622] border border-white/[0.07] p-4 space-y-3.5">
+              <div className="flex items-center gap-2 text-sm font-extrabold text-white">
+                <Activity size={17} className="text-[#F5B900]" />
+                <span>تحريك الشموع (بامب / هبوط)</span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 bg-[#0B0F19] p-1 rounded-xl border border-white/[0.07] text-xs font-extrabold">
+                <button
+                  type="button"
+                  onClick={() => setActionMode("pump")}
+                  className={`py-2 rounded-lg inline-flex items-center justify-center gap-1 transition ${
+                    actionMode === "pump" ? "bg-[#12B76A] text-white" : "text-[#9AA4B8]"
+                  }`}
+                >
+                  <TrendingUp size={13} />
+                  <span>بامب (رفع)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActionMode("dump")}
+                  className={`py-2 rounded-lg inline-flex items-center justify-center gap-1 transition ${
+                    actionMode === "dump" ? "bg-[#F6465D] text-white" : "text-[#9AA4B8]"
+                  }`}
+                >
+                  <TrendingDown size={13} />
+                  <span>هبوط</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionMode("target");
+                    if (!targetPriceInput && coinDetail?.effective_price) {
+                      setTargetPriceInput(String(coinDetail.effective_price));
+                    }
+                  }}
+                  className={`py-2 rounded-lg transition ${
+                    actionMode === "target" ? "bg-[#F5B900] text-[#090D16]" : "text-[#9AA4B8]"
+                  }`}
+                >
+                  سعر محدد
+                </button>
+              </div>
+
+              {actionMode === "target" ? (
+                <div className="space-y-1.5">
+                  <span className="text-[11px] text-[#9AA4B8] font-bold">السعر المستهدف (USDT)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    value={targetPriceInput}
+                    onChange={(e) => setTargetPriceInput(e.target.value)}
+                    placeholder="أدخل السعر المطلوب..."
+                    className="w-full h-10 rounded-xl bg-[#0B0F19] border border-white/[0.08] px-3 text-sm mono text-white outline-none focus:border-[#F5B900]"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-[#9AA4B8] font-bold">
+                    <span>{actionMode === "pump" ? "نسبة البامب (%)" : "نسبة الهبوط (%)"}</span>
+                    <span dir="ltr" className="mono text-white">
+                      {actionMode === "pump" ? "+" : "-"}
+                      {pctInput || 0}%
+                    </span>
+                  </div>
+                  <input
+                    type="number"
+                    step="any"
+                    value={pctInput}
+                    onChange={(e) => setPctInput(e.target.value)}
+                    placeholder="مثال: 30 أو 100"
+                    className="w-full h-10 rounded-xl bg-[#0B0F19] border border-white/[0.08] px-3 text-sm mono text-white outline-none focus:border-[#F5B900]"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {(actionMode === "pump"
+                      ? ["5", "15", "30", "50", "100", "250"]
+                      : ["5", "15", "30", "50", "75"]
+                    ).map((val) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => setPctInput(val)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold mono border transition ${
+                          pctInput === val
+                            ? actionMode === "pump"
+                              ? "bg-[#12B76A]/20 border-[#12B76A] text-[#12B76A]"
+                              : "bg-[#F6465D]/20 border-[#F6465D] text-[#F6465D]"
+                            : "bg-white/[0.04] border-white/[0.07] text-[#9AA4B8]"
+                        }`}
+                      >
+                        {actionMode === "pump" ? "+" : "-"}
+                        {val}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Ramp Duration */}
+              <div className="space-y-1.5">
+                <span className="text-[11px] text-[#9AA4B8] font-bold">مدة تشكل الشموع (سرعة الحركة)</span>
+                <div className="grid grid-cols-5 gap-1.5 text-[10.5px] font-bold">
+                  {[
+                    { sec: 0, lbl: "فوري" },
+                    { sec: 10, lbl: "10ث" },
+                    { sec: 30, lbl: "30ث" },
+                    { sec: 60, lbl: "1د" },
+                    { sec: 180, lbl: "3د" },
+                  ].map((d) => (
+                    <button
+                      key={d.sec}
+                      type="button"
+                      onClick={() => setDurationSec(d.sec)}
+                      className={`py-1.5 rounded-lg border transition ${
+                        durationSec === d.sec
+                          ? "bg-[#F5B900] text-[#090D16] border-[#F5B900]"
+                          : "bg-[#0B0F19] text-[#9AA4B8] border-white/[0.08]"
+                      }`}
+                    >
+                      {d.lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={handleApplyPumpOrDump}
+                className={`w-full h-11 rounded-xl font-extrabold text-sm text-white transition disabled:opacity-50 ${
+                  actionMode === "pump"
+                    ? "bg-[#12B76A] hover:brightness-110"
+                    : actionMode === "dump"
+                    ? "bg-[#F6465D] hover:brightness-110"
+                    : accentBgSolid
+                }`}
+              >
+                {busyAction
+                  ? "جارٍ التطبيق..."
+                  : actionMode === "pump"
+                  ? `تشغيل البامب على ${selectedSymbol} (+${pctInput || 0}%)`
+                  : actionMode === "dump"
+                  ? `تشغيل الهبوط على ${selectedSymbol} (-${pctInput || 0}%)`
+                  : `تطبيق السعر المستهدف على ${selectedSymbol}`}
+              </button>
+            </div>
+
+            {/* Card 2: Liquidity Control + Return to Original Price */}
+            <div className="space-y-4">
+              {/* Liquidity Control */}
+              <div className="rounded-2xl bg-[#111622] border border-white/[0.07] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-sm font-extrabold text-white">
+                    <Droplets size={17} className="text-[#38BDF8]" />
+                    <span>تعديل حجم السيولة (24 ساعة)</span>
+                  </div>
+                  {ov?.is_liq_active && (
+                    <button
+                      type="button"
+                      onClick={() => handleApplyLiquidity({ reset: true })}
+                      className="text-[11px] font-bold text-[#F6465D] hover:underline"
+                    >
+                      استعادة الحقيقية
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    value={liquidityInput}
+                    onChange={(e) => setLiquidityInput(e.target.value)}
+                    placeholder="أدخل السيولة بالدولار (مثال: 50000000)"
+                    className="flex-1 h-10 rounded-xl bg-[#0B0F19] border border-white/[0.08] px-3 text-xs mono text-white outline-none focus:border-[#38BDF8]"
+                  />
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => handleApplyLiquidity()}
+                    className="h-10 px-4 rounded-xl bg-[#38BDF8] text-[#090D16] font-extrabold text-xs shrink-0 hover:brightness-110"
+                  >
+                    تحديث
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 text-[10.5px] font-bold mono">
+                  {[
+                    { lbl: "$10M", usd: 10_000_000 },
+                    { lbl: "$50M", usd: 50_000_000 },
+                    { lbl: "$250M", usd: 250_000_000 },
+                    { lbl: "$1B", usd: 1_000_000_000 },
+                  ].map((p) => (
+                    <button
+                      key={p.lbl}
+                      type="button"
+                      onClick={() => handleApplyLiquidity({ usd: p.usd })}
+                      className="px-2.5 py-1 rounded-lg bg-[#0B0F19] border border-white/[0.08] text-[#CBD5E1] hover:border-[#38BDF8]"
+                    >
+                      {p.lbl}
+                    </button>
+                  ))}
+                  {[2, 5, 10].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => handleApplyLiquidity({ mult: m })}
+                      className="px-2.5 py-1 rounded-lg bg-[#38BDF8]/15 border border-[#38BDF8]/30 text-[#38BDF8] hover:bg-[#38BDF8]/25"
+                    >
+                      {m}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Return to Original Price & Resume Normal Movement */}
+              <div className="rounded-2xl bg-[#111622] border border-white/[0.07] p-4 space-y-3">
+                <div className="flex items-center gap-2 text-sm font-extrabold text-white">
+                  <RotateCcw size={16} className="text-[#60A5FA]" />
+                  <span>العودة للسعر الأصلي واستكمال الحركة</span>
+                </div>
+                <p className="text-[11px] text-[#9AA4B8] leading-relaxed">
+                  عند الإرجاع يعود سعر {selectedSymbol} إلى سعره العالمي الأصلي (${fmtPrice(coinDetail?.real_price || 0)}) وتكمل العملة حركتها الطبيعية تلقائياً مع بقاء أثر شمعة البامب على الشارت.
+                </p>
+
+                <div className="grid grid-cols-4 gap-1.5 text-[10.5px] font-bold">
+                  {[
+                    { sec: 0, lbl: "فوري" },
+                    { sec: 15, lbl: "تدريجي 15ث" },
+                    { sec: 30, lbl: "تدريجي 30ث" },
+                    { sec: 60, lbl: "تدريجي 60ث" },
+                  ].map((d) => (
+                    <button
+                      key={d.sec}
+                      type="button"
+                      onClick={() => setReturnDurationSec(d.sec)}
+                      className={`py-1.5 rounded-lg border transition ${
+                        returnDurationSec === d.sec
+                          ? "bg-[#60A5FA] text-[#090D16] border-[#60A5FA]"
+                          : "bg-[#0B0F19] text-[#9AA4B8] border-white/[0.08]"
+                      }`}
+                    >
+                      {d.lbl}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => handleReturnToOriginal(selectedSymbol, returnDurationSec)}
+                    className="h-10 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-extrabold text-xs transition disabled:opacity-50"
+                  >
+                    تنزيل للسعر الأصلي
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => handleFullReset(selectedSymbol)}
+                    className="h-10 rounded-xl bg-white/[0.06] hover:bg-[#F6465D]/20 border border-white/[0.08] hover:border-[#F6465D]/40 text-[#CBD5E1] hover:text-[#F6465D] font-extrabold text-xs transition disabled:opacity-50"
+                  >
+                    إلغاء شامل فوري
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

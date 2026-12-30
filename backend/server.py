@@ -64,7 +64,7 @@ async def _init_conn(conn: asyncpg.Connection):
 async def get_pool() -> asyncpg.Pool:
     global _POOL
     if _POOL is None:
-        kwargs = dict(dsn=DATABASE_URL, min_size=1, max_size=10, statement_cache_size=0, init=_init_conn)
+        kwargs = dict(dsn=DATABASE_URL, min_size=1, max_size=15, timeout=15, command_timeout=20, statement_cache_size=0, init=_init_conn)
         low = DATABASE_URL.lower()
         if "localhost" not in low and "127.0.0.1" not in low and "sslmode" not in low:
             kwargs["ssl"] = "require"
@@ -889,13 +889,82 @@ def generate_referral_code(seed: str = "") -> str:
     return f"AX{base}{suffix}"[:10]
 
 
-async def generate_unique_uid() -> str:
-    for _ in range(25):
-        candidate = str(secrets.randbelow(90000000) + 10000000)
-        taken = await db_fetchrow("SELECT user_id FROM users WHERE uid = $1", candidate)
-        if not taken:
-            return candidate
-    return str(int(time.time() * 1000) % 90000000 + 10000000)
+_UID_COL_READY = False
+_SUPPORT_TBL_READY = False
+
+
+def fallback_uid_from_user_id(user_id: str) -> str:
+    raw = str(user_id or "00000000")
+    h = int(hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8], 16)
+    return str(10000000 + (h % 90000000))
+
+
+async def ensure_uid_column_safe() -> bool:
+    global _UID_COL_READY
+    if _UID_COL_READY:
+        return True
+    try:
+        pool = await get_pool()
+        async with pool.acquire() as c:
+            await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS uid TEXT")
+            try:
+                await c.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS users_uid_idx ON users(uid) WHERE uid IS NOT NULL AND uid <> ''"
+                )
+            except Exception as idx_err:
+                logger.warning(f"users_uid_idx warning: {idx_err}")
+        _UID_COL_READY = True
+        return True
+    except Exception as exc:
+        logger.warning(f"ensure_uid_column_safe warning: {exc}")
+        return False
+
+
+async def ensure_support_table_safe() -> bool:
+    global _SUPPORT_TBL_READY
+    if _SUPPORT_TBL_READY:
+        return True
+    try:
+        pool = await get_pool()
+        async with pool.acquire() as c:
+            await c.execute(
+                """
+                CREATE TABLE IF NOT EXISTS support_messages (
+                  id TEXT PRIMARY KEY,
+                  user_id TEXT NOT NULL,
+                  user_uid TEXT DEFAULT '',
+                  user_email TEXT DEFAULT '',
+                  user_name TEXT DEFAULT '',
+                  sender_role TEXT NOT NULL,
+                  sender_name TEXT DEFAULT '',
+                  message TEXT NOT NULL,
+                  read_by_admin BOOLEAN DEFAULT FALSE,
+                  read_by_user BOOLEAN DEFAULT TRUE,
+                  created_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS support_messages_user_idx ON support_messages(user_id);
+                """
+            )
+        _SUPPORT_TBL_READY = True
+        return True
+    except Exception as exc:
+        logger.warning(f"ensure_support_table_safe warning: {exc}")
+        return False
+
+
+async def generate_unique_uid(seed_user_id: str = "") -> str:
+    uid_ready = await ensure_uid_column_safe()
+    if not uid_ready:
+        return fallback_uid_from_user_id(seed_user_id or uuid.uuid4().hex)
+    try:
+        for _ in range(15):
+            candidate = str(secrets.randbelow(90000000) + 10000000)
+            taken = await db_fetchrow("SELECT user_id FROM users WHERE uid = $1", candidate)
+            if not taken:
+                return candidate
+    except Exception as exc:
+        logger.warning(f"generate_unique_uid fallback: {exc}")
+    return fallback_uid_from_user_id(seed_user_id or uuid.uuid4().hex)
 
 
 async def ensure_user_referral_code(u: dict) -> dict:
@@ -904,12 +973,18 @@ async def ensure_user_referral_code(u: dict) -> dict:
     patch = {}
     code = (u.get("referral_code") or "").strip().upper()
     if not code:
-        for _ in range(10):
-            candidate = generate_referral_code(u.get("name") or u.get("email") or "")
-            taken = await db_fetchrow("SELECT user_id FROM users WHERE UPPER(COALESCE(referral_code, '')) = $1", candidate)
-            if not taken:
-                code = candidate
-                break
+        try:
+            for _ in range(6):
+                candidate = generate_referral_code(u.get("name") or u.get("email") or "")
+                taken = await db_fetchrow(
+                    "SELECT user_id FROM users WHERE UPPER(COALESCE(referral_code, '')) = $1",
+                    candidate,
+                )
+                if not taken:
+                    code = candidate
+                    break
+        except Exception as exc:
+            logger.warning(f"referral_code check warning: {exc}")
         if not code:
             code = f"AX{uuid.uuid4().hex[:7].upper()}"
         patch["referral_code"] = code
@@ -919,14 +994,24 @@ async def ensure_user_referral_code(u: dict) -> dict:
 
     cur_uid = str(u.get("uid") or "").strip()
     if not cur_uid or not cur_uid.isdigit() or len(cur_uid) < 8:
-        new_uid = await generate_unique_uid()
-        patch["uid"] = new_uid
+        new_uid = await generate_unique_uid(u.get("user_id") or "")
         u["uid"] = new_uid
+        if _UID_COL_READY:
+            patch["uid"] = new_uid
     else:
         u["uid"] = cur_uid
 
     if patch:
-        await update_user_fields(u["user_id"], patch)
+        try:
+            await update_user_fields(u["user_id"], patch)
+        except Exception as exc:
+            logger.warning(f"ensure_user_referral_code patch warning: {exc}")
+            # Retry referral_code alone if uid column caused issue
+            if "referral_code" in patch and "uid" in patch:
+                try:
+                    await update_user_fields(u["user_id"], {"referral_code": patch["referral_code"]})
+                except Exception:
+                    pass
     return u
 
 
@@ -974,7 +1059,7 @@ def public_user(u: dict) -> dict:
 
     return {
         "user_id": u["user_id"],
-        "uid": u.get("uid") or "",
+        "uid": str(u.get("uid") or "").strip() or fallback_uid_from_user_id(u.get("user_id") or ""),
         "email": u["email"],
         "name": u.get("name", ""),
         "role": role,
@@ -1696,25 +1781,44 @@ async def register(body: RegisterIn):
     su = data.get("user") or {}
     if not existing:
         user_id = f"user_{uuid.uuid4().hex[:12]}"
-        own_uid = await generate_unique_uid()
-        await db_execute(
-            "INSERT INTO users (user_id, uid, email, name, password_hash, role, referral_code, referred_by, "
-            "is_verified, frozen, balances, auth_provider, created_at) "
-            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
-            user_id,
-            own_uid,
-            email,
-            body.name,
-            None,
-            "user",
-            own_ref,
-            ref_clean,
-            bool(su.get("email_confirmed_at")),
-            False,
-            _pack_wallet_state({"USDT": 0, "SAR": 0}, {"USDT": 0, "SAR": 0}),
-            "supabase",
-            datetime.now(timezone.utc).isoformat(),
-        )
+        own_uid = await generate_unique_uid(user_id)
+        if _UID_COL_READY:
+            await db_execute(
+                "INSERT INTO users (user_id, uid, email, name, password_hash, role, referral_code, referred_by, "
+                "is_verified, frozen, balances, auth_provider, created_at) "
+                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+                user_id,
+                own_uid,
+                email,
+                body.name,
+                None,
+                "user",
+                own_ref,
+                ref_clean,
+                bool(su.get("email_confirmed_at")),
+                False,
+                _pack_wallet_state({"USDT": 0, "SAR": 0}, {"USDT": 0, "SAR": 0}),
+                "supabase",
+                datetime.now(timezone.utc).isoformat(),
+            )
+        else:
+            await db_execute(
+                "INSERT INTO users (user_id, email, name, password_hash, role, referral_code, referred_by, "
+                "is_verified, frozen, balances, auth_provider, created_at) "
+                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+                user_id,
+                email,
+                body.name,
+                None,
+                "user",
+                own_ref,
+                ref_clean,
+                bool(su.get("email_confirmed_at")),
+                False,
+                _pack_wallet_state({"USDT": 0, "SAR": 0}, {"USDT": 0, "SAR": 0}),
+                "supabase",
+                datetime.now(timezone.utc).isoformat(),
+            )
     else:
         patch_fields = {
             "name": body.name,
@@ -1795,25 +1899,43 @@ async def login(body: LoginIn):
         if deleted_row:
             raise HTTPException(status_code=403, detail="تم حذف هذا الحساب نهائياً من قبل الإدارة")
         user_id = f"user_{uuid.uuid4().hex[:12]}"
-        own_uid = await generate_unique_uid()
+        own_uid = await generate_unique_uid(user_id)
         name_val = ((su or {}).get("user_metadata") or {}).get("name", "")
-        await db_execute(
-            "INSERT INTO users (user_id, uid, email, name, password_hash, role, referral_code, "
-            "is_verified, frozen, balances, auth_provider, created_at) "
-            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
-            user_id,
-            own_uid,
-            email,
-            name_val,
-            None,
-            "user",
-            generate_referral_code(name_val or email),
-            True,
-            False,
-            _pack_wallet_state({"USDT": 0, "SAR": 0}, {"USDT": 0, "SAR": 0}),
-            "supabase",
-            datetime.now(timezone.utc).isoformat(),
-        )
+        if _UID_COL_READY:
+            await db_execute(
+                "INSERT INTO users (user_id, uid, email, name, password_hash, role, referral_code, "
+                "is_verified, frozen, balances, auth_provider, created_at) "
+                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+                user_id,
+                own_uid,
+                email,
+                name_val,
+                None,
+                "user",
+                generate_referral_code(name_val or email),
+                True,
+                False,
+                _pack_wallet_state({"USDT": 0, "SAR": 0}, {"USDT": 0, "SAR": 0}),
+                "supabase",
+                datetime.now(timezone.utc).isoformat(),
+            )
+        else:
+            await db_execute(
+                "INSERT INTO users (user_id, email, name, password_hash, role, referral_code, "
+                "is_verified, frozen, balances, auth_provider, created_at) "
+                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+                user_id,
+                email,
+                name_val,
+                None,
+                "user",
+                generate_referral_code(name_val or email),
+                True,
+                False,
+                _pack_wallet_state({"USDT": 0, "SAR": 0}, {"USDT": 0, "SAR": 0}),
+                "supabase",
+                datetime.now(timezone.utc).isoformat(),
+            )
         u = await get_user_by_email(email)
     else:
         if u.get("frozen"):
@@ -1840,26 +1962,45 @@ async def google_session(body: GoogleSessionIn):
         if deleted_row:
             raise HTTPException(status_code=403, detail="تم حذف هذا الحساب نهائياً من قبل الإدارة")
         user_id = f"user_{uuid.uuid4().hex[:12]}"
-        own_uid = await generate_unique_uid()
+        own_uid = await generate_unique_uid(user_id)
         full_name = meta.get("full_name", meta.get("name", ""))
-        await db_execute(
-            "INSERT INTO users (user_id, uid, email, name, picture, role, referral_code, referred_by, "
-            "is_verified, frozen, balances, auth_provider, created_at) "
-            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
-            user_id,
-            own_uid,
-            email,
-            full_name,
-            meta.get("avatar_url", ""),
-            "user",
-            generate_referral_code(full_name or email),
-            ref_clean,
-            True,
-            False,
-            _pack_wallet_state({"USDT": 0, "SAR": 0}, {"USDT": 0, "SAR": 0}),
-            "google",
-            datetime.now(timezone.utc).isoformat(),
-        )
+        if _UID_COL_READY:
+            await db_execute(
+                "INSERT INTO users (user_id, uid, email, name, picture, role, referral_code, referred_by, "
+                "is_verified, frozen, balances, auth_provider, created_at) "
+                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+                user_id,
+                own_uid,
+                email,
+                full_name,
+                meta.get("avatar_url", ""),
+                "user",
+                generate_referral_code(full_name or email),
+                ref_clean,
+                True,
+                False,
+                _pack_wallet_state({"USDT": 0, "SAR": 0}, {"USDT": 0, "SAR": 0}),
+                "google",
+                datetime.now(timezone.utc).isoformat(),
+            )
+        else:
+            await db_execute(
+                "INSERT INTO users (user_id, email, name, picture, role, referral_code, referred_by, "
+                "is_verified, frozen, balances, auth_provider, created_at) "
+                "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+                user_id,
+                email,
+                full_name,
+                meta.get("avatar_url", ""),
+                "user",
+                generate_referral_code(full_name or email),
+                ref_clean,
+                True,
+                False,
+                _pack_wallet_state({"USDT": 0, "SAR": 0}, {"USDT": 0, "SAR": 0}),
+                "google",
+                datetime.now(timezone.utc).isoformat(),
+            )
         u = await get_user_by_email(email)
     else:
         patch_fields = {}
@@ -4120,6 +4261,7 @@ async def ws_endpoint(ws: WebSocket):
 # ================================================================== SUPPORT LIVE CHAT
 @api_router.get("/support/messages")
 async def get_my_support_messages(user: dict = Depends(get_current_user)):
+    await ensure_support_table_safe()
     rows = await db_fetch(
         "SELECT * FROM support_messages WHERE user_id = $1 ORDER BY created_at ASC LIMIT 300",
         user["user_id"],
@@ -4133,6 +4275,7 @@ async def get_my_support_messages(user: dict = Depends(get_current_user)):
 
 @api_router.post("/support/messages")
 async def send_my_support_message(body: SupportMessageIn, user: dict = Depends(get_current_user)):
+    await ensure_support_table_safe()
     msg_txt = (body.message or "").strip()
     if not msg_txt:
         raise HTTPException(status_code=400, detail="يرجى كتابة الرسالة أولاً")
@@ -4182,6 +4325,7 @@ async def send_my_support_message(body: SupportMessageIn, user: dict = Depends(g
 
 @api_router.get("/admin/support/conversations")
 async def admin_support_conversations(admin: dict = Depends(get_admin_user)):
+    await ensure_support_table_safe()
     if admin.get("role") == "admin":
         rows = await db_fetch(
             "SELECT * FROM support_messages ORDER BY created_at DESC LIMIT 2000"
@@ -4236,6 +4380,7 @@ async def admin_support_conversations(admin: dict = Depends(get_admin_user)):
 
 @api_router.get("/admin/support/messages/{user_id}")
 async def admin_get_support_messages(user_id: str, admin: dict = Depends(get_admin_user)):
+    await ensure_support_table_safe()
     target_u = await get_user_by_id(user_id)
     if target_u and not await _user_in_sub_admin_scope(admin, target_u):
         raise HTTPException(status_code=403, detail="هذا المستخدم ليس ضمن إحالاتك")
@@ -4256,6 +4401,7 @@ async def admin_reply_support_message(
     body: SupportMessageIn,
     admin: dict = Depends(get_admin_user),
 ):
+    await ensure_support_table_safe()
     msg_txt = (body.message or "").strip()
     if not msg_txt:
         raise HTTPException(status_code=400, detail="يرجى كتابة الرد أولاً")
@@ -4338,7 +4484,12 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
         verified = await db_scalar("SELECT count(*) FROM users WHERE is_verified = TRUE")
         pending_fees = await db_scalar("SELECT count(*) FROM fee_submissions WHERE status = 'pending'")
         pending_withdrawals = await db_scalar("SELECT count(*) FROM withdrawals WHERE status = 'pending'") or 0
-        unread_support = await db_scalar("SELECT count(*) FROM support_messages WHERE sender_role = 'user' AND read_by_admin = FALSE") or 0
+        unread_support = 0
+        try:
+            if await ensure_support_table_safe():
+                unread_support = await db_scalar("SELECT count(*) FROM support_messages WHERE sender_role = 'user' AND read_by_admin = FALSE") or 0
+        except Exception:
+            unread_support = 0
         orders = await db_scalar("SELECT count(*) FROM orders")
         return {
             "total_users": total_users,
@@ -4382,13 +4533,17 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
             )
             or 0
         )
-        unread_support = (
-            await db_scalar(
-                "SELECT count(*) FROM support_messages WHERE sender_role = 'user' AND read_by_admin = FALSE AND user_id = ANY($1::text[])",
-                ids,
-            )
-            or 0
-        )
+        try:
+            if await ensure_support_table_safe():
+                unread_support = (
+                    await db_scalar(
+                        "SELECT count(*) FROM support_messages WHERE sender_role = 'user' AND read_by_admin = FALSE AND user_id = ANY($1::text[])",
+                        ids,
+                    )
+                    or 0
+                )
+        except Exception:
+            unread_support = 0
         orders = (
             await db_scalar(
                 "SELECT count(*) FROM orders WHERE user_id = ANY($1::text[])",
@@ -4430,10 +4585,13 @@ async def admin_users(admin: dict = Depends(get_admin_user)):
             ref_code,
         )
     enriched = []
+    missing_uids_bg = []
     for r in rows:
         item = dict(r)
         item.pop("password_hash", None)
-        item = await ensure_user_referral_code(item)
+        if not str(item.get("uid") or "").strip():
+            item["uid"] = fallback_uid_from_user_id(item.get("user_id") or "")
+            missing_uids_bg.append(item["user_id"])
         ws = _normalize_wallet_state(item.get("balances"))
         item["balances"] = ws["combined"]
         item["spot_balances"] = ws["spot"]
@@ -5420,7 +5578,15 @@ async def ensure_schema():
         await c.execute("ALTER TABLE futures_trades ADD COLUMN IF NOT EXISTS margin_history JSONB DEFAULT '[]'::jsonb")
         await c.execute("ALTER TABLE futures_trades ADD COLUMN IF NOT EXISTS fee DOUBLE PRECISION DEFAULT 0")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS uid TEXT")
-        await c.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_uid_idx ON users(uid) WHERE uid IS NOT NULL")
+        try:
+            await c.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS users_uid_idx ON users(uid) WHERE uid IS NOT NULL AND uid <> ''"
+            )
+        except Exception as idx_err:
+            logger.warning(f"users_uid_idx ensure_schema warning: {idx_err}")
+    global _UID_COL_READY, _SUPPORT_TBL_READY
+    _UID_COL_READY = True
+    _SUPPORT_TBL_READY = True
 
 
 _SIM_TASK: Optional[asyncio.Task] = None
@@ -5469,10 +5635,24 @@ async def startup():
                 patch_admin["referral_code"] = generate_referral_code(existing.get("name") or admin_email)
             if patch_admin:
                 await update_user_fields(existing["user_id"], patch_admin)
-        # Backfill permanent unique 8-digit UIDs for any existing users without one
-        missing_uid_rows = await db_fetch("SELECT user_id FROM users WHERE uid IS NULL OR TRIM(uid) = ''")
-        for mr in missing_uid_rows:
-            await update_user_fields(mr["user_id"], {"uid": await generate_unique_uid()})
+        # Backfill permanent unique 8-digit UIDs in background so startup NEVER blocks!
+        async def _bg_backfill_uids():
+            try:
+                if not await ensure_uid_column_safe():
+                    return
+                missing_uid_rows = await db_fetch(
+                    "SELECT user_id FROM users WHERE uid IS NULL OR TRIM(uid) = '' LIMIT 500"
+                )
+                for mr in missing_uid_rows:
+                    try:
+                        new_uid = await generate_unique_uid(mr["user_id"])
+                        await update_user_fields(mr["user_id"], {"uid": new_uid})
+                    except Exception:
+                        pass
+            except Exception as bg_err:
+                logger.warning(f"Background UID backfill warning: {bg_err}")
+
+        asyncio.create_task(_bg_backfill_uids())
         count = await db_scalar("SELECT count(*) FROM notifications")
         if not count:
             seeds = [

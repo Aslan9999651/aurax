@@ -1065,6 +1065,14 @@ export default function Wallet() {
     load(false);
   }, [load]);
 
+  useEffect(() => {
+    const onPullRefresh = () => {
+      load(false);
+    };
+    window.addEventListener("aurax-pull-refresh", onPullRefresh);
+    return () => window.removeEventListener("aurax-pull-refresh", onPullRefresh);
+  }, [load]);
+
   // Live WebSocket sync for instant deposit notifications & withdrawal completion flips
   useEffect(() => {
     if (!user?.user_id) return undefined;
@@ -2472,7 +2480,7 @@ export default function Wallet() {
       {/* 1. STICKY TOP TABS BAR + LEFT MENU ICON (EXACT MEXC WALLET HEADER) */}
       <div className="sticky top-0 z-30 bg-[var(--ax-bg)]/95 backdrop-blur-md border-b border-[var(--ax-border)]/60">
         <div className="max-w-[560px] mx-auto px-3.5 py-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-5 overflow-x-auto no-scrollbar whitespace-nowrap text-[14px] font-bold flex-1">
+          <div className="flex items-center gap-3.5 sm:gap-5 overflow-x-auto no-scrollbar whitespace-nowrap text-[13px] sm:text-[14px] font-bold flex-1">
             {WALLET_TABS.map((tab) => {
               const active = walletTab === tab.id;
               return (

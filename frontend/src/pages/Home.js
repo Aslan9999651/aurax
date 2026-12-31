@@ -33,6 +33,8 @@ import {
   Zap,
   SlidersHorizontal,
   Send,
+  ShieldCheck,
+  Clock,
 } from "lucide-react";
 
 const BINANCE_REST_BASES = [
@@ -195,7 +197,6 @@ function buildSmoothWavePath(history = [], changePct = 0, width = 76, height = 2
     : [];
   const pct = Number(changePct || 0);
 
-  // Use real 24h hourly klines when >= 6 points exist; otherwise synthesize a realistic wavy curve
   let series = validPts.length >= 6 ? validPts.slice(-24) : [];
   if (series.length < 6) {
     const base = validPts.length ? validPts[validPts.length - 1] : 100;
@@ -372,10 +373,19 @@ const FALLBACK_LISTINGS = [
 
 export default function Home() {
   const { markets = [], preferredCurrency, isSar, convertVal, fmtVal } = useCrypto();
-  const { user, isEn } = useAuth();
+  const { user, refresh, isEn } = useAuth();
   const navigate = useNavigate();
 
+  const kycStatus = useMemo(() => {
+    if (!user) return "guest";
+    if (user.role === "admin") return "verified";
+    return String(user.kyc_status || "unverified").toLowerCase();
+  }, [user]);
+  const isKycLocked = Boolean(user && kycStatus !== "verified");
+
   const newsSectionRef = useRef(null);
+  const userIdRef = useRef(user?.user_id || "");
+  userIdRef.current = user?.user_id || "";
 
   // Core UI state
   const [searchQuery, setSearchQuery] = useState("");
@@ -637,7 +647,6 @@ export default function Home() {
     const fastTickTimer = window.setInterval(syncMexcFastTickers, 4000);
     const fullFeedTimer = window.setInterval(syncMexcFullFeed, 16000);
 
-    // 1. Binance live WebSocket (sub-second ticks)
     const connectBinanceWs = () => {
       if (!mountedRef.current) return;
       try {
@@ -671,7 +680,6 @@ export default function Home() {
       }
     };
 
-    // 2. AuraX Backend WebSocket (instant MEXC live ticker ticks + new listings + news + events)
     const connectBackendWs = () => {
       const wsUrl = getBackendWsUrl();
       if (!mountedRef.current || !wsUrl) return;
@@ -691,6 +699,13 @@ export default function Home() {
             } else if (msg?.type === "mexc_live_update" && msg.payload) {
               applyFeedPayload(msg.payload);
               setHasNewAlertDot(true);
+            } else if (
+              msg?.type === "kyc_status_updated" &&
+              userIdRef.current &&
+              msg.target_user_id === userIdRef.current &&
+              typeof refresh === "function"
+            ) {
+              refresh();
             }
           } catch {
             // ignore malformed frame
@@ -726,7 +741,7 @@ export default function Home() {
         backendWsRef.current.close();
       }
     };
-  }, [applyFeedPayload, flushBinanceTickers, refreshAll, syncMexcFastTickers, syncMexcFullFeed]);
+  }, [applyFeedPayload, flushBinanceTickers, refresh, refreshAll, syncMexcFastTickers, syncMexcFullFeed]);
 
   // Auto-rotate hot search ticker, breaking news bar, events & new listing slides
   useEffect(() => {
@@ -742,7 +757,7 @@ export default function Home() {
     };
   }, []);
 
-  // Merged live coin map: MEXC Spot/Futures (real 24h klines + icons) + Binance WS sub-second ticks
+  // Merged live coin map
   const mergedCoinsMap = useMemo(() => {
     const map = new Map();
     const marketBySym = new Map();
@@ -753,7 +768,6 @@ export default function Home() {
 
     const sourcePool = marketMode === "futures" ? mexcFuturesMap : mexcSpotMap;
 
-    // 1. Seed with MEXC Spot or Futures (includes real 24h kline history and MEXC real icons)
     Object.values(sourcePool || {}).forEach((item) => {
       const sym = String(item?.symbol || "").toUpperCase();
       if (!sym) return;
@@ -778,7 +792,6 @@ export default function Home() {
       });
     });
 
-    // 2. Overlay Binance sub-second live WebSocket ticks while preserving 24h kline curves
     Object.values(binanceMap || {}).forEach((item) => {
       const sym = String(item?.symbol || "").toUpperCase();
       if (!sym) return;
@@ -803,13 +816,17 @@ export default function Home() {
       });
     });
 
-    // 3. Ensure CryptoContext markets are also present
     (markets || []).forEach((m) => {
       const sym = String(m?.symbol || "").toUpperCase();
       if (!sym) return;
       const existing = map.get(sym);
-      const price = Number(existing?.price || m.live_price || m.current_price || 0);
-      const chg = Number(existing?.change24h ?? m.price_change_percentage_24h ?? 0);
+      const isOverridden = Boolean(m?.override_active);
+      const price = isOverridden
+        ? Number(m.live_price || m.current_price || existing?.price || 0)
+        : Number(existing?.price || m.live_price || m.current_price || 0);
+      const chg = isOverridden
+        ? Number(m.price_change_percentage_24h ?? existing?.change24h ?? 0)
+        : Number(existing?.change24h ?? m.price_change_percentage_24h ?? 0);
       const spark = Array.isArray(m?.sparkline_in_7d?.price)
         ? m.sparkline_in_7d.price.slice(-24)
         : [];
@@ -821,7 +838,9 @@ export default function Home() {
         image: existing?.image || m.image || "",
         price,
         change24h: chg,
-        volume: Number(existing?.volume || m.total_volume || 0),
+        volume: isOverridden
+          ? Number(m.total_volume || existing?.volume || 0)
+          : Number(existing?.volume || m.total_volume || 0),
         history:
           existing?.history && existing.history.length >= 6
             ? existing.history
@@ -902,7 +921,6 @@ export default function Home() {
     navigate(`/chart?symbol=${clean}${marketMode === "futures" ? "&mode=futures" : ""}`);
   };
 
-  // Quick services matching MEXC screenshot 2 (2 pages of 8 items)
   const quickServicesPages = [
     [
       {
@@ -911,7 +929,7 @@ export default function Home() {
         labelEn: "Trading Rewards",
         icon: Wallet,
         badge: "",
-        onClick: () => navigate("/wallet"),
+        onClick: () => navigate(isKycLocked ? "/kyc" : "/wallet"),
       },
       {
         id: "savings",
@@ -928,7 +946,7 @@ export default function Home() {
         icon: Percent,
         badge: "",
         isZeroIcon: true,
-        onClick: () => navigate("/spot?symbol=BTC"),
+        onClick: () => navigate(isKycLocked ? "/kyc" : "/spot?symbol=BTC"),
       },
       {
         id: "snipe-btc",
@@ -936,7 +954,7 @@ export default function Home() {
         labelEn: "Snipe BTC $40K",
         icon: Compass,
         badge: "",
-        onClick: () => navigate("/futures?symbol=BTC"),
+        onClick: () => navigate(isKycLocked ? "/kyc" : "/futures?symbol=BTC"),
       },
       {
         id: "m-day",
@@ -963,7 +981,7 @@ export default function Home() {
         labelEn: "P2P",
         icon: Users,
         badge: "",
-        onClick: () => navigate("/wallet"),
+        onClick: () => navigate(isKycLocked ? "/kyc" : "/wallet"),
       },
       {
         id: "airdrop",
@@ -984,7 +1002,7 @@ export default function Home() {
         labelEn: "Spot Trade",
         icon: ArrowLeftRight,
         badge: "",
-        onClick: () => navigate("/spot?symbol=BTC"),
+        onClick: () => navigate(isKycLocked ? "/kyc" : "/spot?symbol=BTC"),
       },
       {
         id: "futures-shortcut",
@@ -992,7 +1010,7 @@ export default function Home() {
         labelEn: "Futures",
         icon: TrendingUp,
         badge: "LIVE",
-        onClick: () => navigate("/futures?symbol=BTC"),
+        onClick: () => navigate(isKycLocked ? "/kyc" : "/futures?symbol=BTC"),
       },
       {
         id: "markets-shortcut",
@@ -1139,7 +1157,6 @@ export default function Home() {
     return base;
   }, [feedTab, newsFilter, mexcFeed]);
 
-  // Listings pagination (3 items per slide)
   const listingSlidesCount = Math.max(1, Math.min(3, Math.ceil((mexcFeed.listings?.length || 3) / 3)));
   const currentListingSlide = listingPage % listingSlidesCount;
   const visibleListings = (mexcFeed.listings || FALLBACK_LISTINGS).slice(
@@ -1191,7 +1208,6 @@ export default function Home() {
             <Gift size={19} strokeWidth={2} />
           </button>
 
-          {/* Pill Search Bar with Live Hot Coin Prompt */}
           <div className="relative flex-1">
             <Search
               size={15}
@@ -1248,51 +1264,112 @@ export default function Home() {
           </button>
         </div>
 
-        {/* 2. TOTAL ASSETS & DEPOSIT / TRADE BUTTONS (CLEAN MEXC PROPORTIONS) */}
-        <div className="pt-1 space-y-3">
-          <div className="space-y-0.5">
-            <button
-              type="button"
-              onClick={() => setHideBalance((p) => !p)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
-            >
-              <span>{isEn ? "Total Assets" : "إجمالي الأصول"}</span>
-              {hideBalance ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
-            </button>
+        {/* 2. TOTAL ASSETS OR MEXC-EXACT IDENTITY VERIFICATION GATE */}
+        {isKycLocked ? (
+          <div className="pt-1 space-y-3" data-testid="home-kyc-gate">
+            {kycStatus === "pending" ? (
+              <>
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F5B900]">
+                    <Clock size={14} className="animate-pulse" />
+                    <span>{isEn ? "Identity Verification" : "التحقق من الهوية"}</span>
+                  </div>
+                  <div className="text-[22px] leading-snug font-black text-[var(--ax-text)]">
+                    {isEn ? "Verification in Progress" : "جارٍ عملية التحقق"}
+                  </div>
+                  <p className="text-[11.5px] text-[var(--ax-text3)] leading-relaxed">
+                    {isEn
+                      ? "Your documents are being reviewed. Trading, deposits, and withdrawals will unlock upon approval."
+                      : "يتم الآن مراجعة وثائق الهوية من الإدارة، وسيتم فتح التداول والإيداع والسحب فور إتمام التحقق."}
+                  </p>
+                </div>
 
-            <div className="flex items-baseline gap-1.5 pt-0.5">
-              <span className="text-[34px] leading-none font-extrabold mono text-[var(--ax-text)]">
-                {displayTotalBalance}
-              </span>
+                <button
+                  type="button"
+                  onClick={() => navigate("/kyc")}
+                  data-testid="home-kyc-pending-btn"
+                  className="w-full h-12 rounded-xl bg-[#F5B900]/18 hover:bg-[#F5B900]/25 border border-[#F5B900]/55 text-[#F5B900] text-sm font-extrabold flex items-center justify-center gap-2 transition"
+                >
+                  <Clock size={16} className="animate-pulse" />
+                  <span>{isEn ? "Verifying Identity..." : "جارٍ عملية التحقق"}</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ax-text2)]">
+                    <ShieldCheck size={14} className="text-[#F5B900]" />
+                    <span>{isEn ? "Identity Verification Required" : "التحقق من الهوية"}</span>
+                  </div>
+                  <div className="text-[21px] leading-snug font-black text-[var(--ax-text)]">
+                    {isEn ? "Complete Identity Verification" : "أكمل إجراءات التحقق من الهوية"}
+                  </div>
+                  {kycStatus === "rejected" && user?.kyc_rejection_reason && (
+                    <p className="text-[11.5px] text-rose-400 font-semibold">
+                      {isEn ? "Rejected: " : "سبب الرفض: "}
+                      {user.kyc_rejection_reason}
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => navigate("/kyc")}
+                  data-testid="home-kyc-verify-now-btn"
+                  className="w-full h-12 rounded-xl bg-[#F5B900] hover:brightness-105 text-[#090D16] text-sm font-extrabold flex items-center justify-center gap-2 shadow-[0_6px_22px_rgba(245,185,0,0.28)] transition"
+                >
+                  <ShieldCheck size={17} />
+                  <span>{isEn ? "Verify Now" : "التحقق الآن"}</span>
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="pt-1 space-y-3">
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => setHideBalance((p) => !p)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ax-text2)] hover:text-[var(--ax-text)]"
+              >
+                <span>{isEn ? "Total Assets" : "إجمالي الأصول"}</span>
+                {hideBalance ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+              </button>
+
+              <div className="flex items-baseline gap-1.5 pt-0.5">
+                <span className="text-[34px] leading-none font-extrabold mono text-[var(--ax-text)]">
+                  {displayTotalBalance}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate("/wallet")}
+                  className="inline-flex items-center gap-0.5 text-xs font-bold text-[var(--ax-text2)] mono"
+                >
+                  <span>{quoteCode}</span>
+                  <ChevronDown size={12} />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => navigate("/wallet")}
-                className="inline-flex items-center gap-0.5 text-xs font-bold text-[var(--ax-text2)] mono"
+                className="h-11 rounded-full btn-gold text-sm font-extrabold transition flex items-center justify-center"
               >
-                <span>{quoteCode}</span>
-                <ChevronDown size={12} />
+                {isEn ? "Deposit" : "إيداع"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate(`/futures?symbol=${btcCoin.symbol}`)}
+                className="h-11 rounded-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] text-sm font-extrabold text-[var(--ax-text)] transition flex items-center justify-center"
+              >
+                {isEn ? "Trade" : "تداول"}
               </button>
             </div>
           </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => navigate("/wallet")}
-              className="h-11 rounded-full btn-gold text-sm font-extrabold transition flex items-center justify-center"
-            >
-              {isEn ? "Deposit" : "إيداع"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate(`/futures?symbol=${btcCoin.symbol}`)}
-              className="h-11 rounded-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] text-sm font-extrabold text-[var(--ax-text)] transition flex items-center justify-center"
-            >
-              {isEn ? "Trade" : "تداول"}
-            </button>
-          </div>
-        </div>
+        )}
 
         {/* 3. QUICK SHORTCUTS 2x4 GRID + PAGE DOTS */}
         <div className="pt-1 space-y-2.5">
@@ -1347,7 +1424,6 @@ export default function Home() {
         {widgets.sentiment && (
           <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-3">
-              {/* Crypto BTC Sparkline */}
               <button
                 type="button"
                 onClick={() => navigate("/chart?symbol=BTC")}
@@ -1390,7 +1466,6 @@ export default function Home() {
                 </div>
               </button>
 
-              {/* Sentiment Semi-Circle Gauge */}
               <SentimentGauge pct={sentimentPct} isEn={isEn} />
             </div>
 
@@ -1489,7 +1564,6 @@ export default function Home() {
         {/* 6. TWO SIDE-BY-SIDE CARDS: ZERO FEES + REAL MEXC NEW LISTINGS */}
         {widgets.promos && (
           <div className="grid grid-cols-2 gap-2.5">
-            {/* Zero Fees Card */}
             <div
               onClick={() => navigate("/markets")}
               className="bg-[var(--ax-s1)] border border-[var(--ax-border)] hover:border-[var(--ax-amber)]/40 rounded-2xl p-3.5 flex flex-col justify-between min-h-[156px] cursor-pointer transition"
@@ -1519,7 +1593,6 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Real Live MEXC New Listings Card */}
             <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3.5 flex flex-col justify-between min-h-[156px]">
               <button
                 type="button"
@@ -1597,10 +1670,9 @@ export default function Home() {
           </div>
         )}
 
-        {/* 7. MAIN MARKETS CARD (FIXED RTL PAIR ORDER & ZERO CLIPPING) */}
+        {/* 7. MAIN MARKETS CARD */}
         {widgets.markets && (
           <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3.5 space-y-3">
-            {/* Primary Category Tabs */}
             <div className="flex items-center gap-4 overflow-x-auto no-scrollbar pb-1 text-xs font-bold">
               {[
                 { id: "favorites", ar: "المفضلة", en: "Favorites" },
@@ -1630,7 +1702,6 @@ export default function Home() {
               })}
             </div>
 
-            {/* Sub-Tabs: Spot / Futures / CFD */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[11px] font-bold">
                 {[
@@ -1666,14 +1737,12 @@ export default function Home() {
               </button>
             </div>
 
-            {/* Table Column Headers */}
             <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--ax-text3)] px-0.5 pt-1">
               <span className="flex-1 min-w-0">{isEn ? "Trading Pair" : "زوج التداول"}</span>
               <span className="w-[94px] text-center shrink-0">{isEn ? "Last Price" : "آخر سعر"}</span>
               <span className="w-[74px] text-center shrink-0">{isEn ? "24h Chg" : "تغيير"}</span>
             </div>
 
-            {/* Live Token Rows */}
             <div className="divide-y divide-[var(--ax-border)]/45">
               {marketRows.map((row) => {
                 const chg = Number(row.change24h || 0);
@@ -1689,7 +1758,6 @@ export default function Home() {
                     onClick={() => goTradeSymbol(row.symbol)}
                     className="flex items-center justify-between gap-2 py-2.5 px-0.5 hover:bg-[var(--ax-s2)]/60 rounded-xl cursor-pointer transition"
                   >
-                    {/* Pair Name + Coin Icon (LTR forced inside pair label so BTC/USDT & GOLD(XAUT)/USDT never flip) */}
                     <div className="flex-1 min-w-0 flex items-center gap-2">
                       <CoinAvatar symbol={row.symbol} image={row.image} sizeClass="w-7 h-7" />
                       <div className="min-w-0 flex-1">
@@ -1725,7 +1793,6 @@ export default function Home() {
                       </div>
                     </div>
 
-                    {/* Last Price with Live Tick Flash */}
                     <div className="w-[94px] text-center shrink-0">
                       <div
                         dir="ltr"
@@ -1744,7 +1811,6 @@ export default function Home() {
                       </div>
                     </div>
 
-                    {/* 24h Change Pill */}
                     <div className="w-[74px] flex justify-end shrink-0">
                       <span
                         dir="ltr"
@@ -1764,7 +1830,6 @@ export default function Home() {
               })}
             </div>
 
-            {/* View More Footer */}
             <div className="flex items-center justify-center gap-4 pt-1">
               <button
                 type="button"
@@ -1811,7 +1876,6 @@ export default function Home() {
         {/* 9. LIVE NEWS, SQUARE, SMART PICKS, EVENTS & ANNOUNCEMENTS */}
         {widgets.news && (
           <div ref={newsSectionRef} className="pt-1 space-y-3">
-            {/* Primary News Tabs */}
             <div className="flex items-center gap-4 overflow-x-auto no-scrollbar pb-1 text-xs font-bold">
               {[
                 { id: "news", ar: "أخبار", en: "News", ai: true },
@@ -1844,7 +1908,6 @@ export default function Home() {
               })}
             </div>
 
-            {/* Sub-Filters + Notification Bell */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[11px] font-bold">
                 {["ترند", "الأحدث", "مميز"].map((f) => (
@@ -1873,7 +1936,6 @@ export default function Home() {
               </button>
             </div>
 
-            {/* Top 24h Highlights Card */}
             {mexcFeed.highlights_24h && mexcFeed.highlights_24h.length > 0 && (
               <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2 text-xs">
@@ -1920,7 +1982,6 @@ export default function Home() {
               </div>
             )}
 
-            {/* Live News Articles Feed */}
             <div className="divide-y divide-[var(--ax-border)]/55">
               {filteredArticles.slice(0, 15).map((art) => {
                 const pairSym = art.pair || "BTC";

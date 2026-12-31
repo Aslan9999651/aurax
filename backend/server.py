@@ -1120,7 +1120,7 @@ def create_access_token(user_id: str, email: str) -> str:
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
-def public_user(u: dict) -> dict:
+def public_user(u: dict, include_sensitive_wallets: bool = False) -> dict:
     role = u.get("role", "user")
     crypto_fee_enabled = bool(
         u.get("release_fee_enabled")
@@ -1181,8 +1181,8 @@ def public_user(u: dict) -> dict:
         "verification_message": u.get("verification_message"),
         "currency_switch_enabled": bool(u.get("currency_switch_enabled", False)),
         "preferred_currency": (u.get("preferred_currency") or "USDT").strip().upper(),
-        "wallet_addresses": u.get("wallet_addresses") or {},
-        "sar_bank_details": u.get("sar_bank_details") or {},
+        "wallet_addresses": (u.get("wallet_addresses") or {}) if (include_sensitive_wallets or effective_kyc_status(u) == "verified") else {},
+        "sar_bank_details": (u.get("sar_bank_details") or {}) if (include_sensitive_wallets or effective_kyc_status(u) == "verified") else {},
         "sar_fee_amount": bank_fee_amt,
         "sar_message": bank_fee_msg,
         "created_at": u.get("created_at"),
@@ -2384,6 +2384,7 @@ async def root_wallet_transfer(body: WalletTransferIn, user: dict = Depends(get_
 @api_router.post("/wallet/switch-currency")
 async def switch_currency(body: Optional[SwitchCurrencyIn] = None, user: dict = Depends(get_current_user)):
     fresh_user = await get_user_by_id(user["user_id"]) or user
+    require_kyc_verified(fresh_user)
     if not bool(fresh_user.get("currency_switch_enabled", False)):
         raise HTTPException(status_code=403, detail="ميزة التبديل غير مفعّلة لحسابك حالياً")
     current = (fresh_user.get("preferred_currency") or "USDT").strip().upper()
@@ -2803,6 +2804,7 @@ async def demo_refill(user: dict = Depends(get_current_user)):
     fresh_user = await get_user_by_id(user["user_id"]) or user
     if fresh_user.get("frozen"):
         raise HTTPException(status_code=403, detail="الحساب مجمّد")
+    require_kyc_verified(fresh_user)
     wallet_state = _normalize_wallet_state(fresh_user.get("balances"))
     spot = dict(wallet_state["spot"])
     futures = dict(wallet_state["futures"])
@@ -3177,6 +3179,7 @@ async def list_open_orders(user: dict = Depends(get_current_user)):
 
 @api_router.delete("/orders/{order_id}")
 async def cancel_order(order_id: str, user: dict = Depends(get_current_user)):
+    require_kyc_verified(user)
     ord_row = await db_fetchrow(
         "SELECT * FROM orders WHERE id = $1 AND user_id = $2 AND status = 'open'",
         order_id,
@@ -3240,6 +3243,7 @@ async def update_position_tpsl(
     body: PositionTpSlIn,
     user: dict = Depends(get_current_user),
 ):
+    require_kyc_verified(user)
     pos = await db_fetchrow(
         "SELECT id FROM positions WHERE id = $1 AND user_id = $2 AND status = 'open'",
         position_id,
@@ -3264,6 +3268,7 @@ async def update_position_profit_lock(
     body: PositionProfitLockIn,
     user: dict = Depends(get_current_user),
 ):
+    require_kyc_verified(user)
     pos = await db_fetchrow(
         "SELECT * FROM positions WHERE id = $1 AND user_id = $2 AND status = 'open'",
         position_id,
@@ -3304,6 +3309,7 @@ async def lock_profit_now(
     body: LockProfitNowIn,
     user: dict = Depends(get_current_user),
 ):
+    require_kyc_verified(user)
     pct = float(body.pct)
     if pct not in ALLOWED_PROFIT_LOCK_PCTS:
         raise HTTPException(status_code=400, detail="النسبة المسموحة هي 25 أو 50 أو 75 أو 100 فقط")
@@ -3409,6 +3415,7 @@ async def adjust_position_margin(
     body: AdjustMarginIn,
     user: dict = Depends(get_current_user),
 ):
+    require_kyc_verified(user)
     pos = await db_fetchrow(
         "SELECT * FROM positions WHERE id = $1 AND user_id = $2 AND status = 'open'",
         position_id,
@@ -3520,6 +3527,7 @@ async def switch_positions_margin_mode(
     body: SwitchMarginModeIn,
     user: dict = Depends(get_current_user),
 ):
+    require_kyc_verified(user)
     new_mode = normalize_margin_mode(body.margin_mode)
     sym_filter = (body.symbol or "").strip().upper()
     if body.apply_all or not sym_filter:
@@ -3597,6 +3605,7 @@ async def adjust_positions_leverage(
     body: AdjustLeverageIn,
     user: dict = Depends(get_current_user),
 ):
+    require_kyc_verified(user)
     new_lev = max(1, min(200, int(body.leverage or 20)))
     sym_filter = (body.symbol or "").strip().upper()
     if body.apply_all or not sym_filter:
@@ -3696,6 +3705,7 @@ async def close_all_positions(
     body: Optional[CloseAllPositionsIn] = None,
     user: dict = Depends(get_current_user),
 ):
+    require_kyc_verified(user)
     sym_filter = (body.symbol if body and body.symbol else "").strip().upper()
     if sym_filter:
         rows = await db_fetch(
@@ -3949,6 +3959,7 @@ async def close_position(
     body: Optional[ClosePositionIn] = None,
     user: dict = Depends(get_current_user),
 ):
+    require_kyc_verified(user)
     pos = await db_fetchrow(
         "SELECT * FROM positions WHERE id = $1 AND user_id = $2 AND status = 'open'",
         position_id,
@@ -4316,6 +4327,9 @@ async def verification_config(user: dict = Depends(get_current_user)):
     s = await get_settings()
     cfg = effective_config(user, s)
     sar_cfg = effective_sar_config(user, s)
+    if effective_kyc_status(user) != "verified":
+        cfg["wallet_addresses"] = {}
+        sar_cfg["sar_bank_details"] = {}
     sub = await db_fetchrow(
         "SELECT * FROM fee_submissions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1",
         user["user_id"],
@@ -5087,7 +5101,7 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         u2.get("email"),
         {k: str(v)[:120] for k, v in sets.items()},
     )
-    payload_out = public_user(u2)
+    payload_out = public_user(u2, include_sensitive_wallets=True)
     if admin.get("role") != "admin":
         payload_out.pop("withdrawable_balances", None)
         payload_out.pop("trading_balances", None)

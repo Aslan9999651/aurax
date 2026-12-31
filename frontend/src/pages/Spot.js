@@ -1046,14 +1046,17 @@ export default function Spot() {
   return (
     <div
       dir="rtl"
-      style={{ paddingTop: "max(8px, env(safe-area-inset-top))" }}
       className="min-h-[100dvh] w-full overflow-x-clip bg-[var(--ax-bg)] text-[var(--ax-text)] pb-[118px] md:pb-16 text-right select-none"
     >
-      <div className="max-w-[560px] mx-auto px-3.5 space-y-2.5">
-        {/* ================================================================== */}
-        {/* 1. EXACT MEXC TOP NAVIGATION TABS (1000148334.jpg)                 */}
-        {/* ================================================================== */}
-        <div className="flex items-center justify-between gap-4 overflow-x-auto no-scrollbar py-1.5 border-b border-[var(--ax-border)]/50">
+      {/* ================================================================== */}
+      {/* 1. STICKY SAFE-AREA MEXC TOP NAVIGATION TABS                       */}
+      {/* ================================================================== */}
+      <div
+        style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 6px)" }}
+        className="sticky top-0 z-30 bg-[var(--ax-bg)]/96 backdrop-blur-md border-b border-[var(--ax-border)]/50"
+      >
+        <div className="max-w-[560px] mx-auto px-3.5">
+        <div className="flex items-center justify-between gap-4 overflow-x-auto no-scrollbar py-1.5">
           <button
             type="button"
             className="shrink-0 font-heading text-[16px] font-extrabold text-[var(--ax-text)] whitespace-nowrap"
@@ -1091,6 +1094,10 @@ export default function Spot() {
             </span>
           </button>
         </div>
+        </div>
+      </div>
+
+      <div className="max-w-[560px] mx-auto px-3.5 pt-2 space-y-2.5">
 
         {/* ================================================================== */}
         {/* 2. EXACT MEXC PAIR HEADER ROW (BTC/USDT ▾ -1.23%  |  <200X 📊 ...) */}

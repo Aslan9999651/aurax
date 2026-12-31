@@ -32,26 +32,36 @@
             --ax-safe-bottom: env(safe-area-inset-bottom, 0px);
             --ax-safe-left: env(safe-area-inset-left, 0px);
           }
+          *,
+          *::before,
+          *::after {
+            box-sizing: border-box;
+          }
           html {
             width: 100%;
-            max-width: 100vw;
+            max-width: 100%;
+            min-height: 100%;
             min-height: 100dvh;
+            background-color: #0B0E11;
             -webkit-text-size-adjust: 100%;
             text-size-adjust: 100%;
-            overflow-x: hidden;
             overflow-x: clip;
             overscroll-behavior-x: none;
             overscroll-behavior-y: none;
             touch-action: pan-x pan-y;
             -webkit-tap-highlight-color: transparent;
           }
+          html[data-theme="light"] {
+            background-color: #FFFFFF;
+          }
           body {
             width: 100%;
-            max-width: 100vw;
+            max-width: 100%;
             margin: 0;
             padding: 0;
+            min-height: 100%;
             min-height: 100dvh;
-            overflow-x: hidden;
+            background-color: inherit;
             overflow-x: clip;
             overscroll-behavior-x: none;
             overscroll-behavior-y: none;
@@ -65,15 +75,13 @@
           }
           #root {
             width: 100%;
-            max-width: 100vw;
+            max-width: 100%;
             min-height: 100dvh;
-            overflow-x: hidden;
-            overflow-x: clip;
-            touch-action: pan-x pan-y;
-            padding-top: var(--ax-safe-top);
+            padding-top: 0;
+            padding-bottom: 0;
             padding-right: var(--ax-safe-right);
-            padding-bottom: var(--ax-safe-bottom);
             padding-left: var(--ax-safe-left);
+            overflow-x: clip;
             box-sizing: border-box;
           }
           button,
@@ -101,11 +109,6 @@
             body {
               font-size: 14px;
             }
-            input,
-            select,
-            textarea {
-              font-size: 16px !important;
-            }
           }
         </style>
         <script>
@@ -116,6 +119,8 @@
               document.documentElement.setAttribute("data-theme", theme);
               if (theme === "dark") document.documentElement.classList.add("dark");
               else document.documentElement.classList.remove("dark");
+              var metaTheme = document.querySelector('meta[name="theme-color"]');
+              if (metaTheme) metaTheme.setAttribute("content", theme === "light" ? "#FFFFFF" : "#0B0E11");
               var savedLang = localStorage.getItem("aurax_lang");
               var lang = savedLang === "en" ? "en" : "ar";
               document.documentElement.setAttribute("lang", lang);
@@ -133,7 +138,14 @@
               "touchmove",
               function (e) {
                 if ((e.touches && e.touches.length > 1) || (typeof e.scale === "number" && e.scale !== 1)) {
-                  e.preventDefault();
+                  var target = e.target;
+                  var isChartCanvas =
+                    target &&
+                    typeof target.closest === "function" &&
+                    Boolean(target.closest('[style*="touch-action: none"], [style*="touch-action:none"]'));
+                  if (!isChartCanvas) {
+                    e.preventDefault();
+                  }
                 }
               },
               { passive: false }

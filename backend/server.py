@@ -1115,9 +1115,115 @@ def verify_password(plain: str, hashed: str) -> bool:
         return False
 
 
+SESSION_INACTIVITY_DAYS = 7
+SESSION_TOUCH_THROTTLE_SECONDS = 300  # 5 minutes throttle for sliding DB updates
+_SESSION_TOUCH_CACHE: Dict[str, float] = {}
+_SESSIONS_COL_READY = False
+
+
 def create_access_token(user_id: str, email: str) -> str:
-    payload = {"sub": user_id, "email": email, "type": "access", "exp": datetime.now(timezone.utc) + timedelta(days=7)}
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "type": "access",
+        "exp": datetime.now(timezone.utc) + timedelta(days=SESSION_INACTIVITY_DAYS),
+    }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+async def ensure_sessions_schema_safe() -> bool:
+    global _SESSIONS_COL_READY
+    if _SESSIONS_COL_READY:
+        return True
+    try:
+        pool = await get_pool()
+        async with pool.acquire() as c:
+            await c.execute("ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS last_active_at TEXT")
+            await c.execute("ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS created_at TEXT")
+        _SESSIONS_COL_READY = True
+        return True
+    except Exception as exc:
+        logger.warning(f"ensure_sessions_schema_safe warning: {exc}")
+        return False
+
+
+async def create_persistent_session(user_id: str, raw_token: Optional[str] = None) -> Dict[str, str]:
+    await ensure_sessions_schema_safe()
+    token = (raw_token or "").strip() or f"axs_{secrets.token_urlsafe(48)}"
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    expires_iso = (now + timedelta(days=SESSION_INACTIVITY_DAYS)).isoformat()
+    try:
+        if _SESSIONS_COL_READY:
+            await db_execute(
+                "INSERT INTO user_sessions (session_token, user_id, expires_at, last_active_at, created_at) "
+                "VALUES ($1,$2,$3,$4,$5) "
+                "ON CONFLICT (session_token) DO UPDATE SET user_id = EXCLUDED.user_id, "
+                "expires_at = EXCLUDED.expires_at, last_active_at = EXCLUDED.last_active_at",
+                token,
+                user_id,
+                expires_iso,
+                now_iso,
+                now_iso,
+            )
+        else:
+            await db_execute(
+                "INSERT INTO user_sessions (session_token, user_id, expires_at) VALUES ($1,$2,$3) "
+                "ON CONFLICT (session_token) DO UPDATE SET user_id = EXCLUDED.user_id, expires_at = EXCLUDED.expires_at",
+                token,
+                user_id,
+                expires_iso,
+            )
+        if len(_SESSION_TOUCH_CACHE) > 5000:
+            _SESSION_TOUCH_CACHE.clear()
+        _SESSION_TOUCH_CACHE[token] = time.time()
+        # Clean up already-expired sessions for this user in background
+        asyncio.create_task(
+            _cleanup_expired_user_sessions(user_id, now_iso)
+        )
+    except Exception as exc:
+        logger.warning(f"create_persistent_session warning: {exc}")
+    return {"token": token, "expires_at": expires_iso, "last_active_at": now_iso}
+
+
+async def _cleanup_expired_user_sessions(user_id: str, now_iso: str):
+    try:
+        await db_execute(
+            "DELETE FROM user_sessions WHERE user_id = $1 AND expires_at IS NOT NULL AND expires_at < $2",
+            user_id,
+            now_iso,
+        )
+    except Exception:
+        pass
+
+
+async def _touch_session_sliding(token: str, force: bool = False):
+    now_ts = time.time()
+    last_touch = _SESSION_TOUCH_CACHE.get(token, 0.0)
+    if not force and (now_ts - last_touch) < SESSION_TOUCH_THROTTLE_SECONDS:
+        return
+    if len(_SESSION_TOUCH_CACHE) > 5000:
+        _SESSION_TOUCH_CACHE.clear()
+    _SESSION_TOUCH_CACHE[token] = now_ts
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    new_exp_iso = (now + timedelta(days=SESSION_INACTIVITY_DAYS)).isoformat()
+    try:
+        if _SESSIONS_COL_READY:
+            await db_execute(
+                "UPDATE user_sessions SET expires_at = $1, last_active_at = $2 WHERE session_token = $3",
+                new_exp_iso,
+                now_iso,
+                token,
+            )
+        else:
+            await db_execute(
+                "UPDATE user_sessions SET expires_at = $1 WHERE session_token = $2",
+                new_exp_iso,
+                token,
+            )
+    except Exception as exc:
+        logger.warning(f"_touch_session_sliding warning: {exc}")
 
 
 def public_user(u: dict, include_sensitive_wallets: bool = False) -> dict:
@@ -1244,41 +1350,86 @@ async def update_user_fields(user_id: str, fields: dict):
     await db_execute(f"UPDATE users SET {set_clause} WHERE user_id = ${len(cols) + 1}", *vals, user_id)
 
 
-async def _user_from_token(token: str) -> Optional[dict]:
+async def _resolve_token_session(token: str):
+    """Returns (user_dict_or_None, reason_or_None). Enforces 7-day sliding inactivity expiry."""
+    now = datetime.now(timezone.utc)
+    sess = await db_fetchrow("SELECT * FROM user_sessions WHERE session_token = $1", token)
+    if sess:
+        exp = sess.get("expires_at")
+        if isinstance(exp, str) and exp.strip():
+            try:
+                exp = datetime.fromisoformat(exp)
+            except Exception:
+                exp = None
+        if exp and exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if exp and exp <= now:
+            _SESSION_TOUCH_CACHE.pop(token, None)
+            try:
+                await db_execute("DELETE FROM user_sessions WHERE session_token = $1", token)
+            except Exception:
+                pass
+            return None, "expired_inactivity"
+        u = await get_user_by_id(sess["user_id"])
+        if not u:
+            _SESSION_TOUCH_CACHE.pop(token, None)
+            try:
+                await db_execute("DELETE FROM user_sessions WHERE session_token = $1", token)
+            except Exception:
+                pass
+            return None, "invalid"
+        asyncio.create_task(_touch_session_sliding(token))
+        return u, None
+
+    # Fallback for already-logged-in legacy JWT tokens (auto-upgrade into 7-day sliding user_sessions)
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
         if payload.get("type") == "access":
             u = await get_user_by_id(payload["sub"])
             if u:
-                return u
+                await create_persistent_session(u["user_id"], raw_token=token)
+                return u, None
+    except jwt.ExpiredSignatureError:
+        return None, "expired_inactivity"
     except jwt.InvalidTokenError:
         pass
-    sess = await db_fetchrow("SELECT * FROM user_sessions WHERE session_token = $1", token)
-    if sess:
-        exp = sess.get("expires_at")
-        if isinstance(exp, str):
-            exp = datetime.fromisoformat(exp)
-        if exp and exp.tzinfo is None:
-            exp = exp.replace(tzinfo=timezone.utc)
-        if not exp or exp > datetime.now(timezone.utc):
-            return await get_user_by_id(sess["user_id"])
+
+    # Fallback for active Supabase access tokens (auto-upgrade into 7-day sliding user_sessions)
     su = await supabase_current_user(token)
     email = (su or {}).get("email")
     if email:
-        return await get_user_by_email(email.lower())
-    return None
+        u = await get_user_by_email(email.lower())
+        if u:
+            await create_persistent_session(u["user_id"], raw_token=token)
+            return u, None
+    return None, "invalid"
 
 
-async def get_current_user(request: Request) -> dict:
-    token = request.cookies.get("access_token") or request.cookies.get("session_token")
+async def _user_from_token(token: str) -> Optional[dict]:
+    u, _ = await _resolve_token_session(token)
+    return u
+
+
+def _extract_request_token(request: Request) -> str:
+    token = request.cookies.get("access_token") or request.cookies.get("session_token") or ""
     if not token:
         auth = request.headers.get("Authorization", "")
         if auth.startswith("Bearer "):
-            token = auth[7:]
+            token = auth[7:].strip()
+    return token
+
+
+async def get_current_user(request: Request) -> dict:
+    token = _extract_request_token(request)
     if not token:
         raise HTTPException(status_code=401, detail="غير مصرح")
-    u = await _user_from_token(token)
+    u, reason = await _resolve_token_session(token)
     if not u:
+        if reason == "expired_inactivity":
+            raise HTTPException(
+                status_code=401,
+                detail="انتهت صلاحية الجلسة لعدم الدخول لمدة 7 أيام، يرجى تسجيل الدخول مجدداً",
+            )
         raise HTTPException(status_code=401, detail="الجلسة منتهية أو غير صالحة")
     return u
 
@@ -1962,9 +2113,11 @@ async def register(body: RegisterIn):
         if u:
             await update_user_fields(u["user_id"], {"is_verified": True})
         u = await ensure_user_referral_code(await get_user_by_email(email))
+        sess_info = await create_persistent_session(u["user_id"])
         return {
             "status": "authenticated",
-            "token": data["session"].get("access_token"),
+            "token": sess_info["token"],
+            "session_expires_at": sess_info["expires_at"],
             "user": public_user(u),
         }
     return {"status": "code_sent", "email": email, "supabase_user_id": su.get("id")}
@@ -1983,8 +2136,12 @@ async def verify(body: VerifyIn):
         raise HTTPException(status_code=404, detail="الحساب المحلي غير موجود")
     await update_user_fields(u["user_id"], {"is_verified": True, "auth_provider": "supabase", "password_hash": None})
     u = await ensure_user_referral_code(await get_user_by_email(email))
-    token = (data.get("session") or {}).get("access_token") or create_access_token(u["user_id"], u["email"])
-    return {"token": token, "user": public_user(u)}
+    sess_info = await create_persistent_session(u["user_id"])
+    return {
+        "token": sess_info["token"],
+        "session_expires_at": sess_info["expires_at"],
+        "user": public_user(u),
+    }
 
 
 @api_router.post("/auth/resend-code")
@@ -2007,7 +2164,12 @@ async def login(body: LoginIn):
         if u.get("frozen"):
             raise HTTPException(status_code=403, detail="تم تجميد الحساب، تواصل مع الدعم")
         u = await ensure_user_referral_code(u)
-        return {"token": create_access_token(u["user_id"], u["email"]), "user": public_user(u)}
+        sess_info = await create_persistent_session(u["user_id"])
+        return {
+            "token": sess_info["token"],
+            "session_expires_at": sess_info["expires_at"],
+            "user": public_user(u),
+        }
     data = await supabase_auth_request(
         "POST",
         "/token?grant_type=password",
@@ -2069,7 +2231,12 @@ async def login(body: LoginIn):
         await update_user_fields(u["user_id"], {"is_verified": True, "auth_provider": "supabase", "password_hash": None})
         u = await get_user_by_email(email)
     u = await ensure_user_referral_code(u)
-    return {"token": token, "user": public_user(u)}
+    sess_info = await create_persistent_session(u["user_id"])
+    return {
+        "token": sess_info["token"],
+        "session_expires_at": sess_info["expires_at"],
+        "user": public_user(u),
+    }
 
 
 @api_router.post("/auth/google/session")
@@ -2137,17 +2304,15 @@ async def google_session(body: GoogleSessionIn):
         if patch_fields:
             await update_user_fields(u["user_id"], patch_fields)
             u = await get_user_by_email(email)
-    await db_execute(
-        "INSERT INTO user_sessions (user_id, session_token, expires_at) VALUES ($1,$2,$3) "
-        "ON CONFLICT (session_token) DO NOTHING",
-        u["user_id"],
-        body.session_token,
-        (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
-    )
     if u.get("frozen"):
         raise HTTPException(status_code=403, detail="تم تجميد الحساب")
     u = await ensure_user_referral_code(u)
-    return {"token": body.session_token, "user": public_user(u)}
+    sess_info = await create_persistent_session(u["user_id"], raw_token=body.session_token)
+    return {
+        "token": sess_info["token"],
+        "session_expires_at": sess_info["expires_at"],
+        "user": public_user(u),
+    }
 
 
 @api_router.get("/auth/me")
@@ -2169,11 +2334,24 @@ async def update_profile(body: ProfileUpdateIn, user: dict = Depends(get_current
     return public_user(u)
 
 
+@api_router.post("/auth/session/ping")
+async def ping_session(request: Request, user: dict = Depends(get_current_user)):
+    token = _extract_request_token(request)
+    if token:
+        await _touch_session_sliding(token, force=True)
+    return {
+        "status": "active",
+        "inactivity_days": SESSION_INACTIVITY_DAYS,
+        "user_id": user["user_id"],
+    }
+
+
 @api_router.post("/auth/logout")
 async def logout(request: Request):
-    auth = request.headers.get("Authorization", "")
-    if auth.startswith("Bearer "):
-        await db_execute("DELETE FROM user_sessions WHERE session_token = $1", auth[7:])
+    token = _extract_request_token(request)
+    if token:
+        _SESSION_TOUCH_CACHE.pop(token, None)
+        await db_execute("DELETE FROM user_sessions WHERE session_token = $1", token)
     return {"status": "ok"}
 
 
@@ -6074,7 +6252,9 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS user_sessions (
   session_token TEXT PRIMARY KEY,
   user_id TEXT,
-  expires_at TEXT
+  expires_at TEXT,
+  last_active_at TEXT,
+  created_at TEXT
 );
 CREATE INDEX IF NOT EXISTS user_sessions_user_idx ON user_sessions(user_id);
 CREATE TABLE IF NOT EXISTS verification_codes (
@@ -6350,10 +6530,13 @@ async def ensure_schema():
             )
         except Exception as idx_err:
             logger.warning(f"users_uid_idx ensure_schema warning: {idx_err}")
-    global _UID_COL_READY, _SUPPORT_TBL_READY, _KYC_SCHEMA_READY
+        await c.execute("ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS last_active_at TEXT")
+        await c.execute("ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS created_at TEXT")
+    global _UID_COL_READY, _SUPPORT_TBL_READY, _KYC_SCHEMA_READY, _SESSIONS_COL_READY
     _UID_COL_READY = True
     _SUPPORT_TBL_READY = True
     _KYC_SCHEMA_READY = True
+    _SESSIONS_COL_READY = True
 
 
 _SIM_TASK: Optional[asyncio.Task] = None

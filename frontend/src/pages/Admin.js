@@ -44,6 +44,8 @@ import {
   TrendingDown,
   Droplets,
   Activity,
+  ScanFace,
+  Eye,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
@@ -75,6 +77,7 @@ const ALL_TABS = [
   { id: "overview", label: "نظرة عامة", icon: LayoutDashboard, superOnly: false, subAdminOnly: false },
   { id: "users", label: "المستخدمون", icon: Users, superOnly: false, subAdminOnly: false },
   { id: "sub_admins", label: "الأدمنات الفرعيون", icon: UserCog, superOnly: true, subAdminOnly: false },
+  { id: "kyc", label: "التحقق من الهوية", icon: ScanFace, superOnly: true, subAdminOnly: false },
   { id: "market_control", label: "التحكم بالشارت", icon: CandlestickChart, superOnly: true, subAdminOnly: false },
   { id: "withdrawals", label: "طلبات السحب", icon: Send, superOnly: false, subAdminOnly: false },
   { id: "fees", label: "طلبات الرسوم", icon: Receipt, superOnly: false, subAdminOnly: false },
@@ -102,6 +105,8 @@ const ACTION_LABELS = {
   market_control_apply: "تحكم بالشارت والسيولة (بامب/هبوط)",
   market_control_return: "إرجاع عملة للسعر الأصلي",
   market_control_reset: "إلغاء تحكم عملة",
+  kyc_verified: "تفعيل التحقق من الهوية (KYC)",
+  kyc_rejected: "رفض طلب التحقق من الهوية (KYC)",
 };
 
 function Field({ label, hint, children }) {
@@ -181,6 +186,7 @@ export default function Admin() {
   const [withdrawals, setWithdrawals] = useState([]);
   const [settings, setSettings] = useState(null);
   const [fees, setFees] = useState([]);
+  const [kycSubs, setKycSubs] = useState([]);
   const [supportConvs, setSupportConvs] = useState([]);
   const [logs, setLogs] = useState([]);
   const [sel, setSel] = useState(null);
@@ -212,6 +218,7 @@ export default function Admin() {
         if (isSuperAdmin) {
           reqs.push(api.get("/admin/settings"));
           reqs.push(api.get("/admin/logs"));
+          reqs.push(api.get("/admin/kyc/submissions").catch(() => ({ data: [] })));
         }
 
         const res = await Promise.all(reqs);
@@ -225,6 +232,7 @@ export default function Admin() {
         setSupportConvs(Array.isArray(res[4]?.data) ? res[4].data : []);
         setSettings(isSuperAdmin ? (res[5]?.data || null) : (statsData?.settings || null));
         setLogs(isSuperAdmin && Array.isArray(res[6]?.data) ? res[6].data : []);
+        setKycSubs(isSuperAdmin && Array.isArray(res[7]?.data) ? res[7].data : []);
 
         if (selectedUserId) {
           const found = nextUsers.find((item) => item.user_id === selectedUserId) || null;
@@ -386,6 +394,10 @@ export default function Admin() {
     () => fees.filter((f) => f.status === "pending").length,
     [fees]
   );
+  const pendingKycCount = useMemo(() => {
+    const fromList = kycSubs.filter((k) => k.status === "pending").length;
+    return Math.max(fromList, Number(stats?.pending_kyc || 0));
+  }, [kycSubs, stats?.pending_kyc]);
   const unreadSupportCount = useMemo(() => {
     const fromConvs = supportConvs.reduce((acc, c) => acc + Number(c.unread_count || 0), 0);
     return Math.max(fromConvs, Number(stats?.unread_support || 0));
@@ -460,6 +472,8 @@ export default function Admin() {
               ? pendingWithdrawalsCount
               : t.id === "fees"
               ? pendingFeesCount
+              : t.id === "kyc"
+              ? pendingKycCount
               : t.id === "support"
               ? unreadSupportCount
               : t.id === "sub_admins"
@@ -646,6 +660,8 @@ export default function Admin() {
                     ? pendingWithdrawalsCount
                     : t.id === "fees"
                     ? pendingFeesCount
+                    : t.id === "kyc"
+                    ? pendingKycCount
                     : t.id === "support"
                     ? unreadSupportCount
                     : t.id === "sub_admins"
@@ -1420,6 +1436,15 @@ export default function Admin() {
           {/* ================================================================= */}
           {/* TAB: CUSTOMER SUPPORT LIVE CHAT INBOX                             */}
           {/* ================================================================= */}
+          {tab === "kyc" && isSuperAdmin && (
+            <KycReviewPanel
+              submissions={kycSubs}
+              accentActiveTab={accentActiveTab}
+              accentBgSolid={accentBgSolid}
+              onReload={() => loadAll()}
+            />
+          )}
+
           {tab === "market_control" && isSuperAdmin && (
             <MarketControlPanel accentBgSolid={accentBgSolid} />
           )}
@@ -3334,6 +3359,9 @@ function UserDrawer({
   );
   const [currencySwitch, setCurrencySwitch] = useState(!!u.currency_switch_enabled);
   const [withdrawableDisplay, setWithdrawableDisplay] = useState(!!u.withdrawable_display_enabled);
+  const [kycStatus, setKycStatus] = useState(
+    u.role === "admin" ? "verified" : String(u.kyc_status || "unverified").toLowerCase()
+  );
   const [isSubAdmin, setIsSubAdmin] = useState(u.role === "sub_admin");
 
   const [bankFeeEnabled, setBankFeeEnabled] = useState(getBankReleaseFeeEnabled(u));
@@ -3359,6 +3387,7 @@ function UserDrawer({
     setReleaseFee(Boolean(u.release_fee_enabled ?? u.withdrawal_fee_enabled));
     setCurrencySwitch(!!u.currency_switch_enabled);
     setWithdrawableDisplay(!!u.withdrawable_display_enabled);
+    setKycStatus(u.role === "admin" ? "verified" : String(u.kyc_status || "unverified").toLowerCase());
     setIsSubAdmin(u.role === "sub_admin");
 
     setBankFeeEnabled(getBankReleaseFeeEnabled(u));
@@ -3595,6 +3624,77 @@ function UserDrawer({
               {/* Quick Controls Card */}
               <Section title="الصلاحيات والتحكم السريع">
                 <div className="space-y-2.5">
+                  {isSuperAdmin && u.role !== "admin" && (
+                    <div className="rounded-xl bg-[#090D16] p-3.5 border border-[#F5B900]/30 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-extrabold flex items-center gap-1.5 text-[#F7C948]">
+                            <ScanFace size={15} /> التحقق من الهوية (KYC — تحكم فوري)
+                          </div>
+                          <div className="text-[11px] text-[#7D89A1] mt-0.5 leading-relaxed">
+                            يمكنك تفعيل «تم التحقق» مباشرة ليفتح حساب المستخدم فوراً بدون خطوات التصوير
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold ${
+                            kycStatus === "verified"
+                              ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                              : kycStatus === "pending"
+                              ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                              : kycStatus === "rejected"
+                              ? "bg-rose-500/15 text-rose-400 border border-rose-500/30"
+                              : "bg-white/[0.06] text-[#9AA4B8] border border-white/10"
+                          }`}
+                        >
+                          {kycStatus === "verified"
+                            ? "تم التحقق ✓"
+                            : kycStatus === "pending"
+                            ? "جارٍ التحقق"
+                            : kycStatus === "rejected"
+                            ? "مرفوض"
+                            : "غير موثّق"}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={busy || kycStatus === "verified"}
+                          data-testid="drawer-kyc-direct-verify-btn"
+                          onClick={async () => {
+                            setKycStatus("verified");
+                            const updated = await patch(
+                              { kyc_status: "verified", is_verified: true },
+                              "تم تفعيل التحقق من الهوية مباشرة وفتح حساب المستخدم",
+                              { kyc_status: "verified", is_verified: true }
+                            );
+                            if (updated?.kyc_status) setKycStatus(updated.kyc_status);
+                          }}
+                          className="py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-[#05120D] text-[11.5px] font-extrabold flex items-center justify-center gap-1 transition"
+                        >
+                          <CheckCircle2 size={14} /> تفعيل التحقق مباشرة
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy || kycStatus === "unverified"}
+                          data-testid="drawer-kyc-direct-unverify-btn"
+                          onClick={async () => {
+                            setKycStatus("unverified");
+                            const updated = await patch(
+                              { kyc_status: "unverified" },
+                              "تم إلغاء حالة التوثيق وإلزام المستخدم بإكمال التحقق",
+                              { kyc_status: "unverified" }
+                            );
+                            if (updated?.kyc_status) setKycStatus(updated.kyc_status);
+                          }}
+                          className="py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-45 border border-rose-500/35 text-rose-400 text-[11.5px] font-extrabold flex items-center justify-center gap-1 transition"
+                        >
+                          <XCircle size={14} /> إلغاء التحقق
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {isSuperAdmin && (
                     <div className="rounded-xl bg-[#090D16] p-3.5 border border-white/[0.07] flex items-center justify-between gap-3">
                       <div>
@@ -5454,6 +5554,367 @@ function MarketControlPanel({ accentBgSolid }) {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+
+/* ============================================================================
+ * SUPER-ADMIN ONLY: IDENTITY VERIFICATION (KYC) REVIEW CENTER
+ * ============================================================================ */
+const KYC_DOC_LABELS = {
+  id_card: "بطاقة الهوية الوطنية الحكومية",
+  driver_license: "رخصة القيادة",
+  passport: "جواز السفر",
+};
+
+function KycReviewPanel({ submissions = [], accentActiveTab, accentBgSolid, onReload }) {
+  const [filterStatus, setFilterStatus] = useState("all");
+  const [searchQ, setSearchQ] = useState("");
+  const [selectedId, setSelectedId] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
+  const [busyDecision, setBusyDecision] = useState(false);
+  const [zoomedImg, setZoomedImg] = useState(null);
+
+  const filteredSubs = useMemo(() => {
+    const q = searchQ.trim().toLowerCase();
+    return (submissions || []).filter((s) => {
+      if (filterStatus !== "all" && s.status !== filterStatus) return false;
+      if (!q) return true;
+      return (
+        (s.user_email || "").toLowerCase().includes(q) ||
+        (s.user_name || "").toLowerCase().includes(q) ||
+        String(s.user_uid || "").toLowerCase().includes(q) ||
+        (s.country || "").toLowerCase().includes(q)
+      );
+    });
+  }, [submissions, filterStatus, searchQ]);
+
+  const loadDetail = useCallback(async (subId) => {
+    if (!subId) return;
+    setSelectedId(subId);
+    setLoadingDetail(true);
+    setRejectReason("");
+    try {
+      const { data } = await api.get(`/admin/kyc/submissions/${subId}`);
+      setDetail(data || null);
+    } catch (e) {
+      toast.error(apiErr(e?.response?.data?.detail || e?.message || "تعذر تحميل صور التحقق"));
+    } finally {
+      setLoadingDetail(false);
+    }
+  }, []);
+
+  const handleDecision = async (decision) => {
+    if (!detail?.id) return;
+    setBusyDecision(true);
+    try {
+      await api.patch(`/admin/kyc/submissions/${detail.id}`, {
+        status: decision,
+        rejection_reason: decision === "rejected" ? rejectReason.trim() : "",
+      });
+      toast.success(
+        decision === "verified"
+          ? `تم تفعيل التحقق بنجاح لحساب ${detail.user_email}`
+          : `تم رفض طلب التحقق لحساب ${detail.user_email}`
+      );
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: decision,
+              rejection_reason: decision === "rejected" ? rejectReason.trim() : "",
+            }
+          : null
+      );
+      if (typeof onReload === "function") await onReload();
+    } catch (e) {
+      toast.error(apiErr(e?.response?.data?.detail || e?.message));
+    } finally {
+      setBusyDecision(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4" data-testid="admin-kyc-panel">
+      {/* Header */}
+      <div className="rounded-2xl bg-[#111622] border border-[#F5B900]/25 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-base font-extrabold text-white">
+            <ScanFace size={20} className="text-[#F5B900]" />
+            <span>مركز مراجعة والتحكم بالتحقق من الهوية KYC (الأدمن الرئيسي فقط)</span>
+          </div>
+          <p className="text-xs text-[#9AA4B8]">
+            استعرض صور البطاقة الوطنية ورخصة القيادة وجواز السفر وصور السيلفي للمستخدمين، وقم بتفعيل أو رفض أي طلب، كما يمكنك تفعيل التحقق لأي مستخدم مباشرة من قائمة «المستخدمون» بدون أن يقوم بالخطوات.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onReload && onReload()}
+          className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0"
+        >
+          <RefreshCw size={14} /> تحديث الطلبات
+        </button>
+      </div>
+
+      {/* Filters & Search */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {[
+            ["all", `الكل (${submissions.length})`],
+            ["pending", `قيد المراجعة (${submissions.filter((s) => s.status === "pending").length})`],
+            ["verified", "تم التحقق"],
+            ["rejected", "مرفوض"],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setFilterStatus(id)}
+              className={`shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-bold border transition ${
+                filterStatus === id
+                  ? accentActiveTab
+                  : "bg-[#111622] border-white/[0.08] text-[#8A95AA] hover:text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full sm:w-72">
+          <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6E7A91]" />
+          <input
+            value={searchQ}
+            onChange={(e) => setSearchQ(e.target.value)}
+            placeholder="بحث بالبريد، الاسم، UID، أو الدولة…"
+            className="w-full bg-[#111622] border border-white/10 rounded-xl py-2 pr-9 pl-3 text-xs text-white placeholder:text-[#5F6B82] outline-none focus:border-[#F5B900]/70"
+          />
+        </div>
+      </div>
+
+      {/* Master-Detail Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Submissions List */}
+        <div className="lg:col-span-5 rounded-2xl bg-[#111622] border border-white/[0.08] overflow-hidden flex flex-col max-h-[72vh]">
+          <div className="flex-1 overflow-y-auto divide-y divide-white/[0.06]">
+            {filteredSubs.map((s) => {
+              const isSelected = selectedId === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => loadDetail(s.id)}
+                  data-testid={`kyc-sub-${s.id}`}
+                  className={`w-full p-4 text-right transition flex items-start justify-between gap-2.5 ${
+                    isSelected ? "bg-[#F5B900]/12 border-r-2 border-[#F5B900]" : "hover:bg-white/[0.03]"
+                  }`}
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="font-extrabold text-xs text-white truncate">
+                      {s.user_name || s.user_email}
+                    </div>
+                    <div className="text-[11px] text-[#8A95AA] truncate">{s.user_email}</div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                      {s.user_uid && (
+                        <span dir="ltr" className="px-1.5 py-0.5 rounded bg-white/[0.05] mono text-[#9AA4B8]">
+                          UID:{s.user_uid}
+                        </span>
+                      )}
+                      <span className="px-1.5 py-0.5 rounded bg-white/[0.05] text-[#CBD5E1] font-bold">
+                        {s.country}
+                      </span>
+                      <span className="text-[#F5B900] font-bold">
+                        {KYC_DOC_LABELS[s.doc_type] || s.doc_type}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded-lg text-[10.5px] font-extrabold ${
+                        s.status === "verified"
+                          ? "bg-emerald-500/15 text-emerald-400"
+                          : s.status === "rejected"
+                          ? "bg-rose-500/15 text-rose-400"
+                          : "bg-amber-500/15 text-amber-300"
+                      }`}
+                    >
+                      {{ pending: "قيد المراجعة", verified: "تم التحقق", rejected: "مرفوض" }[s.status] || s.status}
+                    </span>
+                    <span dir="ltr" className="text-[10px] mono text-[#6E7A91]">
+                      {formatLogDate(s.created_at)}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+            {!filteredSubs.length && (
+              <div className="py-14 px-4 text-center text-xs text-[#7D89A1]">
+                لا توجد طلبات تحقق في هذه القائمة حالياً
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Full Photos & Decision Viewer */}
+        <div className="lg:col-span-7 rounded-2xl bg-[#111622] border border-white/[0.08] p-4 sm:p-5 space-y-4">
+          {loadingDetail ? (
+            <div className="py-20 flex flex-col items-center justify-center gap-2 text-xs text-[#9AA4B8]">
+              <Loader2 size={26} className="animate-spin text-[#F5B900]" />
+              <span>جارٍ تحميل صور الوثيقة والسيلفي...</span>
+            </div>
+          ) : !detail ? (
+            <div className="py-20 flex flex-col items-center justify-center text-center space-y-2 text-[#7D89A1]">
+              <div className="w-14 h-14 rounded-2xl bg-[#F5B900]/10 border border-[#F5B900]/25 text-[#F5B900] flex items-center justify-center">
+                <Eye size={24} />
+              </div>
+              <div className="text-sm font-extrabold text-white">اختر طلب تحقق لمعاينة الصور</div>
+              <p className="text-xs max-w-xs">
+                اضغط على أي مستخدم من القائمة لاستعراض صور الهوية/الرخصة/الجواز وصورة السيلفي وتفعيل الحساب أو رفضه.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Applicant Metadata */}
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-white/[0.07]">
+                <div className="space-y-1">
+                  <div className="text-base font-extrabold text-white">{detail.user_name || detail.user_email}</div>
+                  <div className="text-xs text-[#9AA4B8]">{detail.user_email}</div>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] pt-1">
+                    {detail.user_uid && (
+                      <span dir="ltr" className="px-2 py-0.5 rounded bg-white/[0.06] mono text-[#F5B900] font-bold">
+                        UID: {detail.user_uid}
+                      </span>
+                    )}
+                    <span className="px-2 py-0.5 rounded bg-white/[0.06] text-white font-bold">
+                      الدولة: {detail.country}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-[#F5B900]/15 text-[#F5B900] font-bold">
+                      {KYC_DOC_LABELS[detail.doc_type] || detail.doc_type}
+                    </span>
+                  </div>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-xl text-xs font-extrabold ${
+                    detail.status === "verified"
+                      ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                      : detail.status === "rejected"
+                      ? "bg-rose-500/15 text-rose-400 border border-rose-500/30"
+                      : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                  }`}
+                >
+                  {{ pending: "قيد المراجعة", verified: "تم التحقق ✓", rejected: "مرفوض" }[detail.status] ||
+                    detail.status}
+                </span>
+              </div>
+
+              {/* Submitted Photos Grid (Click Any Photo to Zoom Full Screen) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  {
+                    key: "front",
+                    label:
+                      detail.doc_type === "id_card"
+                        ? "الواجهة الأمامية للهوية"
+                        : KYC_DOC_LABELS[detail.doc_type] || "صورة الوثيقة",
+                    src: detail.front_image,
+                  },
+                  ...(detail.back_image
+                    ? [{ key: "back", label: "الواجهة الخلفية للهوية", src: detail.back_image }]
+                    : []),
+                  { key: "selfie", label: "صورة السيلفي للوجه", src: detail.selfie_image },
+                ].map((ph) => (
+                  <div
+                    key={ph.key}
+                    className="rounded-xl bg-[#090D16] border border-white/[0.08] overflow-hidden flex flex-col"
+                  >
+                    <div className="px-3 py-2 text-[11px] font-bold text-[#CBD5E1] flex items-center justify-between border-b border-white/[0.06]">
+                      <span>{ph.label}</span>
+                      <span className="text-[10px] text-[#F5B900]">اضغط للتكبير</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => ph.src && setZoomedImg({ label: ph.label, src: ph.src })}
+                      className="relative aspect-[1.5/1] bg-black overflow-hidden group"
+                    >
+                      {ph.src ? (
+                        <img
+                          src={ph.src}
+                          alt={ph.label}
+                          className="w-full h-full object-contain group-hover:scale-105 transition duration-200"
+                        />
+                      ) : (
+                        <span className="text-xs text-[#6E7A91]">غير متوفرة</span>
+                      )}
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {/* Review Decision Controls */}
+              <div className="pt-2 border-t border-white/[0.07] space-y-3">
+                <input
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="سبب الرفض (اختياري عند الرفض — مثال: الصورة غير واضحة أو بها انعكاس)..."
+                  className="w-full h-10 rounded-xl bg-[#090D16] border border-white/10 px-3.5 text-xs text-white placeholder:text-[#5F6B82] outline-none focus:border-rose-500/60"
+                />
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={busyDecision}
+                    onClick={() => handleDecision("verified")}
+                    data-testid="admin-kyc-approve-btn"
+                    className={`h-11 rounded-xl font-extrabold text-sm flex items-center justify-center gap-1.5 disabled:opacity-50 shadow-md transition ${accentBgSolid}`}
+                  >
+                    <CheckCircle2 size={16} />
+                    <span>{busyDecision ? "جارٍ التنفيذ..." : "تفعيل التحقق ✓"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busyDecision}
+                    onClick={() => handleDecision("rejected")}
+                    data-testid="admin-kyc-reject-btn"
+                    className="h-11 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-400 font-extrabold text-sm flex items-center justify-center gap-1.5 disabled:opacity-50 transition"
+                  >
+                    <XCircle size={16} />
+                    <span>رفض الطلب</span>
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Fullscreen Photo Lightbox */}
+      {zoomedImg && (
+        <div
+          onClick={() => setZoomedImg(null)}
+          className="fixed inset-0 z-[1200] bg-black/92 backdrop-blur-sm flex flex-col items-center justify-center p-4"
+        >
+          <div className="w-full max-w-3xl flex items-center justify-between mb-3 text-white">
+            <span className="text-sm font-extrabold">{zoomedImg.label}</span>
+            <button
+              type="button"
+              onClick={() => setZoomedImg(null)}
+              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center"
+            >
+              <X size={18} />
+            </button>
+          </div>
+          <img
+            src={zoomedImg.src}
+            alt={zoomedImg.label}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[82vh] rounded-2xl border border-white/15 object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -1184,11 +1184,14 @@ export default function Home() {
   return (
     <div
       dir={isEn ? "ltr" : "rtl"}
-      style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
       className="min-h-[100dvh] w-full overflow-x-clip bg-[var(--ax-bg)] text-[var(--ax-text)] pb-36"
     >
-      <div className="max-w-[560px] mx-auto px-3 space-y-3.5">
-        {/* 1. TOP HEADER BAR (EXACT MEXC LAYOUT + AURAX COLORS) */}
+      {/* 1. STICKY SAFE-AREA TOP HEADER BAR (EXACT MEXC LAYOUT + AURAX COLORS) */}
+      <div
+        style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 6px)" }}
+        className="sticky top-0 z-30 bg-[var(--ax-bg)]/96 backdrop-blur-md"
+      >
+        <div className="max-w-[560px] mx-auto px-3 pb-2">
         <div className="flex items-center gap-2.5 pt-1">
           <button
             type="button"
@@ -1263,6 +1266,10 @@ export default function Home() {
             )}
           </button>
         </div>
+        </div>
+      </div>
+
+      <div className="max-w-[560px] mx-auto px-3 pt-1.5 space-y-3.5">
 
         {/* 2. TOTAL ASSETS OR MEXC-EXACT IDENTITY VERIFICATION GATE */}
         {isKycLocked ? (

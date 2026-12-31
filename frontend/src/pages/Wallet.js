@@ -2474,11 +2474,13 @@ export default function Wallet() {
   return (
     <div
       dir="rtl"
-      style={{ paddingTop: "max(8px, env(safe-area-inset-top))" }}
       className="min-h-[100dvh] w-full overflow-x-clip bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24"
     >
       {/* 1. STICKY TOP TABS BAR + LEFT MENU ICON (EXACT MEXC WALLET HEADER) */}
-      <div className="sticky top-0 z-30 bg-[var(--ax-bg)]/95 backdrop-blur-md border-b border-[var(--ax-border)]/60">
+      <div
+        style={{ paddingTop: "max(8px, env(safe-area-inset-top))" }}
+        className="sticky top-0 z-30 bg-[var(--ax-bg)]/96 backdrop-blur-md border-b border-[var(--ax-border)]/60"
+      >
         <div className="max-w-[560px] mx-auto px-3.5 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3.5 sm:gap-5 overflow-x-auto no-scrollbar whitespace-nowrap text-[13px] sm:text-[14px] font-bold flex-1">
             {WALLET_TABS.map((tab) => {
@@ -3964,7 +3966,7 @@ export default function Wallet() {
         <ModalPortal>
         <div
           style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-          className="fixed inset-0 z-[1000] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
+          className="fixed inset-0 z-[1000] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col overscroll-contain"
           dir="rtl"
         >
           <div className="max-w-[560px] w-full mx-auto px-4 flex flex-col h-full">

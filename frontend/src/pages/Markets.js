@@ -1244,7 +1244,7 @@ export default function Markets() {
     >
       {/* STICKY TOP BAR: SEARCH + PRIMARY TABS */}
       <div
-        style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+        style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 6px)" }}
         className="sticky top-0 z-30 bg-[var(--ax-bg)]/96 backdrop-blur-md"
       >
         <div className="max-w-[580px] mx-auto px-3.5 pt-1.5">

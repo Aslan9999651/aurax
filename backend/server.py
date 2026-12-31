@@ -906,6 +906,72 @@ def generate_referral_code(seed: str = "") -> str:
 
 _UID_COL_READY = False
 _SUPPORT_TBL_READY = False
+_KYC_SCHEMA_READY = False
+
+
+def effective_kyc_status(u: Optional[dict]) -> str:
+    if not u:
+        return "unverified"
+    if u.get("role") == "admin":
+        return "verified"
+    raw = str(u.get("kyc_status") or "").strip().lower()
+    if raw in ("unverified", "pending", "verified", "rejected"):
+        return raw
+    return "unverified"
+
+
+def require_kyc_verified(u: dict):
+    st = effective_kyc_status(u)
+    if st == "verified":
+        return
+    if st == "pending":
+        raise HTTPException(
+            status_code=403,
+            detail="جارٍ مراجعة التحقق من الهوية، لا يمكنك التداول أو الإيداع أو السحب حتى إتمام التحقق",
+        )
+    raise HTTPException(
+        status_code=403,
+        detail="يرجى إكمال إجراءات التحقق من الهوية (KYC) أولاً لتفعيل التداول والإيداع والسحب",
+    )
+
+
+async def ensure_kyc_schema_safe() -> bool:
+    global _KYC_SCHEMA_READY
+    if _KYC_SCHEMA_READY:
+        return True
+    try:
+        pool = await get_pool()
+        async with pool.acquire() as c:
+            await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_status TEXT DEFAULT 'unverified'")
+            await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_rejection_reason TEXT DEFAULT ''")
+            await c.execute(
+                """
+                CREATE TABLE IF NOT EXISTS kyc_submissions (
+                  id TEXT PRIMARY KEY,
+                  user_id TEXT NOT NULL,
+                  user_uid TEXT DEFAULT '',
+                  user_email TEXT DEFAULT '',
+                  user_name TEXT DEFAULT '',
+                  country TEXT NOT NULL,
+                  doc_type TEXT NOT NULL,
+                  front_image TEXT NOT NULL,
+                  back_image TEXT DEFAULT '',
+                  selfie_image TEXT NOT NULL,
+                  status TEXT DEFAULT 'pending',
+                  rejection_reason TEXT DEFAULT '',
+                  reviewed_by TEXT DEFAULT '',
+                  created_at TEXT,
+                  reviewed_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS kyc_submissions_user_idx ON kyc_submissions(user_id);
+                CREATE INDEX IF NOT EXISTS kyc_submissions_status_idx ON kyc_submissions(status);
+                """
+            )
+        _KYC_SCHEMA_READY = True
+        return True
+    except Exception as exc:
+        logger.warning(f"ensure_kyc_schema_safe warning: {exc}")
+        return False
 
 
 def fallback_uid_from_user_id(user_id: str) -> str:
@@ -1089,6 +1155,9 @@ def public_user(u: dict) -> dict:
         "referral_code": u.get("referral_code"),
         "referred_by": u.get("referred_by"),
         "is_verified": bool(u.get("is_verified", False)),
+        "kyc_status": effective_kyc_status(u),
+        "kyc_verified": effective_kyc_status(u) == "verified",
+        "kyc_rejection_reason": str(u.get("kyc_rejection_reason") or ""),
         "frozen": bool(u.get("frozen", False)),
         "balances": wallet_state["combined"],
         "spot_balances": wallet_state["spot"],
@@ -1137,6 +1206,8 @@ USER_COLUMNS = {
     "referral_code",
     "referred_by",
     "is_verified",
+    "kyc_status",
+    "kyc_rejection_reason",
     "frozen",
     "fee_verified",
     "withdrawal_fee_enabled",
@@ -1427,6 +1498,8 @@ class AdminUserUpdate(BaseModel):
     bank_release_fee_message: Optional[str] = None
     frozen: Optional[bool] = None
     is_verified: Optional[bool] = None
+    kyc_status: Optional[str] = None
+    kyc_rejection_reason: Optional[str] = None
     fee_verified: Optional[bool] = None
     withdrawal_fee_enabled: Optional[bool] = None
     release_fee_enabled: Optional[bool] = None
@@ -1472,6 +1545,19 @@ class BroadcastIn(BaseModel):
 
 class SupportMessageIn(BaseModel):
     message: str
+
+
+class KycSubmitIn(BaseModel):
+    country: str
+    doc_type: str  # "id_card" | "driver_license" | "passport"
+    front_image: str
+    back_image: Optional[str] = ""
+    selfie_image: str
+
+
+class AdminKycReviewIn(BaseModel):
+    status: str  # "verified" | "rejected"
+    rejection_reason: Optional[str] = ""
 
 
 class ProfileUpdateIn(BaseModel):
@@ -2195,6 +2281,7 @@ async def _process_wallet_transfer(body: WalletTransferIn, user: dict) -> dict:
     fresh_user = await get_user_by_id(user["user_id"]) or user
     if fresh_user.get("frozen"):
         raise HTTPException(status_code=403, detail="الحساب مجمّد")
+    require_kyc_verified(fresh_user)
 
     from_acc = (body.from_account or "").strip().lower()
     to_acc = (body.to_account or "").strip().lower()
@@ -2391,7 +2478,25 @@ async def wallet_deposit_config(user: dict = Depends(get_current_user)):
         for m in markets
     ]
     sar_cfg = effective_sar_config(user, s)
+    kyc_st = effective_kyc_status(user)
+    if kyc_st != "verified":
+        return {
+            "kyc_locked": True,
+            "kyc_status": kyc_st,
+            "networks": s.get("networks") or DEFAULT_NETWORKS,
+            "wallet_addresses": {},
+            "sub_admin_wallet_addresses": {},
+            "user_wallet_addresses": {},
+            "global_wallet_addresses": {},
+            "sar_bank_details": {},
+            "sar_message": "",
+            "sar_fee_amount": sar_cfg.get("sar_fee_amount"),
+            "coins": coins,
+            "usd_to_sar_rate": await get_sar_rate(),
+        }
     return {
+        "kyc_locked": False,
+        "kyc_status": kyc_st,
         "networks": s.get("networks") or DEFAULT_NETWORKS,
         "wallet_addresses": merged_wallets,
         "sub_admin_wallet_addresses": sub_wallets,
@@ -2477,6 +2582,7 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
     fresh_user = await get_user_by_id(user["user_id"]) or user
     if fresh_user.get("frozen"):
         raise HTTPException(status_code=403, detail="الحساب مجمّد")
+    require_kyc_verified(fresh_user)
 
     is_bank = (
         (body.method or "").strip().lower() in ("bank", "bank_transfer")
@@ -2730,6 +2836,7 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     fresh_user = await get_user_by_id(user["user_id"]) or user
     if fresh_user.get("frozen"):
         raise HTTPException(status_code=403, detail="الحساب مجمّد")
+    require_kyc_verified(fresh_user)
     if body.amount is None or float(body.amount) <= 0:
         raise HTTPException(status_code=400, detail="المبلغ يجب أن يكون أكبر من صفر")
 
@@ -4542,6 +4649,12 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
         verified = await db_scalar("SELECT count(*) FROM users WHERE is_verified = TRUE")
         pending_fees = await db_scalar("SELECT count(*) FROM fee_submissions WHERE status = 'pending'")
         pending_withdrawals = await db_scalar("SELECT count(*) FROM withdrawals WHERE status = 'pending'") or 0
+        pending_kyc = 0
+        try:
+            if await ensure_kyc_schema_safe():
+                pending_kyc = await db_scalar("SELECT count(*) FROM kyc_submissions WHERE status = 'pending'") or 0
+        except Exception:
+            pending_kyc = 0
         unread_support = 0
         try:
             if await ensure_support_table_safe():
@@ -4554,6 +4667,7 @@ async def admin_stats(admin: dict = Depends(get_admin_user)):
             "verified_users": verified,
             "pending_fees": pending_fees,
             "pending_withdrawals": pending_withdrawals,
+            "pending_kyc": pending_kyc,
             "unread_support": unread_support,
             "total_orders": orders,
             "referral_code": admin.get("referral_code"),
@@ -4651,6 +4765,8 @@ async def admin_users(admin: dict = Depends(get_admin_user)):
             item["uid"] = fallback_uid_from_user_id(item.get("user_id") or "")
             missing_uids_bg.append(item["user_id"])
         ws = _normalize_wallet_state(item.get("balances"))
+        item["kyc_status"] = effective_kyc_status(item)
+        item["kyc_rejection_reason"] = str(item.get("kyc_rejection_reason") or "")
         item["balances"] = ws["combined"]
         item["spot_balances"] = ws["spot"]
         item["futures_balances"] = ws["futures"]
@@ -4676,6 +4792,8 @@ async def admin_user_detail(user_id: str, admin: dict = Depends(get_admin_user))
     u = await ensure_user_referral_code(u)
     u.pop("password_hash", None)
     ws = _normalize_wallet_state(u.get("balances"))
+    u["kyc_status"] = effective_kyc_status(u)
+    u["kyc_rejection_reason"] = str(u.get("kyc_rejection_reason") or "")
     u["balances"] = ws["combined"]
     u["spot_balances"] = ws["spot"]
     u["futures_balances"] = ws["futures"]
@@ -4847,6 +4965,37 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         if new_role == "sub_admin" and not (u.get("referral_code") or sets.get("referral_code")):
             sets["referral_code"] = generate_referral_code(u.get("name") or u.get("email") or "")
 
+    if body.kyc_status is not None:
+        await require_super_admin(admin)
+        await ensure_kyc_schema_safe()
+        k_st = str(body.kyc_status).strip().lower()
+        if k_st not in ("unverified", "pending", "verified", "rejected"):
+            raise HTTPException(status_code=400, detail="حالة التحقق من الهوية غير صالحة")
+        sets["kyc_status"] = k_st
+        sets["kyc_rejection_reason"] = str(body.kyc_rejection_reason or "").strip() if k_st == "rejected" else ""
+        if k_st == "verified":
+            sets["is_verified"] = True
+        asyncio.create_task(
+            ws_manager.broadcast(
+                {
+                    "type": "kyc_status_updated",
+                    "target_user_id": user_id,
+                    "kyc_status": k_st,
+                    "kyc_rejection_reason": sets["kyc_rejection_reason"],
+                }
+            )
+        )
+        if k_st == "verified":
+            asyncio.create_task(
+                send_mobile_notification_to_user(
+                    user_id=user_id,
+                    title=f"التحقق من الهوية — {BRAND_NAME}",
+                    body="تم تفعيل التحقق من هويتك بنجاح! يمكنك الآن التداول والإيداع والسحب بحرية كاملة.",
+                    ntype="system",
+                    url="/account",
+                )
+            )
+
     if body.role is not None:
         await require_super_admin(admin)
         if body.role not in ("user", "sub_admin", "admin"):
@@ -4990,6 +5139,10 @@ async def admin_delete_user(user_id: str, admin: dict = Depends(get_admin_user))
             await c.execute("DELETE FROM withdrawals WHERE user_id = $1", user_id)
             await c.execute("DELETE FROM fee_submissions WHERE user_id = $1", user_id)
             await c.execute("DELETE FROM support_messages WHERE user_id = $1", user_id)
+            try:
+                await c.execute("DELETE FROM kyc_submissions WHERE user_id = $1", user_id)
+            except Exception:
+                pass
             if target_email:
                 await c.execute("DELETE FROM verification_codes WHERE LOWER(email) = $1", target_email)
                 await c.execute(
@@ -5338,6 +5491,210 @@ async def admin_broadcast(body: BroadcastIn, admin: dict = Depends(get_admin_use
 
 
 
+
+# ================================================================== IDENTITY VERIFICATION (KYC - SUPER ADMIN ONLY)
+@api_router.get("/kyc/status")
+async def get_my_kyc_status(user: dict = Depends(get_current_user)):
+    await ensure_kyc_schema_safe()
+    fresh_u = await get_user_by_id(user["user_id"]) or user
+    st = effective_kyc_status(fresh_u)
+    sub = await db_fetchrow(
+        "SELECT id, country, doc_type, status, rejection_reason, created_at, reviewed_at "
+        "FROM kyc_submissions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1",
+        fresh_u["user_id"],
+    )
+    return {
+        "kyc_status": st,
+        "kyc_verified": st == "verified",
+        "kyc_rejection_reason": str(fresh_u.get("kyc_rejection_reason") or (sub or {}).get("rejection_reason") or ""),
+        "submission": sub,
+    }
+
+
+@api_router.post("/kyc/submit")
+async def submit_my_kyc(body: KycSubmitIn, user: dict = Depends(get_current_user)):
+    await ensure_kyc_schema_safe()
+    fresh_u = await ensure_user_referral_code(await get_user_by_id(user["user_id"]) or user)
+    cur_st = effective_kyc_status(fresh_u)
+    if cur_st == "verified":
+        return {"status": "verified", "kyc_status": "verified", "user": public_user(fresh_u)}
+
+    country = str(body.country or "").strip()
+    doc_type = str(body.doc_type or "").strip().lower()
+    front_img = str(body.front_image or "").strip()
+    back_img = str(body.back_image or "").strip()
+    selfie_img = str(body.selfie_image or "").strip()
+
+    if not country:
+        raise HTTPException(status_code=400, detail="يرجى اختيار الدولة")
+    if doc_type not in ("id_card", "driver_license", "passport"):
+        raise HTTPException(status_code=400, detail="يرجى اختيار نوع وثيقة صالح")
+    if not front_img or not front_img.startswith("data:image/"):
+        raise HTTPException(status_code=400, detail="يرجى تصوير الواجهة الأمامية للوثيقة")
+    if doc_type == "id_card" and (not back_img or not back_img.startswith("data:image/")):
+        raise HTTPException(status_code=400, detail="يرجى تصوير الواجهة الخلفية لبطاقة الهوية")
+    if not selfie_img or not selfie_img.startswith("data:image/"):
+        raise HTTPException(status_code=400, detail="يرجى التقاط صورة سيلفي للوجه")
+
+    for label, img_val in (("الأمامية", front_img), ("الخلفية", back_img), ("السيلفي", selfie_img)):
+        if img_val and len(img_val) > 5_500_000:
+            raise HTTPException(status_code=400, detail=f"حجم الصورة {label} كبير جداً، حاول إعادة التصوير")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    sub_id = f"kyc_{uuid.uuid4().hex[:12]}"
+    await db_execute(
+        "INSERT INTO kyc_submissions (id, user_id, user_uid, user_email, user_name, country, doc_type, "
+        "front_image, back_image, selfie_image, status, rejection_reason, reviewed_by, created_at, reviewed_at) "
+        "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending','','',$11,NULL)",
+        sub_id,
+        fresh_u["user_id"],
+        str(fresh_u.get("uid") or ""),
+        str(fresh_u.get("email") or ""),
+        str(fresh_u.get("name") or ""),
+        country[:100],
+        doc_type,
+        front_img,
+        back_img if doc_type == "id_card" else "",
+        selfie_img,
+        now_iso,
+    )
+    await update_user_fields(
+        fresh_u["user_id"],
+        {"kyc_status": "pending", "kyc_rejection_reason": ""},
+    )
+    updated_u = await get_user_by_id(fresh_u["user_id"])
+    pub = public_user(updated_u)
+
+    asyncio.create_task(
+        ws_manager.broadcast(
+            {
+                "type": "kyc_submission_new",
+                "submission_id": sub_id,
+                "user_id": fresh_u["user_id"],
+                "email": fresh_u.get("email") or "",
+                "country": country,
+                "doc_type": doc_type,
+                "created_at": now_iso,
+            }
+        )
+    )
+    return {
+        "status": "pending",
+        "kyc_status": "pending",
+        "submission_id": sub_id,
+        "user": pub,
+    }
+
+
+@api_router.get("/admin/kyc/submissions")
+async def admin_list_kyc_submissions(status: str = "all", admin: dict = Depends(get_admin_user)):
+    await require_super_admin(admin)
+    await ensure_kyc_schema_safe()
+    clean_st = (status or "all").strip().lower()
+    if clean_st in ("pending", "verified", "rejected"):
+        rows = await db_fetch(
+            "SELECT id, user_id, user_uid, user_email, user_name, country, doc_type, status, "
+            "rejection_reason, reviewed_by, created_at, reviewed_at, "
+            "(LENGTH(COALESCE(back_image, '')) > 0) AS has_back_image "
+            "FROM kyc_submissions WHERE status = $1 ORDER BY created_at DESC LIMIT 300",
+            clean_st,
+        )
+    else:
+        rows = await db_fetch(
+            "SELECT id, user_id, user_uid, user_email, user_name, country, doc_type, status, "
+            "rejection_reason, reviewed_by, created_at, reviewed_at, "
+            "(LENGTH(COALESCE(back_image, '')) > 0) AS has_back_image "
+            "FROM kyc_submissions ORDER BY (CASE WHEN status = 'pending' THEN 0 ELSE 1 END), created_at DESC LIMIT 300"
+        )
+    return rows
+
+
+@api_router.get("/admin/kyc/submissions/{sub_id}")
+async def admin_get_kyc_submission_detail(sub_id: str, admin: dict = Depends(get_admin_user)):
+    await require_super_admin(admin)
+    await ensure_kyc_schema_safe()
+    rec = await db_fetchrow("SELECT * FROM kyc_submissions WHERE id = $1", sub_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="طلب التحقق غير موجود")
+    return rec
+
+
+@api_router.patch("/admin/kyc/submissions/{sub_id}")
+async def admin_review_kyc_submission(
+    sub_id: str,
+    body: AdminKycReviewIn,
+    admin: dict = Depends(get_admin_user),
+):
+    await require_super_admin(admin)
+    await ensure_kyc_schema_safe()
+    rec = await db_fetchrow("SELECT * FROM kyc_submissions WHERE id = $1", sub_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="طلب التحقق غير موجود")
+
+    decision = str(body.status or "").strip().lower()
+    if decision not in ("verified", "rejected"):
+        raise HTTPException(status_code=400, detail="القرار يجب أن يكون verified أو rejected")
+    reason = str(body.rejection_reason or "").strip()[:300]
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    await db_execute(
+        "UPDATE kyc_submissions SET status = $1, rejection_reason = $2, reviewed_by = $3, reviewed_at = $4 WHERE id = $5",
+        decision,
+        reason if decision == "rejected" else "",
+        admin.get("email") or admin.get("user_id") or "admin",
+        now_iso,
+        sub_id,
+    )
+
+    user_patch = {
+        "kyc_status": decision,
+        "kyc_rejection_reason": reason if decision == "rejected" else "",
+    }
+    if decision == "verified":
+        user_patch["is_verified"] = True
+    await update_user_fields(rec["user_id"], user_patch)
+
+    await log_admin(
+        admin,
+        f"kyc_{decision}",
+        rec.get("user_id"),
+        rec.get("user_email"),
+        {"submission_id": sub_id, "doc_type": rec.get("doc_type"), "country": rec.get("country"), "reason": reason},
+    )
+
+    notify_msg = (
+        "تم التحقق من هويتك بنجاح! يمكنك الآن التداول والإيداع والسحب بحرية كاملة."
+        if decision == "verified"
+        else f"تم رفض طلب التحقق من الهوية.{f' السبب: {reason}' if reason else ' يرجى إعادة التصوير بوضوح والمحاولة مجدداً.'}"
+    )
+    asyncio.create_task(
+        send_mobile_notification_to_user(
+            user_id=rec["user_id"],
+            title=f"التحقق من الهوية — {BRAND_NAME}",
+            body=notify_msg,
+            ntype="system",
+            url="/account",
+        )
+    )
+    asyncio.create_task(
+        ws_manager.broadcast(
+            {
+                "type": "kyc_status_updated",
+                "target_user_id": rec["user_id"],
+                "kyc_status": decision,
+                "kyc_rejection_reason": reason if decision == "rejected" else "",
+            }
+        )
+    )
+
+    updated = await db_fetchrow(
+        "SELECT id, user_id, user_uid, user_email, user_name, country, doc_type, status, "
+        "rejection_reason, reviewed_by, created_at, reviewed_at FROM kyc_submissions WHERE id = $1",
+        sub_id,
+    )
+    return {"status": decision, "submission": updated}
+
+
 # ================================================================== SUPER-ADMIN MARKET / CANDLE / LIQUIDITY CONTROL
 _MARKET_OV_TBL_READY = False
 
@@ -5674,6 +6031,8 @@ CREATE TABLE IF NOT EXISTS users (
   referral_code TEXT UNIQUE,
   referred_by TEXT,
   is_verified BOOLEAN DEFAULT FALSE,
+  kyc_status TEXT DEFAULT 'unverified',
+  kyc_rejection_reason TEXT DEFAULT '', 
   frozen BOOLEAN DEFAULT FALSE,
   fee_verified BOOLEAN DEFAULT FALSE,
   withdrawal_fee_enabled BOOLEAN DEFAULT FALSE,
@@ -5948,15 +6307,39 @@ async def ensure_schema():
         await c.execute("ALTER TABLE futures_trades ADD COLUMN IF NOT EXISTS margin_history JSONB DEFAULT '[]'::jsonb")
         await c.execute("ALTER TABLE futures_trades ADD COLUMN IF NOT EXISTS fee DOUBLE PRECISION DEFAULT 0")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS uid TEXT")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_status TEXT DEFAULT 'unverified'")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS kyc_rejection_reason TEXT DEFAULT ''")
+        await c.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kyc_submissions (
+              id TEXT PRIMARY KEY,
+              user_id TEXT NOT NULL,
+              user_uid TEXT DEFAULT '',
+              user_email TEXT DEFAULT '',
+              user_name TEXT DEFAULT '',
+              country TEXT NOT NULL,
+              doc_type TEXT NOT NULL,
+              front_image TEXT NOT NULL,
+              back_image TEXT DEFAULT '',
+              selfie_image TEXT NOT NULL,
+              status TEXT DEFAULT 'pending',
+              rejection_reason TEXT DEFAULT '',
+              reviewed_by TEXT DEFAULT '',
+              created_at TEXT,
+              reviewed_at TEXT
+            )
+            """
+        )
         try:
             await c.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS users_uid_idx ON users(uid) WHERE uid IS NOT NULL AND uid <> ''"
             )
         except Exception as idx_err:
             logger.warning(f"users_uid_idx ensure_schema warning: {idx_err}")
-    global _UID_COL_READY, _SUPPORT_TBL_READY
+    global _UID_COL_READY, _SUPPORT_TBL_READY, _KYC_SCHEMA_READY
     _UID_COL_READY = True
     _SUPPORT_TBL_READY = True
+    _KYC_SCHEMA_READY = True
 
 
 _SIM_TASK: Optional[asyncio.Task] = None

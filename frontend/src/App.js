@@ -92,13 +92,13 @@ function enforceNativeViewportMeta() {
         }
         html {
           width: 100%;
-          height: 100%;
-          height: 100dvh;
           max-width: 100%;
+          min-height: 100%;
           margin: 0;
           padding: 0;
-          overflow: hidden;
-          overscroll-behavior: none;
+          overflow-x: clip;
+          overscroll-behavior-x: none;
+          overscroll-behavior-y: none;
           touch-action: pan-x pan-y;
           -webkit-text-size-adjust: 100%;
           text-size-adjust: 100%;
@@ -106,13 +106,13 @@ function enforceNativeViewportMeta() {
         }
         body {
           width: 100%;
-          height: 100%;
-          height: 100dvh;
           max-width: 100%;
+          min-height: 100dvh;
           margin: 0;
           padding: 0;
-          overflow: hidden;
-          overscroll-behavior: none;
+          overflow-x: clip;
+          overscroll-behavior-x: none;
+          overscroll-behavior-y: none;
           touch-action: pan-x pan-y;
           -webkit-text-size-adjust: 100%;
           text-size-adjust: 100%;
@@ -121,26 +121,32 @@ function enforceNativeViewportMeta() {
           -webkit-user-select: none;
           user-select: none;
         }
-        #root {
-          width: 100%;
-          height: 100%;
-          height: 100dvh;
-          max-width: 100%;
-          padding-top: 0 !important;
-          padding-bottom: 0 !important;
-          overflow-y: auto;
-          overflow-x: clip;
-          -webkit-overflow-scrolling: touch;
-          overscroll-behavior-x: none;
-          overscroll-behavior-y: none;
-          touch-action: pan-x pan-y;
-        }
-        .App {
+        #root, .App {
           width: 100%;
           max-width: 100%;
           min-height: 100dvh;
+          padding-top: 0 !important;
+          padding-bottom: 0 !important;
           overflow-x: clip;
           touch-action: pan-x pan-y;
+        }
+        nav[class*="fixed"][class*="bottom-0"],
+        footer[class*="fixed"][class*="bottom-0"],
+        [data-testid="bottom-nav"] {
+          position: fixed !important;
+          left: 0 !important;
+          right: 0 !important;
+          bottom: 0 !important;
+          z-index: 60 !important;
+          transform: translate3d(0, 0, 0) !important;
+          -webkit-transform: translate3d(0, 0, 0) !important;
+          backface-visibility: hidden !important;
+          -webkit-backface-visibility: hidden !important;
+        }
+        @media (max-width: 374px) {
+          html {
+            font-size: 14.5px;
+          }
         }
         button, a, [role="button"], select, summary, label {
           touch-action: manipulation;

@@ -2478,7 +2478,7 @@ export default function Wallet() {
     >
       {/* 1. STICKY TOP TABS BAR + LEFT MENU ICON (EXACT MEXC WALLET HEADER) */}
       <div
-        style={{ paddingTop: "max(8px, env(safe-area-inset-top))" }}
+        style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 6px)" }}
         className="sticky top-0 z-30 bg-[var(--ax-bg)]/96 backdrop-blur-md border-b border-[var(--ax-border)]/60"
       >
         <div className="max-w-[560px] mx-auto px-3.5 py-2.5 flex items-center justify-between gap-2">

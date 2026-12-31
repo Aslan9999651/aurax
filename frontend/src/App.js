@@ -34,6 +34,104 @@ import Admin from "./pages/Admin";
 
 const REF_STORAGE_KEY = "aurax_pending_ref_code";
 const THEME_STORAGE_KEY = "aurax_theme_mode";
+const NATIVE_VIEWPORT_CONTENT =
+  "width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover";
+
+function enforceNativeViewportMeta() {
+  if (typeof document === "undefined") return;
+  try {
+    let vp = document.querySelector('meta[name="viewport"]');
+    if (!vp) {
+      vp = document.createElement("meta");
+      vp.setAttribute("name", "viewport");
+      document.head.appendChild(vp);
+    }
+    if (vp.getAttribute("content") !== NATIVE_VIEWPORT_CONTENT) {
+      vp.setAttribute("content", NATIVE_VIEWPORT_CONTENT);
+    }
+
+    const extraMetas = [
+      ["apple-mobile-web-app-capable", "yes"],
+      ["mobile-web-app-capable", "yes"],
+      ["apple-mobile-web-app-status-bar-style", "black-translucent"],
+      ["HandheldFriendly", "true"],
+    ];
+    extraMetas.forEach(([name, content]) => {
+      let tag = document.querySelector(`meta[name="${name}"]`);
+      if (!tag) {
+        tag = document.createElement("meta");
+        tag.setAttribute("name", name);
+        tag.setAttribute("content", content);
+        document.head.appendChild(tag);
+      }
+    });
+
+    if (!document.getElementById("aurax-native-app-lock")) {
+      const style = document.createElement("style");
+      style.id = "aurax-native-app-lock";
+      style.textContent = `
+        html {
+          width: 100%;
+          max-width: 100vw;
+          overflow-x: hidden;
+          overflow-x: clip;
+          overscroll-behavior-x: none;
+          overscroll-behavior-y: none;
+          touch-action: pan-x pan-y;
+          -webkit-text-size-adjust: 100%;
+          text-size-adjust: 100%;
+          -webkit-tap-highlight-color: transparent;
+        }
+        body {
+          width: 100%;
+          max-width: 100vw;
+          min-height: 100dvh;
+          margin: 0;
+          padding: 0;
+          overflow-x: hidden;
+          overflow-x: clip;
+          overscroll-behavior-x: none;
+          overscroll-behavior-y: none;
+          touch-action: pan-x pan-y;
+          -webkit-text-size-adjust: 100%;
+          text-size-adjust: 100%;
+          -webkit-tap-highlight-color: transparent;
+          -webkit-touch-callout: none;
+          -webkit-user-select: none;
+          user-select: none;
+        }
+        #root, .App {
+          width: 100%;
+          max-width: 100vw;
+          min-height: 100dvh;
+          overflow-x: hidden;
+          overflow-x: clip;
+          touch-action: pan-x pan-y;
+        }
+        button, a, [role="button"], select, summary, label {
+          touch-action: manipulation;
+          -webkit-tap-highlight-color: transparent;
+        }
+        input, textarea, [contenteditable="true"] {
+          -webkit-user-select: text;
+          user-select: text;
+          -webkit-touch-callout: default;
+          touch-action: manipulation;
+        }
+        img {
+          -webkit-user-drag: none;
+          user-drag: none;
+        }
+      `;
+      document.head.appendChild(style);
+    }
+  } catch {
+    // Ignore DOM access errors in restricted environments
+  }
+}
+
+// Enforce immediately before first paint
+enforceNativeViewportMeta();
 const LAST_ACTIVE_STORAGE_KEY = "aurax_last_active_ts";
 const SESSION_INACTIVITY_MS = 7 * 24 * 60 * 60 * 1000; // 7 full days
 const SESSION_PING_THROTTLE_MS = 5 * 60 * 1000; // 5 minutes
@@ -630,6 +728,98 @@ function AppRoutes() {
   );
 }
 
+function NativeAppViewportLock() {
+  useEffect(() => {
+    enforceNativeViewportMeta();
+
+    const preventGesture = (e) => {
+      e.preventDefault();
+    };
+
+    const preventPinchTouchStart = (e) => {
+      if (e.touches && e.touches.length > 1) {
+        const target = e.target;
+        const isChartCanvas =
+          target &&
+          typeof target.closest === "function" &&
+          Boolean(target.closest('[style*="touch-action: none"], [style*="touch-action:none"]'));
+        if (!isChartCanvas) {
+          e.preventDefault();
+        }
+      }
+    };
+
+    const preventPinchTouchMove = (e) => {
+      if ((e.touches && e.touches.length > 1) || (typeof e.scale === "number" && e.scale !== 1)) {
+        e.preventDefault();
+      }
+    };
+
+    let lastTouchEndTs = 0;
+    const preventDoubleTapZoom = (e) => {
+      const now = Date.now();
+      const isSingleTap = !e.changedTouches || e.changedTouches.length === 1;
+      if (isSingleTap && now - lastTouchEndTs <= 300) {
+        const target = e.target;
+        const isInteractive =
+          target &&
+          typeof target.closest === "function" &&
+          Boolean(target.closest('button, a, input, textarea, select, label, [role="button"]'));
+        if (!isInteractive) {
+          e.preventDefault();
+        }
+      }
+      lastTouchEndTs = now;
+    };
+
+    const preventCtrlWheelZoom = (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+      }
+    };
+
+    const preventCtrlKeyZoom = (e) => {
+      if ((e.ctrlKey || e.metaKey) && ["+", "-", "=", "0", "_"].includes(e.key)) {
+        e.preventDefault();
+      }
+    };
+
+    const onInputBlurResetScroll = (e) => {
+      const tag = String(e.target?.tagName || "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+        enforceNativeViewportMeta();
+        if (window.scrollX !== 0) {
+          window.scrollTo(0, window.scrollY);
+        }
+      }
+    };
+
+    document.addEventListener("gesturestart", preventGesture, { passive: false });
+    document.addEventListener("gesturechange", preventGesture, { passive: false });
+    document.addEventListener("gestureend", preventGesture, { passive: false });
+    document.addEventListener("touchstart", preventPinchTouchStart, { passive: false });
+    document.addEventListener("touchmove", preventPinchTouchMove, { passive: false });
+    document.addEventListener("touchend", preventDoubleTapZoom, { passive: false });
+    window.addEventListener("wheel", preventCtrlWheelZoom, { passive: false });
+    window.addEventListener("keydown", preventCtrlKeyZoom);
+    document.addEventListener("focusout", onInputBlurResetScroll);
+
+    return () => {
+      document.removeEventListener("gesturestart", preventGesture);
+      document.removeEventListener("gesturechange", preventGesture);
+      document.removeEventListener("gestureend", preventGesture);
+      document.removeEventListener("touchstart", preventPinchTouchStart);
+      document.removeEventListener("touchmove", preventPinchTouchMove);
+      document.removeEventListener("touchend", preventDoubleTapZoom);
+      window.removeEventListener("wheel", preventCtrlWheelZoom);
+      window.removeEventListener("keydown", preventCtrlKeyZoom);
+      document.removeEventListener("focusout", onInputBlurResetScroll);
+    };
+  }, []);
+
+  return null;
+}
+
 export default function App() {
   const [theme, setTheme] = useState(() => getSavedAppTheme());
 
@@ -645,6 +835,7 @@ export default function App() {
 
   return (
     <div className="App">
+      <NativeAppViewportLock />
       <AuthProvider>
         <CryptoProvider>
           <BrowserRouter>

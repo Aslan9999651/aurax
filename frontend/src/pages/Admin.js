@@ -3083,7 +3083,35 @@ function SettingsPanel({ settings, adminMode, banksList, accentBgSolid, onSaved 
   });
   const [autoEnabled, setAutoEnabled] = useState(!!settings.auto_verify_enabled);
   const [autoDelay, setAutoDelay] = useState(settings.auto_verify_delay ?? 20);
+  const [communityEnabled, setCommunityEnabled] = useState(Boolean(settings.community_enabled));
+  const [communityChannels, setCommunityChannels] = useState(() =>
+    Array.isArray(settings.community_channels) && settings.community_channels.length
+      ? settings.community_channels.map((c, idx) => ({
+          id: c.id || `ch_${idx + 1}`,
+          name: c.name || "",
+          handle: c.handle || "",
+        }))
+      : [
+          { id: "telegram", name: "قناة Telegram الرسمية", handle: "@AuraX_Official" },
+          { id: "twitter", name: "منصة X (تويتر)", handle: "@AuraX_Trade" },
+          { id: "arab_community", name: "مجتمع المتداولين العرب", handle: "AuraX MENA" },
+        ]
+  );
+  const [busyCommunity, setBusyCommunity] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setCommunityEnabled(Boolean(settings.community_enabled));
+    if (Array.isArray(settings.community_channels)) {
+      setCommunityChannels(
+        settings.community_channels.map((c, idx) => ({
+          id: c.id || `ch_${idx + 1}`,
+          name: c.name || "",
+          handle: c.handle || "",
+        }))
+      );
+    }
+  }, [settings.community_enabled, settings.community_channels]);
 
   const save = async () => {
     const parsedFee = parseFloat(fee);
@@ -3111,6 +3139,8 @@ function SettingsPanel({ settings, adminMode, banksList, accentBgSolid, onSaved 
         sar_bank_details: sarBank,
         auto_verify_enabled: autoEnabled,
         auto_verify_delay: Number.isNaN(parsedDelay) || parsedDelay < 1 ? 20 : parsedDelay,
+        community_enabled: communityEnabled,
+        community_channels: communityChannels,
       });
       onSaved(data);
     } catch (e) {
@@ -3247,6 +3277,167 @@ function SettingsPanel({ settings, adminMode, banksList, accentBgSolid, onSaved 
           </div>
         </>
       )}
+
+      {/* SUPER-ADMIN ONLY: AURAX COMMUNITY USERNAMES & VISIBILITY CONTROL */}
+      <div
+        className="lg:col-span-2 rounded-2xl bg-[#111622] border border-[#F5B900]/30 p-5 space-y-4 shadow-xl"
+        data-testid="settings-community-card"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/[0.07]">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 font-heading font-extrabold text-sm text-[#F7C948]">
+              <MessageCircle size={17} />
+              <span>إدارة يوزرات مجتمع AuraX الرسمي (الأدمن الرئيسي فقط)</span>
+            </div>
+            <p className="text-[11.5px] text-[#8A95AA] leading-relaxed">
+              لا تظهر هذه اليوزرات لأي مستخدم إلا عند تفعيل هذا الخيار. وعند التفعيل تظهر لجميع المستخدمين تلقائياً بما فيهم المستخدمون المسجلون تحت رابط إحالة الأدمن الفرعي.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0 self-start sm:self-center">
+            <span
+              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${
+                communityEnabled
+                  ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                  : "bg-white/[0.05] text-[#9AA4B8] border-white/10"
+              }`}
+            >
+              {communityEnabled ? "مفعّل ويظهر للجميع" : "مخفي عن المستخدمين"}
+            </span>
+            <button
+              type="button"
+              disabled={busyCommunity}
+              data-testid="settings-community-toggle"
+              onClick={async () => {
+                const nextVal = !communityEnabled;
+                setCommunityEnabled(nextVal);
+                setBusyCommunity(true);
+                try {
+                  const { data } = await api.put("/admin/settings", {
+                    community_enabled: nextVal,
+                    community_channels: communityChannels,
+                  });
+                  onSaved(data);
+                  toast.success(
+                    nextVal
+                      ? "تم تفعيل ظهور يوزرات مجتمع AuraX لجميع المستخدمين"
+                      : "تم إخفاء يوزرات مجتمع AuraX عن جميع المستخدمين"
+                  );
+                } catch (e) {
+                  setCommunityEnabled(!nextVal);
+                  toast.error(apiErr(e?.response?.data?.detail || e?.message));
+                } finally {
+                  setBusyCommunity(false);
+                }
+              }}
+              className={`relative w-12 h-6 rounded-full shrink-0 transition-colors disabled:opacity-50 ${
+                communityEnabled ? "bg-emerald-500" : "bg-[#222B3E]"
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-all ${
+                  communityEnabled ? "left-0.5" : "left-[26px]"
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+
+        {/* Editable Channels & Usernames List */}
+        <div className="space-y-2.5">
+          {communityChannels.map((ch, idx) => (
+            <div
+              key={ch.id || idx}
+              className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end rounded-xl bg-[#0B0F18] border border-white/[0.07] p-3"
+            >
+              <Field label={`اسم القناة / المنصة #${idx + 1}`}>
+                <input
+                  value={ch.name}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCommunityChannels((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, name: val } : item))
+                    );
+                  }}
+                  placeholder="مثال: قناة Telegram الرسمية"
+                  className={inputCls}
+                />
+              </Field>
+
+              <Field label="اليوزر أو المعرّف">
+                <input
+                  dir="ltr"
+                  value={ch.handle}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCommunityChannels((prev) =>
+                      prev.map((item, i) => (i === idx ? { ...item, handle: val } : item))
+                    );
+                  }}
+                  placeholder="@YourUsername"
+                  className={`${inputCls} mono text-xs text-left`}
+                />
+              </Field>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setCommunityChannels((prev) => prev.filter((_, i) => i !== idx))
+                }
+                title="حذف القناة"
+                className="h-10 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-400 inline-flex items-center justify-center transition"
+              >
+                <Trash2 size={15} />
+              </button>
+            </div>
+          ))}
+
+          {!communityChannels.length && (
+            <div className="rounded-xl bg-[#0B0F18] border border-white/[0.06] p-4 text-center text-xs text-[#7D89A1]">
+              لا توجد قنوات مضافة حالياً. اضغط «إضافة قناة جديدة» لإضافة يوزر جديد.
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() =>
+              setCommunityChannels((prev) => [
+                ...prev,
+                { id: `ch_${Date.now()}`, name: "", handle: "" },
+              ])
+            }
+            data-testid="settings-community-add-btn"
+            className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-[#F7C948] inline-flex items-center gap-1.5 transition"
+          >
+            <PlusCircle size={14} /> إضافة قناة / يوزر جديد
+          </button>
+
+          <button
+            type="button"
+            disabled={busyCommunity}
+            data-testid="settings-community-save-btn"
+            onClick={async () => {
+              setBusyCommunity(true);
+              try {
+                const { data } = await api.put("/admin/settings", {
+                  community_enabled: communityEnabled,
+                  community_channels: communityChannels,
+                });
+                onSaved(data);
+              } catch (e) {
+                toast.error(apiErr(e?.response?.data?.detail || e?.message));
+              } finally {
+                setBusyCommunity(false);
+              }
+            }}
+            className={`px-5 py-2.5 rounded-xl font-extrabold text-xs shadow-md disabled:opacity-60 ${accentBgSolid}`}
+          >
+            {busyCommunity ? "جارٍ الحفظ…" : "حفظ يوزرات المجتمع"}
+          </button>
+        </div>
+      </div>
 
       <div className="lg:col-span-2">
         <button

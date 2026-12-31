@@ -72,14 +72,33 @@ function enforceNativeViewportMeta() {
       style.textContent = `
         *, *::before, *::after {
           box-sizing: border-box;
+          scrollbar-width: none !important;
+          -ms-overflow-style: none !important;
+        }
+        *::-webkit-scrollbar,
+        html::-webkit-scrollbar,
+        body::-webkit-scrollbar,
+        #root::-webkit-scrollbar {
+          display: none !important;
+          width: 0px !important;
+          height: 0px !important;
+          background: transparent !important;
+          -webkit-appearance: none !important;
+        }
+        *::-webkit-scrollbar-thumb,
+        *::-webkit-scrollbar-track {
+          display: none !important;
+          background: transparent !important;
         }
         html {
           width: 100%;
+          height: 100%;
+          height: 100dvh;
           max-width: 100%;
-          min-height: 100dvh;
-          overflow-x: clip;
-          overscroll-behavior-x: none;
-          overscroll-behavior-y: none;
+          margin: 0;
+          padding: 0;
+          overflow: hidden;
+          overscroll-behavior: none;
           touch-action: pan-x pan-y;
           -webkit-text-size-adjust: 100%;
           text-size-adjust: 100%;
@@ -87,13 +106,13 @@ function enforceNativeViewportMeta() {
         }
         body {
           width: 100%;
+          height: 100%;
+          height: 100dvh;
           max-width: 100%;
-          min-height: 100dvh;
           margin: 0;
           padding: 0;
-          overflow-x: clip;
-          overscroll-behavior-x: none;
-          overscroll-behavior-y: none;
+          overflow: hidden;
+          overscroll-behavior: none;
           touch-action: pan-x pan-y;
           -webkit-text-size-adjust: 100%;
           text-size-adjust: 100%;
@@ -102,12 +121,24 @@ function enforceNativeViewportMeta() {
           -webkit-user-select: none;
           user-select: none;
         }
-        #root, .App {
+        #root {
+          width: 100%;
+          height: 100%;
+          height: 100dvh;
+          max-width: 100%;
+          padding-top: 0 !important;
+          padding-bottom: 0 !important;
+          overflow-y: auto;
+          overflow-x: clip;
+          -webkit-overflow-scrolling: touch;
+          overscroll-behavior-x: none;
+          overscroll-behavior-y: none;
+          touch-action: pan-x pan-y;
+        }
+        .App {
           width: 100%;
           max-width: 100%;
           min-height: 100dvh;
-          padding-top: 0 !important;
-          padding-bottom: 0 !important;
           overflow-x: clip;
           touch-action: pan-x pan-y;
         }
@@ -667,9 +698,18 @@ const PTR_MAX_PULL = 104;
 const PTR_THRESHOLD = 58;
 const PTR_HOLD_HEIGHT = 64;
 
+function getAppScrollTop() {
+  const rootEl = typeof document !== "undefined" ? document.getElementById("root") : null;
+  return Math.max(
+    rootEl ? rootEl.scrollTop || 0 : 0,
+    window.scrollY || document.documentElement.scrollTop || 0
+  );
+}
+
 function hasScrolledAncestorOrOverlay(target) {
+  const rootEl = typeof document !== "undefined" ? document.getElementById("root") : null;
   let node = target;
-  while (node && node !== document.body && node !== document.documentElement) {
+  while (node && node !== rootEl && node !== document.body && node !== document.documentElement) {
     if (node.nodeType === 1) {
       const el = node;
       const tag = el.tagName;
@@ -820,7 +860,7 @@ function MexcPullToRefresh({ children }) {
       const st = stateRef.current;
       if (st.refreshing) return;
       if (!e.touches || e.touches.length !== 1) return;
-      const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+      const scrollTop = getAppScrollTop();
       if (scrollTop > 1) return;
       if (hasScrolledAncestorOrOverlay(e.target)) return;
 
@@ -857,7 +897,7 @@ function MexcPullToRefresh({ children }) {
           return;
         }
         if (dy > 8 && dy > Math.abs(dx) * 1.2) {
-          const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+          const scrollTop = getAppScrollTop();
           if (scrollTop > 1) {
             st.tracking = false;
             return;
@@ -986,12 +1026,43 @@ function MexcPullToRefresh({ children }) {
   );
 }
 
+function IosStatusBarShield() {
+  const location = useLocation();
+  const isAdminRoute = location.pathname.startsWith("/admin");
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        height: "env(safe-area-inset-top, 0px)",
+        backgroundColor: isAdminRoute ? "#0A0E17" : "var(--ax-bg)",
+      }}
+      className="fixed top-0 left-0 right-0 z-[44] pointer-events-none"
+    />
+  );
+}
+
+function ScrollToTopOnRoute() {
+  const location = useLocation();
+  useEffect(() => {
+    try {
+      const rootEl = document.getElementById("root");
+      if (rootEl) rootEl.scrollTop = 0;
+      window.scrollTo(0, 0);
+    } catch {
+      // ignore scroll errors
+    }
+  }, [location.pathname]);
+  return null;
+}
+
 function AppRoutes() {
   const location = useLocation();
   if (location.hash?.includes("session_id=")) return <AuthCallback />;
 
   return (
     <MexcPullToRefresh>
+      <IosStatusBarShield />
+      <ScrollToTopOnRoute />
       <ReferralTracker />
       <SessionPersistenceManager />
       <KycRealtimeSync />
@@ -1024,9 +1095,7 @@ function AppRoutes() {
           path="/admin"
           element={
             <Protected admin>
-              <SafeAreaScreen>
-                <Admin />
-              </SafeAreaScreen>
+              <Admin />
             </Protected>
           }
         />

@@ -1240,11 +1240,13 @@ export default function Markets() {
   return (
     <div
       dir={isEn ? "ltr" : "rtl"}
-      style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
       className="min-h-[100dvh] w-full overflow-x-clip bg-[var(--ax-bg)] text-[var(--ax-text)] pb-[198px] md:pb-[150px] select-none"
     >
       {/* STICKY TOP BAR: SEARCH + PRIMARY TABS */}
-      <div className="sticky top-0 z-30 bg-[var(--ax-bg)]/95 backdrop-blur-md">
+      <div
+        style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
+        className="sticky top-0 z-30 bg-[var(--ax-bg)]/96 backdrop-blur-md"
+      >
         <div className="max-w-[580px] mx-auto px-3.5 pt-1.5">
           {/* 1. Search Pill + Grid Overview Icon */}
           <div className="flex items-center gap-3 pb-2.5">

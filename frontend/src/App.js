@@ -15,7 +15,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
-import { CryptoProvider } from "./context/CryptoContext";
+import { CryptoProvider, useCrypto } from "./context/CryptoContext";
 import api from "./lib/api";
 import Layout from "./components/Layout";
 import AuthCallback from "./components/AuthCallback";
@@ -70,10 +70,13 @@ function enforceNativeViewportMeta() {
       const style = document.createElement("style");
       style.id = "aurax-native-app-lock";
       style.textContent = `
+        *, *::before, *::after {
+          box-sizing: border-box;
+        }
         html {
           width: 100%;
-          max-width: 100vw;
-          overflow-x: hidden;
+          max-width: 100%;
+          min-height: 100dvh;
           overflow-x: clip;
           overscroll-behavior-x: none;
           overscroll-behavior-y: none;
@@ -84,11 +87,10 @@ function enforceNativeViewportMeta() {
         }
         body {
           width: 100%;
-          max-width: 100vw;
+          max-width: 100%;
           min-height: 100dvh;
           margin: 0;
           padding: 0;
-          overflow-x: hidden;
           overflow-x: clip;
           overscroll-behavior-x: none;
           overscroll-behavior-y: none;
@@ -102,9 +104,10 @@ function enforceNativeViewportMeta() {
         }
         #root, .App {
           width: 100%;
-          max-width: 100vw;
+          max-width: 100%;
           min-height: 100dvh;
-          overflow-x: hidden;
+          padding-top: 0 !important;
+          padding-bottom: 0 !important;
           overflow-x: clip;
           touch-action: pan-x pan-y;
         }
@@ -121,6 +124,20 @@ function enforceNativeViewportMeta() {
         img {
           -webkit-user-drag: none;
           user-drag: none;
+        }
+        @keyframes auraxPtrWaveL {
+          0%, 100% { opacity: 0.42; transform: translateY(0px); }
+          32% { opacity: 1; transform: translateY(-2.4px); }
+          66% { opacity: 0.62; transform: translateY(0.5px); }
+        }
+        @keyframes auraxPtrWaveR {
+          0%, 100% { opacity: 0.42; transform: translateY(0px); }
+          25% { opacity: 0.62; transform: translateY(0.5px); }
+          62% { opacity: 1; transform: translateY(-2.4px); }
+        }
+        @keyframes auraxPtrCore {
+          0%, 100% { opacity: 0.55; transform: scale(0.86); }
+          48% { opacity: 1; transform: scale(1.16); }
         }
       `;
       document.head.appendChild(style);
@@ -176,6 +193,20 @@ export function applyAppTheme(mode) {
     root.classList.add("dark");
   } else {
     root.classList.remove("dark");
+  }
+  try {
+    const bgColor = normalized === "light" ? "#FFFFFF" : "#0B0E11";
+    root.style.backgroundColor = bgColor;
+    if (document.body) document.body.style.backgroundColor = bgColor;
+    let metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (!metaTheme) {
+      metaTheme = document.createElement("meta");
+      metaTheme.setAttribute("name", "theme-color");
+      document.head.appendChild(metaTheme);
+    }
+    metaTheme.setAttribute("content", bgColor);
+  } catch {
+    // Ignore DOM errors
   }
   window.dispatchEvent(new CustomEvent("aurax-theme-change", { detail: normalized }));
 }
@@ -618,18 +649,369 @@ function ReferralTracker() {
   return null;
 }
 
+function SafeAreaScreen({ children }) {
+  return (
+    <div
+      style={{
+        paddingTop: "env(safe-area-inset-top, 0px)",
+        paddingBottom: "env(safe-area-inset-bottom, 0px)",
+      }}
+      className="min-h-[100dvh] w-full bg-[var(--ax-bg)]"
+    >
+      {children}
+    </div>
+  );
+}
+
+const PTR_MAX_PULL = 104;
+const PTR_THRESHOLD = 58;
+const PTR_HOLD_HEIGHT = 64;
+
+function hasScrolledAncestorOrOverlay(target) {
+  let node = target;
+  while (node && node !== document.body && node !== document.documentElement) {
+    if (node.nodeType === 1) {
+      const el = node;
+      const tag = el.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+        return true;
+      }
+      if (el.getAttribute && el.getAttribute("data-no-ptr") === "true") {
+        return true;
+      }
+      const inlineTouch = el.style?.touchAction;
+      if (inlineTouch === "none") {
+        return true;
+      }
+      const role = el.getAttribute && el.getAttribute("role");
+      if (role === "dialog") {
+        return true;
+      }
+      const cls = typeof el.className === "string" ? el.className : "";
+      if (cls.includes("fixed") && cls.includes("inset-0")) {
+        return true;
+      }
+      if (el.scrollTop > 1 && el.scrollHeight > el.clientHeight + 2) {
+        const oy = window.getComputedStyle(el).overflowY;
+        if (oy === "auto" || oy === "scroll" || oy === "overlay") {
+          return true;
+        }
+      }
+    }
+    node = node.parentNode;
+  }
+  return false;
+}
+
+function AuraXRefreshEmblem({ progress = 0, refreshing = false }) {
+  const clamped = Math.max(0, Math.min(1, progress));
+  const scale = refreshing ? 1 : 0.66 + clamped * 0.34;
+  const opacity = refreshing ? 1 : Math.min(1, 0.22 + clamped * 0.78);
+  const readyGlow = refreshing || clamped >= 1;
+
+  return (
+    <div
+      className="flex flex-col items-center justify-center gap-1 select-none"
+      style={{
+        opacity,
+        transform: `scale(${scale})`,
+        transition: refreshing ? "transform 220ms ease-out, opacity 180ms ease-out" : "none",
+      }}
+    >
+      <svg
+        width="30"
+        height="22"
+        viewBox="0 0 36 26"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+      >
+        {/* Left AuraX Wing */}
+        <path
+          d="M17.2 2.2L6.2 23.2H11.6L19.4 7.9L17.2 2.2Z"
+          fill="currentColor"
+          className="text-[var(--ax-text2)]"
+          style={
+            refreshing
+              ? { animation: "auraxPtrWaveL 0.92s ease-in-out infinite", transformOrigin: "center" }
+              : { opacity: 0.5 + clamped * 0.5 }
+          }
+        />
+        {/* Right AuraX Wing */}
+        <path
+          d="M18.8 2.2L29.8 23.2H24.4L16.6 7.9L18.8 2.2Z"
+          fill="currentColor"
+          className="text-[var(--ax-text)]"
+          style={
+            refreshing
+              ? { animation: "auraxPtrWaveR 0.92s ease-in-out infinite", transformOrigin: "center" }
+              : { opacity: 0.55 + clamped * 0.45 }
+          }
+        />
+        {/* Golden AuraX Core Apex / Crossbar */}
+        <path
+          d="M18 13.4L21.6 18.6H14.4L18 13.4Z"
+          fill={readyGlow ? "#F5B900" : "#8B95A7"}
+          style={
+            refreshing
+              ? { animation: "auraxPtrCore 0.92s ease-in-out infinite", transformOrigin: "18px 16.5px" }
+              : undefined
+          }
+        />
+      </svg>
+      <span
+        dir="ltr"
+        className="text-[10.5px] leading-none font-semibold tracking-wide text-[var(--ax-text3)]"
+      >
+        0 Fees
+      </span>
+    </div>
+  );
+}
+
+function MexcPullToRefresh({ children }) {
+  const { refresh } = useAuth();
+  const { refreshMarkets, refreshOverrides } = useCrypto();
+  const location = useLocation();
+
+  const [pullHeight, setPullHeight] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const stateRef = useRef({
+    tracking: false,
+    engaged: false,
+    startX: 0,
+    startY: 0,
+    pull: 0,
+    thresholdHit: false,
+    refreshing: false,
+  });
+
+  const disabledRoute =
+    location.pathname.startsWith("/admin") || location.pathname.startsWith("/kyc");
+
+  const runLiveRefresh = useCallback(async () => {
+    const tasks = [];
+    if (typeof refresh === "function") tasks.push(refresh().catch(() => null));
+    if (typeof refreshMarkets === "function") tasks.push(refreshMarkets().catch(() => null));
+    if (typeof refreshOverrides === "function") tasks.push(refreshOverrides().catch(() => null));
+    try {
+      window.dispatchEvent(new CustomEvent("aurax-pull-refresh"));
+    } catch {
+      // ignore event dispatch errors
+    }
+    const minSpin = new Promise((resolve) => window.setTimeout(resolve, 780));
+    const maxCap = new Promise((resolve) => window.setTimeout(resolve, 2200));
+    await Promise.race([Promise.allSettled([...tasks, minSpin]), maxCap]);
+  }, [refresh, refreshMarkets, refreshOverrides]);
+
+  useEffect(() => {
+    if (disabledRoute) {
+      stateRef.current.tracking = false;
+      stateRef.current.engaged = false;
+      stateRef.current.pull = 0;
+      setPullHeight(0);
+      setIsDragging(false);
+      return undefined;
+    }
+
+    const onTouchStart = (e) => {
+      const st = stateRef.current;
+      if (st.refreshing) return;
+      if (!e.touches || e.touches.length !== 1) return;
+      const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+      if (scrollTop > 1) return;
+      if (hasScrolledAncestorOrOverlay(e.target)) return;
+
+      st.tracking = true;
+      st.engaged = false;
+      st.thresholdHit = false;
+      st.pull = 0;
+      st.startX = e.touches[0].clientX;
+      st.startY = e.touches[0].clientY;
+    };
+
+    const onTouchMove = (e) => {
+      const st = stateRef.current;
+      if (!st.tracking || st.refreshing) return;
+      if (!e.touches || e.touches.length !== 1) {
+        st.tracking = false;
+        st.engaged = false;
+        st.pull = 0;
+        setIsDragging(false);
+        setPullHeight(0);
+        return;
+      }
+
+      const dx = e.touches[0].clientX - st.startX;
+      const dy = e.touches[0].clientY - st.startY;
+
+      if (!st.engaged) {
+        if (dy <= 0) {
+          st.tracking = false;
+          return;
+        }
+        if (Math.abs(dx) > 10 && Math.abs(dx) >= dy) {
+          st.tracking = false;
+          return;
+        }
+        if (dy > 8 && dy > Math.abs(dx) * 1.2) {
+          const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+          if (scrollTop > 1) {
+            st.tracking = false;
+            return;
+          }
+          st.engaged = true;
+          setIsDragging(true);
+        } else {
+          return;
+        }
+      }
+
+      if (dy <= 0) {
+        st.pull = 0;
+        setPullHeight(0);
+        return;
+      }
+
+      // Prevent native Safari rubber-band while smoothly pulling down
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+
+      const damped = Math.min(
+        PTR_MAX_PULL,
+        Math.round(PTR_MAX_PULL * (1 - Math.exp(-dy / 135)))
+      );
+      st.pull = damped;
+      setPullHeight(damped);
+
+      if (damped >= PTR_THRESHOLD && !st.thresholdHit) {
+        st.thresholdHit = true;
+        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+          try {
+            navigator.vibrate(10);
+          } catch {
+            // ignore vibration restriction
+          }
+        }
+      } else if (damped < PTR_THRESHOLD && st.thresholdHit) {
+        st.thresholdHit = false;
+      }
+    };
+
+    const finishTouch = async (cancelled = false) => {
+      const st = stateRef.current;
+      if (!st.tracking && !st.engaged) return;
+      const pulled = st.pull;
+      const wasEngaged = st.engaged;
+      st.tracking = false;
+      st.engaged = false;
+      st.thresholdHit = false;
+      setIsDragging(false);
+
+      if (!cancelled && wasEngaged && pulled >= PTR_THRESHOLD && !st.refreshing) {
+        st.refreshing = true;
+        st.pull = PTR_HOLD_HEIGHT;
+        setIsRefreshing(true);
+        setPullHeight(PTR_HOLD_HEIGHT);
+        try {
+          await runLiveRefresh();
+        } finally {
+          st.refreshing = false;
+          st.pull = 0;
+          setIsRefreshing(false);
+          setPullHeight(0);
+        }
+      } else {
+        st.pull = 0;
+        setPullHeight(0);
+      }
+    };
+
+    const onTouchEnd = () => finishTouch(false);
+    const onTouchCancel = () => finishTouch(true);
+
+    document.addEventListener("touchstart", onTouchStart, { passive: true });
+    document.addEventListener("touchmove", onTouchMove, { passive: false });
+    document.addEventListener("touchend", onTouchEnd, { passive: true });
+    document.addEventListener("touchcancel", onTouchCancel, { passive: true });
+
+    return () => {
+      document.removeEventListener("touchstart", onTouchStart);
+      document.removeEventListener("touchmove", onTouchMove);
+      document.removeEventListener("touchend", onTouchEnd);
+      document.removeEventListener("touchcancel", onTouchCancel);
+    };
+  }, [disabledRoute, runLiveRefresh]);
+
+  const activeHeight = isRefreshing ? PTR_HOLD_HEIGHT : pullHeight;
+  const progress = Math.min(1, activeHeight / PTR_THRESHOLD);
+
+  return (
+    <>
+      {/* Fixed indicator anchored cleanly beneath iPhone Dynamic Island / Android status bar */}
+      {activeHeight > 0 && (
+        <div
+          aria-live="polite"
+          data-testid="aurax-pull-to-refresh"
+          style={{
+            top: "env(safe-area-inset-top, 0px)",
+            height: `${activeHeight}px`,
+            transition: isDragging
+              ? "none"
+              : "height 260ms cubic-bezier(0.22, 1, 0.36, 1)",
+          }}
+          className="fixed left-0 right-0 z-[45] pointer-events-none flex items-center justify-center overflow-hidden bg-[var(--ax-bg)]"
+        >
+          <AuraXRefreshEmblem progress={progress} refreshing={isRefreshing} />
+        </div>
+      )}
+
+      {/* Flow spacer pushes page smoothly down without CSS transform (preserves fixed BottomNav & sticky headers) */}
+      <div
+        aria-hidden="true"
+        style={{
+          height: `${activeHeight}px`,
+          transition: isDragging
+            ? "none"
+            : "height 260ms cubic-bezier(0.22, 1, 0.36, 1)",
+        }}
+        className="w-full shrink-0 bg-[var(--ax-bg)]"
+      />
+
+      {children}
+    </>
+  );
+}
+
 function AppRoutes() {
   const location = useLocation();
   if (location.hash?.includes("session_id=")) return <AuthCallback />;
 
   return (
-    <>
+    <MexcPullToRefresh>
       <ReferralTracker />
       <SessionPersistenceManager />
       <KycRealtimeSync />
       <Routes>
-        <Route path="/login" element={<Login />} />
-        <Route path="/register" element={<Register />} />
+        <Route
+          path="/login"
+          element={
+            <SafeAreaScreen>
+              <Login />
+            </SafeAreaScreen>
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            <SafeAreaScreen>
+              <Register />
+            </SafeAreaScreen>
+          }
+        />
         <Route
           path="/kyc"
           element={
@@ -642,7 +1024,9 @@ function AppRoutes() {
           path="/admin"
           element={
             <Protected admin>
-              <Admin />
+              <SafeAreaScreen>
+                <Admin />
+              </SafeAreaScreen>
             </Protected>
           }
         />
@@ -724,7 +1108,7 @@ function AppRoutes() {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </>
+    </MexcPullToRefresh>
   );
 }
 

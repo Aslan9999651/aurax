@@ -486,6 +486,35 @@ export default function Account() {
   const [txDeposits, setTxDeposits] = useState([]);
   const [txWithdrawals, setTxWithdrawals] = useState([]);
 
+  // Dynamic AuraX Community Config (Controlled Exclusively by Super Admin)
+  const [communityCfg, setCommunityCfg] = useState({ enabled: false, channels: [] });
+  const [communityLoading, setCommunityLoading] = useState(false);
+
+  const loadCommunityConfig = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setCommunityLoading(true);
+    try {
+      const { data } = await api.get("/community");
+      setCommunityCfg({
+        enabled: Boolean(data?.enabled),
+        channels: Array.isArray(data?.channels) ? data.channels : [],
+      });
+    } catch {
+      // Keep default hidden state on error
+    } finally {
+      if (showSpinner) setCommunityLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCommunityConfig(false);
+  }, [loadCommunityConfig]);
+
+  useEffect(() => {
+    if (activeSheet === "community") {
+      loadCommunityConfig(true);
+    }
+  }, [activeSheet, loadCommunityConfig]);
+
   // Live Support Chat State (User <-> Admin Panel)
   const [supportMsgs, setSupportMsgs] = useState([]);
   const [supportLoading, setSupportLoading] = useState(false);
@@ -3576,30 +3605,45 @@ export default function Account() {
                 </div>
               )}
 
-              {/* SHEET: Community */}
+              {/* SHEET: Community (Controlled Exclusively by Super Admin) */}
               {activeSheet === "community" && (
-                <div className="space-y-3">
+                <div className="space-y-3" data-testid="account-community-sheet">
                   <div className="flex items-center justify-between">
                     <h3 className="font-heading text-lg font-extrabold">مجتمع AuraX الرسمي</h3>
                     <button type="button" onClick={() => setActiveSheet(null)} className="text-[var(--ax-text2)]">
                       <X size={18} />
                     </button>
                   </div>
-                  {[
-                    { name: "قناة Telegram الرسمية", handle: "@AuraX_Official" },
-                    { name: "منصة X (تويتر)", handle: "@AuraX_Trade" },
-                    { name: "مجتمع المتداولين العرب", handle: "AuraX MENA" },
-                  ].map((ch) => (
-                    <button
-                      key={ch.name}
-                      type="button"
-                      onClick={() => copyText(ch.handle, `تم نسخ ${ch.handle}`)}
-                      className="w-full rounded-xl bg-[var(--ax-s2)] p-3.5 flex items-center justify-between text-xs font-bold"
-                    >
-                      <span>{ch.name}</span>
-                      <span dir="ltr" className="mono text-[#60A5FA]">{ch.handle}</span>
-                    </button>
-                  ))}
+                  {communityLoading && !communityCfg.channels.length ? (
+                    <div className="py-8 flex items-center justify-center gap-2 text-xs text-[var(--ax-text2)]">
+                      <Loader2 size={16} className="animate-spin text-[var(--ax-amber)]" />
+                      <span>جارٍ التحميل...</span>
+                    </div>
+                  ) : communityCfg.enabled && communityCfg.channels.length > 0 ? (
+                    <div className="space-y-2.5">
+                      {communityCfg.channels.map((ch, idx) => (
+                        <button
+                          key={ch.id || `${ch.name}_${idx}`}
+                          type="button"
+                          onClick={() => copyText(ch.handle, `تم نسخ ${ch.handle}`)}
+                          className="w-full rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] p-3.5 flex items-center justify-between gap-2 text-xs font-bold transition"
+                        >
+                          <span className="truncate">{ch.name}</span>
+                          <span dir="ltr" className="mono text-[#60A5FA] shrink-0">{ch.handle}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-6 text-center space-y-2">
+                      <MessageSquare size={26} className="mx-auto text-[var(--ax-text3)]" />
+                      <div className="text-sm font-extrabold text-[var(--ax-text)]">
+                        قنوات المجتمع غير متاحة حالياً
+                      </div>
+                      <p className="text-xs text-[var(--ax-text2)] leading-relaxed">
+                        سيتم عرض القنوات والحسابات الرسمية لمجتمع AuraX هنا فور تفعيلها من الإدارة.
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
 

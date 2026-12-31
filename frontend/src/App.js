@@ -14,6 +14,7 @@ import Spot from "./pages/Spot";
 import Futures from "./pages/Futures";
 import Wallet from "./pages/Wallet";
 import VerificationFees from "./pages/VerificationFees";
+import KYC from "./pages/KYC";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Admin from "./pages/Admin";
@@ -96,6 +97,14 @@ function AppRoutes() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route
+          path="/kyc"
+          element={
+            <Protected>
+              <KYC />
+            </Protected>
+          }
+        />
         <Route
           path="/admin"
           element={

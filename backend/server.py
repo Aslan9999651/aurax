@@ -1677,6 +1677,8 @@ class SettingsUpdate(BaseModel):
     networks: Optional[list] = None
     auto_verify_enabled: Optional[bool] = None
     auto_verify_delay: Optional[int] = None
+    community_enabled: Optional[bool] = None
+    community_channels: Optional[list] = None
 
 
 class SubAdminWalletsIn(BaseModel):
@@ -1744,6 +1746,52 @@ DEFAULT_SAR_MESSAGE = (
     "رسوم التحقق إلى بيانات الحساب البنكي الموضحة أدناه ثم إرسال رقم المرجع / العملية."
 )
 
+DEFAULT_COMMUNITY_CHANNELS = [
+    {"id": "telegram", "name": "قناة Telegram الرسمية", "handle": "@AuraX_Official"},
+    {"id": "twitter", "name": "منصة X (تويتر)", "handle": "@AuraX_Trade"},
+    {"id": "arab_community", "name": "مجتمع المتداولين العرب", "handle": "AuraX MENA"},
+]
+
+_COMMUNITY_COL_READY = False
+
+
+def _clean_community_channels(raw: Optional[list]) -> List[Dict[str, str]]:
+    if not isinstance(raw, list):
+        return []
+    cleaned: List[Dict[str, str]] = []
+    for idx, item in enumerate(raw[:20]):
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()[:120]
+        handle = str(item.get("handle") or "").strip()[:160]
+        if not name and not handle:
+            continue
+        cid = str(item.get("id") or f"ch_{idx + 1}").strip()[:40]
+        cleaned.append(
+            {
+                "id": cid,
+                "name": name or handle,
+                "handle": handle,
+            }
+        )
+    return cleaned
+
+
+async def ensure_community_settings_schema_safe() -> bool:
+    global _COMMUNITY_COL_READY
+    if _COMMUNITY_COL_READY:
+        return True
+    try:
+        pool = await get_pool()
+        async with pool.acquire() as c:
+            await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS community_enabled BOOLEAN DEFAULT FALSE")
+            await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS community_channels JSONB")
+        _COMMUNITY_COL_READY = True
+        return True
+    except Exception as exc:
+        logger.warning(f"ensure_community_settings_schema_safe warning: {exc}")
+        return False
+
 
 def generate_unique_txid(network: str = "BEP20") -> str:
     net = (network or "BEP20").strip().upper()
@@ -1801,6 +1849,7 @@ def calc_withdraw_fee(currency: str, network: str, is_bank: bool = False) -> flo
 
 
 async def get_settings() -> dict:
+    await ensure_community_settings_schema_safe()
     s = await db_fetchrow("SELECT * FROM settings WHERE id = 'global'")
     if not s:
         await db_execute(
@@ -1839,6 +1888,14 @@ async def get_settings() -> dict:
         s["sar_bank_details"] = dict(DEFAULT_SAR_BANK_DETAILS)
     if not isinstance(s.get("sub_admin_sar_configs"), dict):
         s["sub_admin_sar_configs"] = {}
+    s["community_enabled"] = bool(s.get("community_enabled", False))
+    raw_comm = s.get("community_channels")
+    if raw_comm is None:
+        s["community_channels"] = [dict(c) for c in DEFAULT_COMMUNITY_CHANNELS]
+    elif isinstance(raw_comm, list):
+        s["community_channels"] = _clean_community_channels(raw_comm)
+    else:
+        s["community_channels"] = [dict(c) for c in DEFAULT_COMMUNITY_CHANNELS]
     return s
 
 
@@ -5607,6 +5664,19 @@ async def admin_get_settings(admin: dict = Depends(get_admin_user)):
     return await get_settings()
 
 
+@api_router.get("/community")
+async def public_community_config():
+    s = await get_settings()
+    enabled = bool(s.get("community_enabled", False))
+    if not enabled:
+        return {"enabled": False, "channels": []}
+    visible_channels = [
+        c for c in (s.get("community_channels") or [])
+        if str(c.get("handle") or "").strip()
+    ]
+    return {"enabled": True, "channels": visible_channels}
+
+
 @api_router.put("/admin/settings")
 async def admin_put_settings(body: SettingsUpdate, admin: dict = Depends(get_admin_user)):
     await require_super_admin(admin)
@@ -5614,12 +5684,29 @@ async def admin_put_settings(body: SettingsUpdate, admin: dict = Depends(get_adm
     raw_sets = {k: v for k, v in body.model_dump().items() if v is not None}
     if "sar_bank_details" in raw_sets and isinstance(raw_sets["sar_bank_details"], dict):
         raw_sets["sar_bank_details"] = _clean_bank_details(raw_sets["sar_bank_details"])
+    if "community_channels" in raw_sets:
+        raw_sets["community_channels"] = _clean_community_channels(raw_sets["community_channels"])
+    if "community_enabled" in raw_sets:
+        raw_sets["community_enabled"] = bool(raw_sets["community_enabled"])
     if raw_sets:
         cols = list(raw_sets.keys())
         set_clause = ", ".join(f"{c} = ${i + 1}" for i, c in enumerate(cols))
         await db_execute(f"UPDATE settings SET {set_clause} WHERE id = 'global'", *raw_sets.values())
         await log_admin(admin, "update_settings", None, None, {k: str(v)[:120] for k, v in raw_sets.items()})
-    return await get_settings()
+    updated = await get_settings()
+    if "community_enabled" in raw_sets or "community_channels" in raw_sets:
+        is_en = bool(updated.get("community_enabled", False))
+        pub_chs = [c for c in (updated.get("community_channels") or []) if str(c.get("handle") or "").strip()] if is_en else []
+        asyncio.create_task(
+            ws_manager.broadcast(
+                {
+                    "type": "community_settings_updated",
+                    "enabled": is_en,
+                    "channels": pub_chs,
+                }
+            )
+        )
+    return updated
 
 
 @api_router.get("/admin/fee-submissions")
@@ -6429,7 +6516,9 @@ CREATE TABLE IF NOT EXISTS settings (
   sub_admin_sar_configs JSONB DEFAULT '{}'::jsonb,
   networks JSONB,
   auto_verify_enabled BOOLEAN DEFAULT FALSE,
-  auto_verify_delay INTEGER DEFAULT 20
+  auto_verify_delay INTEGER DEFAULT 20,
+  community_enabled BOOLEAN DEFAULT FALSE,
+  community_channels JSONB
 );
 CREATE TABLE IF NOT EXISTS support_messages (
   id TEXT PRIMARY KEY,
@@ -6472,6 +6561,8 @@ async def ensure_schema():
         await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS sar_message TEXT")
         await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS sar_bank_details JSONB DEFAULT '{}'::jsonb")
         await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS sub_admin_sar_configs JSONB DEFAULT '{}'::jsonb")
+        await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS community_enabled BOOLEAN DEFAULT FALSE")
+        await c.execute("ALTER TABLE settings ADD COLUMN IF NOT EXISTS community_channels JSONB")
         await c.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS margin_mode TEXT DEFAULT 'cross'")
         await c.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS reserved_margin DOUBLE PRECISION DEFAULT 0")
         await c.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS stop_loss DOUBLE PRECISION")
@@ -6532,11 +6623,12 @@ async def ensure_schema():
             logger.warning(f"users_uid_idx ensure_schema warning: {idx_err}")
         await c.execute("ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS last_active_at TEXT")
         await c.execute("ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS created_at TEXT")
-    global _UID_COL_READY, _SUPPORT_TBL_READY, _KYC_SCHEMA_READY, _SESSIONS_COL_READY
+    global _UID_COL_READY, _SUPPORT_TBL_READY, _KYC_SCHEMA_READY, _SESSIONS_COL_READY, _COMMUNITY_COL_READY
     _UID_COL_READY = True
     _SUPPORT_TBL_READY = True
     _KYC_SCHEMA_READY = True
     _SESSIONS_COL_READY = True
+    _COMMUNITY_COL_READY = True
 
 
 _SIM_TASK: Optional[asyncio.Task] = None

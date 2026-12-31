@@ -555,18 +555,26 @@ export default function Admin() {
   );
 
   return (
-    <div className="min-h-screen flex bg-[#080B12] text-white overflow-x-clip" dir="rtl">
+    <div
+      style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+      className="min-h-[100dvh] flex bg-[#080B12] text-white overflow-x-clip"
+      dir="rtl"
+    >
       {/* Desktop Executive Sidebar */}
-      <aside className="hidden lg:flex w-[272px] shrink-0 border-l border-white/[0.07] sticky top-0 h-screen flex-col">
+      <aside className="hidden lg:flex w-[272px] shrink-0 border-l border-white/[0.07] sticky top-0 h-[100dvh] flex-col">
         {renderSidebarContent()}
       </aside>
 
-      {/* Mobile Drawer */}
+      {/* Mobile Drawer (iPhone Safe-Area Protected) */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden" onClick={() => setDrawerOpen(false)}>
+        <div className="fixed inset-0 z-[70] flex lg:hidden" onClick={() => setDrawerOpen(false)}>
           <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" />
           <aside
-            className="relative w-[285px] max-w-[85vw] h-full border-l border-white/10 z-10 shadow-2xl"
+            style={{
+              paddingTop: "env(safe-area-inset-top, 0px)",
+              paddingBottom: "env(safe-area-inset-bottom, 0px)",
+            }}
+            className="relative w-[285px] max-w-[85vw] h-full bg-[#0C101A] border-l border-white/10 z-10 shadow-2xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             {renderSidebarContent()}
@@ -576,8 +584,11 @@ export default function Admin() {
 
       {/* Main Executive Workspace */}
       <main className="flex-1 min-w-0 flex flex-col">
-        {/* Sticky Top Command Bar */}
-        <header className="sticky top-0 z-30 bg-[#0A0E17]/90 backdrop-blur-xl border-b border-white/[0.07]">
+        {/* Sticky Top Command Bar (iPhone Safe-Area Protected) */}
+        <header
+          style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}
+          className="sticky top-0 z-30 bg-[#0A0E17]/95 backdrop-blur-xl border-b border-white/[0.07]"
+        >
           <div className="max-w-[1400px] mx-auto px-3.5 sm:px-6 py-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
@@ -3747,15 +3758,19 @@ function UserDrawer({
   const initial = (u.name || u.email || "U").trim().charAt(0).toUpperCase();
 
   return (
-    <div className="fixed inset-0 z-50 flex" onClick={onClose}>
+    <div className="fixed inset-0 z-[70] flex" onClick={onClose}>
       <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" />
       <div
-        className="relative mr-auto w-full max-w-[460px] h-full bg-[#0D121D] border-r border-white/10 overflow-y-auto shadow-2xl flex flex-col"
+        style={{ paddingBottom: "max(24px, env(safe-area-inset-bottom))" }}
+        className="relative mr-auto w-full max-w-[460px] h-full bg-[#0D121D] border-r border-white/10 overflow-y-auto shadow-2xl flex flex-col overscroll-contain"
         onClick={(e) => e.stopPropagation()}
         data-testid="user-drawer"
       >
-        {/* Sticky Drawer Header */}
-        <div className="sticky top-0 z-20 bg-[#0D121D]/95 backdrop-blur-md border-b border-white/[0.08] p-4 space-y-3">
+        {/* Sticky Drawer Header (iPhone Safe-Area Protected) */}
+        <div
+          style={{ paddingTop: "max(16px, env(safe-area-inset-top))" }}
+          className="sticky top-0 z-20 bg-[#0D121D]/95 backdrop-blur-md border-b border-white/[0.08] px-4 pb-4 space-y-3"
+        >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F7C948] to-[#B45309] text-[#090D16] font-heading font-black flex items-center justify-center shrink-0">

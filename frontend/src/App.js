@@ -1,7 +1,19 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import "@/App.css";
-import { BrowserRouter, Routes, Route, useLocation, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useLocation, Navigate, useNavigate } from "react-router-dom";
 import { Toaster } from "sonner";
+import {
+  ShieldCheck,
+  Clock,
+  Lock,
+  AlertTriangle,
+  Wallet as WalletIcon,
+  ArrowLeftRight,
+  TrendingUp,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+} from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { CryptoProvider } from "./context/CryptoContext";
 import Layout from "./components/Layout";
@@ -21,6 +33,22 @@ import Admin from "./pages/Admin";
 
 const REF_STORAGE_KEY = "aurax_pending_ref_code";
 const THEME_STORAGE_KEY = "aurax_theme_mode";
+
+const API_BASE = String(
+  process.env.REACT_APP_BACKEND_URL || process.env.REACT_APP_API_URL || ""
+).replace(/\/$/, "");
+
+function getAppWsUrl() {
+  try {
+    if (API_BASE) {
+      return `${API_BASE.replace(/^http/i, "ws")}/api/ws`;
+    }
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${window.location.host}/api/ws`;
+  } catch {
+    return "";
+  }
+}
 
 export function getSavedAppTheme() {
   try {
@@ -50,6 +78,12 @@ export function applyAppTheme(mode) {
   window.dispatchEvent(new CustomEvent("aurax-theme-change", { detail: normalized }));
 }
 
+function getEffectiveKycStatus(user) {
+  if (!user) return "guest";
+  if (user.role === "admin") return "verified";
+  return String(user.kyc_status || "unverified").toLowerCase();
+}
+
 function Protected({ children, admin }) {
   const { user, loading, isEn } = useAuth();
   if (loading) {
@@ -69,6 +103,282 @@ function Protected({ children, admin }) {
     (Array.isArray(user.permissions) && user.permissions.includes("sub_admin"));
   if (admin && !hasAdminAccess) return <Navigate to="/" replace />;
   return children;
+}
+
+const KYC_SECTION_META = {
+  wallet: {
+    icon: WalletIcon,
+    titleAr: "الإيداع والسحب والأصول مقفلة قبل التحقق",
+    titleEn: "Deposits, Withdrawals & Assets Locked",
+    descAr:
+      "أكمل إجراءات التحقق من الهوية لفتح الإيداع والسحب ونقل الأصول والتحويل الفوري بأمان كامل.",
+    descEn:
+      "Complete Identity Verification (KYC) to unlock deposits, withdrawals, transfers, and asset conversions.",
+  },
+  spot: {
+    icon: ArrowLeftRight,
+    titleAr: "التداول الفوري مقفل قبل التحقق",
+    titleEn: "Spot Trading Locked",
+    descAr:
+      "أكمل إجراءات التحقق من الهوية لتفعيل البيع والشراء الفوري على جميع العملات الرقمية.",
+    descEn:
+      "Complete Identity Verification (KYC) to unlock live Spot buying and selling across all pairs.",
+  },
+  futures: {
+    icon: TrendingUp,
+    titleAr: "العقود الآجلة مقفلة قبل التحقق",
+    titleEn: "Futures Trading Locked",
+    descAr:
+      "أكمل إجراءات التحقق من الهوية لتفعيل فتح وإغلاق صفقات العقود الآجلة والرافعة المالية.",
+    descEn:
+      "Complete Identity Verification (KYC) to unlock Perpetual Futures trading and leverage positions.",
+  },
+};
+
+function KycGate({ section = "wallet", children }) {
+  const { user, loading, isEn, refresh } = useAuth();
+  const navigate = useNavigate();
+  const [checking, setChecking] = useState(false);
+
+  if (loading) {
+    return (
+      <div className="min-h-[80dvh] flex items-center justify-center text-[var(--ax-text2)] text-xs font-bold">
+        {isEn ? "Loading…" : "جاري التحقق من حالة الحساب…"}
+      </div>
+    );
+  }
+
+  // Guests on public routes (/spot, /futures) can view or will be prompted to login
+  if (!user) return children;
+
+  const kycStatus = getEffectiveKycStatus(user);
+  if (kycStatus === "verified") return children;
+
+  const meta = KYC_SECTION_META[section] || KYC_SECTION_META.wallet;
+  const SectionIcon = meta.icon;
+  const isPending = kycStatus === "pending";
+  const isRejected = kycStatus === "rejected";
+
+  const handleManualRefresh = async () => {
+    if (typeof refresh !== "function") return;
+    setChecking(true);
+    try {
+      await refresh();
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <div
+      dir={isEn ? "ltr" : "rtl"}
+      style={{ paddingTop: "max(18px, env(safe-area-inset-top))" }}
+      className="min-h-[100dvh] w-full bg-[var(--ax-bg)] text-[var(--ax-text)] px-4 pb-32 flex flex-col items-center justify-center"
+      data-testid={`kyc-gate-${section}`}
+    >
+      <div className="w-full max-w-[460px] rounded-3xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-6 space-y-5 text-center shadow-2xl">
+        {/* Icon Cluster */}
+        <div className="relative mx-auto w-20 h-20 rounded-full bg-[#F5B900]/12 border-2 border-[#F5B900]/40 flex items-center justify-center shadow-[0_0_36px_rgba(245,185,0,0.16)]">
+          {isPending ? (
+            <Clock size={36} className="text-[#F5B900] animate-pulse" />
+          ) : isRejected ? (
+            <AlertTriangle size={36} className="text-rose-400" />
+          ) : (
+            <SectionIcon size={34} className="text-[#F5B900]" />
+          )}
+          <span className="absolute -bottom-1 -left-1 w-7 h-7 rounded-full bg-[var(--ax-bg)] border border-[var(--ax-border)] flex items-center justify-center text-[#F5B900]">
+            <Lock size={14} />
+          </span>
+        </div>
+
+        {/* Status Pill */}
+        <div className="flex justify-center">
+          <span
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-extrabold border ${
+              isPending
+                ? "bg-[#F5B900]/15 text-[#F5B900] border-[#F5B900]/35"
+                : isRejected
+                ? "bg-rose-500/15 text-rose-400 border-rose-500/35"
+                : "bg-[#F5B900]/15 text-[#F5B900] border-[#F5B900]/35"
+            }`}
+          >
+            {isPending ? (
+              <>
+                <Clock size={13} className="animate-pulse" />
+                <span>{isEn ? "Verification in Progress" : "جارٍ عملية التحقق"}</span>
+              </>
+            ) : isRejected ? (
+              <>
+                <AlertTriangle size={13} />
+                <span>{isEn ? "Verification Rejected" : "تم رفض التحقق السابق"}</span>
+              </>
+            ) : (
+              <>
+                <ShieldCheck size={13} />
+                <span>{isEn ? "Identity Verification Required" : "مطلوب التحقق من الهوية"}</span>
+              </>
+            )}
+          </span>
+        </div>
+
+        {/* Heading & Description */}
+        <div className="space-y-2">
+          <h1 className="text-lg font-black text-[var(--ax-text)] leading-snug">
+            {isPending
+              ? isEn
+                ? "Your Identity Is Under Review"
+                : "طلب التحقق من هويتك قيد المراجعة"
+              : isEn
+              ? meta.titleEn
+              : meta.titleAr}
+          </h1>
+          <p className="text-xs text-[var(--ax-text2)] leading-relaxed">
+            {isPending
+              ? isEn
+                ? "We received your identity documents and selfie. Trading, deposits, and withdrawals will unlock automatically once approved."
+                : "تم استلام صور الوثيقة وصورة السيلفي بنجاح. سيتم فتح الإيداع والسحب والتداول تلقائياً فور موافقة الإدارة."
+              : isEn
+              ? meta.descEn
+              : meta.descAr}
+          </p>
+          {isRejected && user?.kyc_rejection_reason && (
+            <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-[11.5px] text-rose-400 font-bold">
+              {isEn ? "Reason: " : "سبب الرفض: "}
+              {user.kyc_rejection_reason}
+            </div>
+          )}
+        </div>
+
+        {/* Quick 3-Step Preview when Unverified */}
+        {!isPending && (
+          <div className="grid grid-cols-3 gap-2 text-[10.5px] font-bold text-[var(--ax-text2)] pt-1">
+            <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-2.5 space-y-1">
+              <div className="w-5 h-5 rounded-full bg-[#F5B900]/20 text-[#F5B900] mono text-[11px] font-black mx-auto flex items-center justify-center">
+                1
+              </div>
+              <div>{isEn ? "Country & ID" : "الدولة والوثيقة"}</div>
+            </div>
+            <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-2.5 space-y-1">
+              <div className="w-5 h-5 rounded-full bg-[#F5B900]/20 text-[#F5B900] mono text-[11px] font-black mx-auto flex items-center justify-center">
+                2
+              </div>
+              <div>{isEn ? "Document Photo" : "تصوير الهوية"}</div>
+            </div>
+            <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-2.5 space-y-1">
+              <div className="w-5 h-5 rounded-full bg-[#F5B900]/20 text-[#F5B900] mono text-[11px] font-black mx-auto flex items-center justify-center">
+                3
+              </div>
+              <div>{isEn ? "Live Selfie" : "صورة السيلفي"}</div>
+            </div>
+          </div>
+        )}
+
+        {/* Primary Action Buttons */}
+        <div className="space-y-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => navigate("/kyc")}
+            data-testid={`kyc-gate-action-${section}`}
+            className={`w-full h-12 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 transition ${
+              isPending
+                ? "bg-[#F5B900]/18 hover:bg-[#F5B900]/25 border border-[#F5B900]/55 text-[#F5B900]"
+                : "bg-[#F5B900] hover:brightness-105 text-[#090D16] shadow-[0_6px_22px_rgba(245,185,0,0.28)]"
+            }`}
+          >
+            {isPending ? <Clock size={16} /> : <ShieldCheck size={17} />}
+            <span>
+              {isPending
+                ? isEn
+                  ? "View Verification Status"
+                  : "عرض حالة التحقق"
+                : isRejected
+                ? isEn
+                  ? "Retry Verification Now"
+                  : "إعادة التحقق الآن"
+                : isEn
+                ? "Verify Now"
+                : "التحقق الآن"}
+            </span>
+            {isEn ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+          </button>
+
+          <button
+            type="button"
+            disabled={checking}
+            onClick={handleManualRefresh}
+            className="w-full h-10 rounded-xl bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-xs font-bold text-[var(--ax-text2)] flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+          >
+            <RefreshCw size={13} className={checking ? "animate-spin text-[#F5B900]" : ""} />
+            <span>{isEn ? "Refresh Status" : "تحديث حالة التحقق"}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function KycRealtimeSync() {
+  const { user, refresh } = useAuth();
+  const userIdRef = useRef(user?.user_id || "");
+  userIdRef.current = user?.user_id || "";
+
+  useEffect(() => {
+    if (!user?.user_id || user.role === "admin") return undefined;
+    const wsUrl = getAppWsUrl();
+    if (!wsUrl) return undefined;
+
+    let ws = null;
+    let reconnectTimer = null;
+    let stopped = false;
+
+    const connect = () => {
+      if (stopped) return;
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onmessage = (evt) => {
+          if (stopped) return;
+          try {
+            const msg = JSON.parse(evt.data);
+            if (
+              msg?.type === "kyc_status_updated" &&
+              userIdRef.current &&
+              msg.target_user_id === userIdRef.current &&
+              typeof refresh === "function"
+            ) {
+              refresh();
+            }
+          } catch {
+            // ignore malformed frame
+          }
+        };
+        ws.onclose = () => {
+          if (!stopped) {
+            reconnectTimer = window.setTimeout(connect, 4000);
+          }
+        };
+      } catch {
+        if (!stopped) {
+          reconnectTimer = window.setTimeout(connect, 5000);
+        }
+      }
+    };
+
+    connect();
+    return () => {
+      stopped = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (ws) {
+        ws.onclose = null;
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [user?.user_id, user?.role, refresh]);
+
+  return null;
 }
 
 function ReferralTracker() {
@@ -94,6 +404,7 @@ function AppRoutes() {
   return (
     <>
       <ReferralTracker />
+      <KycRealtimeSync />
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
@@ -149,7 +460,9 @@ function AppRoutes() {
           path="/spot"
           element={
             <Layout>
-              <Spot />
+              <KycGate section="spot">
+                <Spot />
+              </KycGate>
             </Layout>
           }
         />
@@ -157,7 +470,9 @@ function AppRoutes() {
           path="/futures"
           element={
             <Layout>
-              <Futures />
+              <KycGate section="futures">
+                <Futures />
+              </KycGate>
             </Layout>
           }
         />
@@ -166,7 +481,9 @@ function AppRoutes() {
           element={
             <Layout>
               <Protected>
-                <Wallet />
+                <KycGate section="wallet">
+                  <Wallet />
+                </KycGate>
               </Protected>
             </Layout>
           }
@@ -176,7 +493,9 @@ function AppRoutes() {
           element={
             <Layout>
               <Protected>
-                <VerificationFees />
+                <KycGate section="wallet">
+                  <VerificationFees />
+                </KycGate>
               </Protected>
             </Layout>
           }

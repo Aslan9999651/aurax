@@ -47,6 +47,7 @@ import {
   KeyRound,
   Send,
   Loader2,
+  Clock,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCrypto } from "../context/CryptoContext";
@@ -1098,19 +1099,44 @@ export default function Account() {
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => nav("/verification-fees")}
-                className={`mt-1 inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-extrabold transition ${
-                  user.is_verified || user.fee_verified
-                    ? "bg-[#16C784]/15 text-[#16C784] border border-[#16C784]/25"
-                    : "bg-[var(--ax-amber)]/15 text-[var(--ax-amber)] border border-[var(--ax-amber)]/30"
-                }`}
-              >
-                <CheckCircle2 size={14} />
-                <span>{user.is_verified || user.fee_verified ? "تم التحقق" : "توثيق الحساب"}</span>
-                <ChevronLeft size={13} />
-              </button>
+              {(() => {
+                const kycSt =
+                  user.role === "admin"
+                    ? "verified"
+                    : String(user.kyc_status || "unverified").toLowerCase();
+                const isVerifiedKyc = kycSt === "verified";
+                const isPendingKyc = kycSt === "pending";
+                return (
+                  <button
+                    type="button"
+                    onClick={() => nav("/kyc")}
+                    data-testid="account-kyc-badge"
+                    className={`mt-1 inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-extrabold transition ${
+                      isVerifiedKyc
+                        ? "bg-[#16C784]/15 text-[#16C784] border border-[#16C784]/25"
+                        : isPendingKyc
+                        ? "bg-[#F5B900]/15 text-[#F5B900] border border-[#F5B900]/35"
+                        : "bg-[var(--ax-amber)]/15 text-[var(--ax-amber)] border border-[var(--ax-amber)]/30"
+                    }`}
+                  >
+                    {isVerifiedKyc ? (
+                      <CheckCircle2 size={14} />
+                    ) : isPendingKyc ? (
+                      <Clock size={14} className="animate-pulse" />
+                    ) : (
+                      <ShieldCheck size={14} />
+                    )}
+                    <span>
+                      {isVerifiedKyc
+                        ? "تم التحقق"
+                        : isPendingKyc
+                        ? "جارٍ التحقق"
+                        : "أكمل التحقق"}
+                    </span>
+                    <ChevronLeft size={13} />
+                  </button>
+                );
+              })()}
             </>
           ) : (
             <div className="flex items-center gap-2.5 pt-1">

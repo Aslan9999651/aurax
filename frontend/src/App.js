@@ -1,7 +1,7 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState, useRef, useCallback } from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, useLocation, Navigate, useNavigate } from "react-router-dom";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import {
   ShieldCheck,
   Clock,
@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { CryptoProvider } from "./context/CryptoContext";
+import api from "./lib/api";
 import Layout from "./components/Layout";
 import AuthCallback from "./components/AuthCallback";
 import Home from "./pages/Home";
@@ -33,6 +34,9 @@ import Admin from "./pages/Admin";
 
 const REF_STORAGE_KEY = "aurax_pending_ref_code";
 const THEME_STORAGE_KEY = "aurax_theme_mode";
+const LAST_ACTIVE_STORAGE_KEY = "aurax_last_active_ts";
+const SESSION_INACTIVITY_MS = 7 * 24 * 60 * 60 * 1000; // 7 full days
+const SESSION_PING_THROTTLE_MS = 5 * 60 * 1000; // 5 minutes
 
 const API_BASE = String(
   process.env.REACT_APP_BACKEND_URL || process.env.REACT_APP_API_URL || ""
@@ -148,7 +152,6 @@ function KycGate({ section = "wallet", children }) {
     );
   }
 
-  // Guests on public routes (/spot, /futures) can view or will be prompted to login
   if (!user) return children;
 
   const kycStatus = getEffectiveKycStatus(user);
@@ -177,7 +180,6 @@ function KycGate({ section = "wallet", children }) {
       data-testid={`kyc-gate-${section}`}
     >
       <div className="w-full max-w-[460px] rounded-3xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-6 space-y-5 text-center shadow-2xl">
-        {/* Icon Cluster */}
         <div className="relative mx-auto w-20 h-20 rounded-full bg-[#F5B900]/12 border-2 border-[#F5B900]/40 flex items-center justify-center shadow-[0_0_36px_rgba(245,185,0,0.16)]">
           {isPending ? (
             <Clock size={36} className="text-[#F5B900] animate-pulse" />
@@ -191,7 +193,6 @@ function KycGate({ section = "wallet", children }) {
           </span>
         </div>
 
-        {/* Status Pill */}
         <div className="flex justify-center">
           <span
             className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-extrabold border ${
@@ -221,7 +222,6 @@ function KycGate({ section = "wallet", children }) {
           </span>
         </div>
 
-        {/* Heading & Description */}
         <div className="space-y-2">
           <h1 className="text-lg font-black text-[var(--ax-text)] leading-snug">
             {isPending
@@ -249,7 +249,6 @@ function KycGate({ section = "wallet", children }) {
           )}
         </div>
 
-        {/* Quick 3-Step Preview when Unverified */}
         {!isPending && (
           <div className="grid grid-cols-3 gap-2 text-[10.5px] font-bold text-[var(--ax-text2)] pt-1">
             <div className="rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] p-2.5 space-y-1">
@@ -273,7 +272,6 @@ function KycGate({ section = "wallet", children }) {
           </div>
         )}
 
-        {/* Primary Action Buttons */}
         <div className="space-y-2.5 pt-1">
           <button
             type="button"
@@ -315,6 +313,131 @@ function KycGate({ section = "wallet", children }) {
       </div>
     </div>
   );
+}
+
+function SessionPersistenceManager() {
+  const { user, loading, logout, isEn } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const lastPingRef = useRef(0);
+  const handlingExpiryRef = useRef(false);
+
+  const expireAndRedirectToLogin = useCallback(async () => {
+    if (handlingExpiryRef.current) return;
+    handlingExpiryRef.current = true;
+    try {
+      localStorage.removeItem(LAST_ACTIVE_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    try {
+      if (typeof logout === "function") {
+        await logout();
+      }
+    } catch {
+      // ignore logout errors
+    }
+    toast.info(
+      isEn
+        ? "Session expired after 7 days of inactivity. Please sign in again."
+        : "انتهت الجلسة لعدم دخولك للمنصة لمدة أسبوع، يرجى تسجيل الدخول مجدداً"
+    );
+    if (location.pathname !== "/login" && location.pathname !== "/register") {
+      navigate("/login", { replace: true });
+    }
+    window.setTimeout(() => {
+      handlingExpiryRef.current = false;
+    }, 2000);
+  }, [logout, isEn, location.pathname, navigate]);
+
+  const checkAndSlideSession = useCallback(
+    async (forcePing = false) => {
+      if (loading) return;
+      const now = Date.now();
+      let storedLastActive = 0;
+      try {
+        storedLastActive = Number(localStorage.getItem(LAST_ACTIVE_STORAGE_KEY) || 0);
+      } catch {
+        storedLastActive = 0;
+      }
+
+      // Case 1: Logged-in user
+      if (user?.user_id) {
+        if (storedLastActive > 0 && now - storedLastActive >= SESSION_INACTIVITY_MS) {
+          await expireAndRedirectToLogin();
+          return;
+        }
+        try {
+          localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(now));
+        } catch {
+          // ignore storage errors
+        }
+        if (forcePing || now - lastPingRef.current >= SESSION_PING_THROTTLE_MS) {
+          lastPingRef.current = now;
+          try {
+            await api.post("/auth/session/ping");
+          } catch (err) {
+            if (err?.response?.status === 401) {
+              await expireAndRedirectToLogin();
+            }
+          }
+        }
+        return;
+      }
+
+      // Case 2: User returned after >= 7 days and server already rejected token with 401 on boot
+      if (storedLastActive > 0) {
+        if (now - storedLastActive >= SESSION_INACTIVITY_MS) {
+          await expireAndRedirectToLogin();
+        } else {
+          // User logged out manually within < 7 days — clean timestamp silently
+          try {
+            localStorage.removeItem(LAST_ACTIVE_STORAGE_KEY);
+          } catch {
+            // ignore storage errors
+          }
+        }
+      }
+    },
+    [loading, user?.user_id, expireAndRedirectToLogin]
+  );
+
+  useEffect(() => {
+    checkAndSlideSession(false);
+  }, [checkAndSlideSession, location.pathname]);
+
+  useEffect(() => {
+    if (!user?.user_id) return undefined;
+
+    const onReturnToApp = () => {
+      if (document.visibilityState === "hidden") return;
+      checkAndSlideSession(true);
+    };
+    const onUserTouch = () => {
+      checkAndSlideSession(false);
+    };
+
+    document.addEventListener("visibilitychange", onReturnToApp);
+    window.addEventListener("focus", onReturnToApp);
+    window.addEventListener("pointerdown", onUserTouch, { passive: true });
+    window.addEventListener("keydown", onUserTouch, { passive: true });
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") {
+        checkAndSlideSession(false);
+      }
+    }, SESSION_PING_THROTTLE_MS);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onReturnToApp);
+      window.removeEventListener("focus", onReturnToApp);
+      window.removeEventListener("pointerdown", onUserTouch);
+      window.removeEventListener("keydown", onUserTouch);
+      window.clearInterval(intervalId);
+    };
+  }, [user?.user_id, checkAndSlideSession]);
+
+  return null;
 }
 
 function KycRealtimeSync() {
@@ -404,6 +527,7 @@ function AppRoutes() {
   return (
     <>
       <ReferralTracker />
+      <SessionPersistenceManager />
       <KycRealtimeSync />
       <Routes>
         <Route path="/login" element={<Login />} />

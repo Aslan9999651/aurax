@@ -10,7 +10,6 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
-  ArrowUpDown,
   Gift,
   Sparkles,
   X,
@@ -28,6 +27,20 @@ import { useAuth } from "../context/AuthContext";
 function ModalPortal({ children }) {
   if (typeof document === "undefined") return null;
   return createPortal(children, document.body);
+}
+
+/* ============================================================================
+ * EXACT MEXC 3-STATE SORT TRIANGLES (▲ / ▼ — video_1.mp4 00:00..00:20)
+ * ============================================================================ */
+function SortArrows({ active = false, dir = "desc" }) {
+  const upCol = active && dir === "asc" ? "var(--ax-text)" : "#525D70";
+  const downCol = active && dir === "desc" ? "var(--ax-text)" : "#525D70";
+  return (
+    <svg width="8" height="11" viewBox="0 0 8 11" fill="none" className="shrink-0" aria-hidden="true">
+      <path d="M4 0.5L7.4 4.5H0.6L4 0.5Z" fill={upCol} />
+      <path d="M4 10.5L0.6 6.5H7.4L4 10.5Z" fill={downCol} />
+    </svg>
+  );
 }
 
 /* ============================================================================
@@ -166,6 +179,18 @@ const ASSET_COLORS = {
   MAGMA: "#EF4444",
   MONAD: "#8B5CF6",
   TRUMP: "#D97706",
+  "OIL(WTI)": "#0EA5E9",
+  "COPPER(XCU)": "#D97706",
+  MSTR: "#DC2626",
+  FCX: "#2563EB",
+  SOXL: "#1D4ED8",
+  XAUUSD: "#EAB308",
+  XAGUSD: "#94A3B8",
+  XAGAUD: "#64748B",
+  AUDUSD: "#059669",
+  SPI200: "#7C3AED",
+  BTCUSD: "#F7931A",
+  ETHUSD: "#627EEA",
 };
 
 function CoinBadgeIcon({ symbol, image, size = 34 }) {
@@ -206,6 +231,8 @@ const PRIMARY_TABS = [
   { id: "stocks", label: "سهم" },
   { id: "tradfi", label: "TradFi" },
   { id: "preipo", label: "Pre-IPO" },
+  { id: "cfd", label: "CFD" },
+  { id: "fiat", label: "الفيات" },
 ];
 
 const SPOT_FILTERS = [
@@ -220,6 +247,14 @@ const SPOT_FILTERS = [
   { id: "metals", label: "المعادن الثمينة" },
   { id: "dex", label: "توكنات DEX" },
   { id: "launchpad", label: "Launchpad" },
+  { id: "rwa", label: "RWA" },
+  { id: "pow", label: "Proof of Work" },
+  { id: "btc_eco", label: "النظام البيئي BTC" },
+  { id: "zk", label: "ZK" },
+  { id: "ai", label: "الذكاء الاصطناعي" },
+  { id: "desci", label: "DeSci" },
+  { id: "infofi", label: "InfoFi" },
+  { id: "cex", label: "توكن CEX" },
 ];
 
 const FUTURES_FILTERS = [
@@ -232,20 +267,78 @@ const FUTURES_FILTERS = [
   { id: "preipo", label: "Pre-IPO" },
   { id: "main", label: "الرئيسي" },
   { id: "robinhood", label: "النظام البيئي Robinhood" },
+  { id: "semiconductors", label: "أشباه الموصلات" },
+  { id: "gamefi", label: "GameFi" },
+  { id: "nft", label: "NFT" },
+  { id: "storage", label: "التخزين" },
+  { id: "ai_gov", label: "حوكمة AI" },
+  { id: "ai_apps", label: "طبقة تطبيقات الذكاء الاصطناعي" },
+  { id: "stablecoins", label: "العملات الرقمية المستقرة" },
+  { id: "cyber", label: "Cyber Security" },
   { id: "privacy", label: "خصوصية" },
   { id: "crude_oil", label: "Crude Oil" },
 ];
 
-const SPOT_QUOTES = ["USDT", "USDC", "BTC", "ETH", "SAR"];
-const FUTURES_QUOTES = ["USDT-M", "USDC-M", "COIN-M"];
+const SPOT_QUOTES = ["USDT", "USDC", "USD1", "ETH", "BTC", "USDF", "EUR", "USDE", "BRL", "SAR"];
+const FUTURES_QUOTES = ["USDT-M", "USDC-M", "USD1-M", "COIN-M"];
+const FIAT_CURRENCIES = ["ALL", "EUR", "AUD", "TWD", "CAD", "JPY", "AED", "NZD", "SAR", "USD"];
 
 const HOT_SEARCH_TERMS = [
+  { term: "STRK", symbol: "STRK" },
+  { term: "صعود النحاس", symbol: "COPPER(XCU)" },
+  { term: "أسهم أمن ترتفع", symbol: "CRWD" },
   { term: "Palantir قياسي", symbol: "PLTR" },
-  { term: "CYPH", symbol: "CYPH" },
+  { term: "فضة 15% COPPER", symbol: "GOLD(XAU)" },
   { term: "MAGMA", symbol: "MAGMA" },
-  { term: "PANW", symbol: "PANW" },
-  { term: "CRWD", symbol: "CRWD" },
-  { term: "BTC", symbol: "BTC" },
+  { term: "ENJ", symbol: "ENJ" },
+];
+
+const CFD_FILTERS = [
+  { id: "all", label: "الكل" },
+  { id: "crypto", label: "العملات المشفرة" },
+  { id: "indices", label: "مؤشرات الأسهم" },
+  { id: "commodities", label: "السلع" },
+  { id: "forex", label: "الفوركس" },
+  { id: "crude_oil", label: "Crude Oil" },
+];
+
+const CFD_SEED = [
+  { symbol: "XAUUSD", displayPair: "XAUUSD", subLabel: "Gold US Dollar", liveKey: "PAXG", price: 3576.95, change: 1.56, volume: 428000000, cat: "commodities", closed: false },
+  { symbol: "EURUSD", displayPair: "EURUSD", subLabel: "Euro vs US Dollar", price: 1.05408, change: -0.55, volume: 312000000, cat: "forex", closed: false },
+  { symbol: "XAGUSD", displayPair: "XAGUSD", subLabel: "Silver US Dollar", price: 42.209, change: 4.41, volume: 185000000, cat: "commodities", closed: false },
+  { symbol: "NAS100", displayPair: "NAS100", subLabel: "NAS100 Cash", price: 27246.17, change: -1.14, volume: 589000000, cat: "indices", closed: false },
+  { symbol: "AUDUSD", displayPair: "AUDUSD", subLabel: "Australian Dollar vs US Dollar", price: 0.64708, change: -0.06, volume: 142000000, cat: "forex", closed: true },
+  { symbol: "USOIL", displayPair: "USOIL", subLabel: "WTI Crude Oil Cash", price: 80.809, change: 4.46, volume: 218000000, cat: "crude_oil", closed: false },
+  { symbol: "SPI200", displayPair: "SPI200", subLabel: "S&P/ASX 200 Index Cash", price: 6056.25, change: -1.03, volume: 96000000, cat: "indices", closed: true },
+  { symbol: "XAGAUD", displayPair: "XAGAUD", subLabel: "Silver vs Australian Dollar", price: 65.221, change: 4.37, volume: 78000000, cat: "commodities", closed: false },
+  { symbol: "GBPUSD", displayPair: "GBPUSD", subLabel: "British Pound vs US Dollar", price: 1.2684, change: -0.18, volume: 204000000, cat: "forex", closed: false },
+  { symbol: "US30", displayPair: "US30", subLabel: "Dow Jones 30 Cash", price: 49932.52, change: -0.70, volume: 412000000, cat: "indices", closed: false },
+  { symbol: "SPX500", displayPair: "SPX500", subLabel: "S&P 500 Cash", price: 7307.1, change: -0.75, volume: 634000000, cat: "indices", closed: false },
+  { symbol: "BRENT", displayPair: "BRENT", subLabel: "UK Brent Crude Cash", price: 83.42, change: 3.12, volume: 144000000, cat: "crude_oil", closed: false },
+  { symbol: "BTCUSD", displayPair: "BTCUSD", subLabel: "Bitcoin vs US Dollar", liveKey: "BTC", price: 67250.8, change: -0.05, volume: 980000000, cat: "crypto", closed: false },
+  { symbol: "ETHUSD", displayPair: "ETHUSD", subLabel: "Ethereum vs US Dollar", liveKey: "ETH", price: 3480.5, change: -0.14, volume: 540000000, cat: "crypto", closed: false },
+];
+
+const FIAT_OTC_SEED = [
+  { symbol: "TRUMP", fiat: "EUR", fiatSymbol: "€", rateFromUsd: 0.92, baseUsdFallback: 0.7637, change: 0.80, volLabel: "> 0.2M", badge: "صفر رسوم", hot: true, local: false },
+  { symbol: "TRUMP", fiat: "AUD", fiatSymbol: "$A", rateFromUsd: 1.54, baseUsdFallback: 0.7402, change: 0.88, volLabel: "> 0.2M", badge: "صفر رسوم", hot: true, local: false },
+  { symbol: "TRUMP", fiat: "TWD", fiatSymbol: "$NT", rateFromUsd: 32.15, baseUsdFallback: 0.7633, change: 0.82, volLabel: "> 0.2M", badge: "صفر رسوم", hot: false, local: false },
+  { symbol: "TRUMP", fiat: "CAD", fiatSymbol: "$C", rateFromUsd: 1.40, baseUsdFallback: 0.7643, change: 0.94, volLabel: "> 0.2M", badge: "صفر رسوم", hot: false, local: false },
+  { symbol: "TRUMP", fiat: "JPY", fiatSymbol: "¥", rateFromUsd: 158.0, baseUsdFallback: 0.7638, change: 0.81, volLabel: "> 0.2M", badge: "صفر رسوم", hot: true, local: false },
+  { symbol: "TRUMP", fiat: "AED", fiatSymbol: "د.إ", rateFromUsd: 3.6725, baseUsdFallback: 0.7406, change: 1.11, volLabel: "> 0.2M", badge: "صفر رسوم", hot: true, local: true },
+  { symbol: "TRUMP", fiat: "NZD", fiatSymbol: "$", rateFromUsd: 1.82, baseUsdFallback: 0.7637, change: 0.72, volLabel: "> 0.2M", badge: "صفر رسوم", hot: false, local: false },
+  { symbol: "USDT", fiat: "SAR", fiatSymbol: "ر.س", rateFromUsd: 3.75, baseUsdFallback: 1.0, change: 0.01, volLabel: "> 1.8M", badge: "صفر رسوم", hot: true, local: true },
+  { symbol: "BTC", fiat: "SAR", fiatSymbol: "ر.س", rateFromUsd: 3.75, baseUsdFallback: 67250.0, change: -0.05, volLabel: "> 5.4M", badge: "صفر رسوم", hot: true, local: true },
+  { symbol: "ETH", fiat: "SAR", fiatSymbol: "ر.س", rateFromUsd: 3.75, baseUsdFallback: 3480.0, change: -0.14, volLabel: "> 2.9M", badge: "صفر رسوم", hot: true, local: true },
+  { symbol: "USDT", fiat: "EUR", fiatSymbol: "€", rateFromUsd: 0.92, baseUsdFallback: 1.0, change: 0.02, volLabel: "> 3.1M", badge: "صفر رسوم", hot: true, local: false },
+  { symbol: "USDT", fiat: "AED", fiatSymbol: "د.إ", rateFromUsd: 3.6725, baseUsdFallback: 1.0, change: 0.00, volLabel: "> 2.2M", badge: "صفر رسوم", hot: true, local: true },
+];
+
+const FIAT_P2P_OFFERS = [
+  { id: "p2p_1", merchant: "الراجحي إكسبرس", verified: true, completion: "99.8%", orders: 1420, coin: "USDT", fiat: "SAR", price: 3.76, min: 100, max: 50000, method: "تحويل مصرف الراجحي" },
+  { id: "p2p_2", merchant: "الخليج للسيولة", verified: true, completion: "99.4%", orders: 980, coin: "USDT", fiat: "SAR", price: 3.77, min: 200, max: 25000, method: "البنك الأهلي SNB / STC Pay" },
+  { id: "p2p_3", merchant: "دبي كريبتو OTC", verified: true, completion: "99.6%", orders: 2150, coin: "USDT", fiat: "AED", price: 3.68, min: 500, max: 100000, method: "تحويل بنكي إماراتي" },
+  { id: "p2p_4", merchant: "EuroFast Desk", verified: true, completion: "99.1%", orders: 640, coin: "USDT", fiat: "EUR", price: 0.924, min: 50, max: 15000, method: "SEPA Instant" },
 ];
 
 const AI_TICKER_QUESTIONS = [
@@ -540,6 +633,66 @@ const FUTURES_SEED = [
     image: "",
   },
   {
+    symbol: "OIL(WTI)",
+    displayPair: "OIL(WTI)USDT",
+    price: 81.46,
+    change: 1.07,
+    volume: 13672000,
+    badge: "Crude Oil",
+    subLabel: "WTI Crude...",
+    hot: false,
+    tags: ["all", "tradfi", "crude_oil"],
+    image: "",
+  },
+  {
+    symbol: "COPPER(XCU)",
+    displayPair: "COPPER(XCU)USDT",
+    price: 6.025,
+    change: -0.06,
+    volume: 847871,
+    badge: "",
+    subLabel: "النحاس",
+    hot: false,
+    tags: ["all", "tradfi", "metals"],
+    image: "",
+  },
+  {
+    symbol: "MSTR",
+    displayPair: "MSTRUSDT",
+    price: 64.35,
+    change: 0.00,
+    volume: 9814000,
+    badge: "",
+    subLabel: "Strategy",
+    hot: false,
+    tags: ["all", "stocks", "tradfi", "robinhood"],
+    image: "",
+  },
+  {
+    symbol: "FCX",
+    displayPair: "FCXUSDT",
+    price: 56.42,
+    change: 0.01,
+    volume: 133896,
+    badge: "",
+    subLabel: "Freeport...",
+    hot: false,
+    tags: ["all", "stocks", "tradfi"],
+    image: "",
+  },
+  {
+    symbol: "SOXL",
+    displayPair: "SOXLUSDT",
+    price: 33.71,
+    change: 0.00,
+    volume: 4210000,
+    badge: "أشباه الموصلات",
+    subLabel: "Semiconductor 3X",
+    hot: false,
+    tags: ["all", "stocks", "tradfi", "semiconductors"],
+    image: "",
+  },
+  {
     symbol: "MAGMA",
     displayPair: "MAGMAUSDT",
     price: 0.482,
@@ -562,15 +715,17 @@ const GLOBAL_INDICES_SEED = [
 ];
 
 const TRADFI_EXTRAS = [
-  { symbol: "GOLD(XAU)", displayPair: "GOLD(XAU)USDT", liveKey: "PAXG", subLabel: "الذهب الفوري", badge: "200X", price: 3526.79, change: -0.47, volume: 313716000, cat: "metals" },
-  { symbol: "SILVER(XAG)", displayPair: "SILVER(XAG)USDT", subLabel: "الفضة الفورية", badge: "100X", price: 34.82, change: 0.64, volume: 84200000, cat: "metals" },
-  { symbol: "USOIL", displayPair: "USOILUSDT", subLabel: "النفط الخام WTI", badge: "100X", price: 71.84, change: 0.92, volume: 145600000, cat: "energy" },
-  { symbol: "BRENT", displayPair: "BRENTUSDT", subLabel: "خام برنت", badge: "100X", price: 75.42, change: 0.78, volume: 92400000, cat: "energy" },
-  { symbol: "US30", displayPair: "US30USDT", subLabel: "مؤشر داو جونز", badge: "100X", price: 49932.52, change: -0.70, volume: 412000000, cat: "indices" },
-  { symbol: "NAS100", displayPair: "NAS100USDT", subLabel: "مؤشر ناسداك 100", badge: "100X", price: 27436.0, change: -0.79, volume: 589000000, cat: "indices" },
-  { symbol: "SPX500", displayPair: "SPX500USDT", subLabel: "مؤشر S&P 500", badge: "100X", price: 7307.1, change: -0.75, volume: 634000000, cat: "indices" },
-  { symbol: "EURUSD", displayPair: "EUR/USD", subLabel: "اليورو / الدولار", badge: "200X", price: 1.0842, change: 0.14, volume: 215000000, cat: "forex" },
-  { symbol: "GBPUSD", displayPair: "GBP/USD", subLabel: "الجنيه / الدولار", badge: "200X", price: 1.2715, change: -0.09, volume: 168000000, cat: "forex" },
+  { symbol: "GOLD(XAU)", displayPair: "GOLD(XAU)USDT", liveKey: "PAXG", subLabel: "الذهب", badge: "200X", price: 3583.33, change: -0.03, volume: 45092000, cat: "metals" },
+  { symbol: "OIL(WTI)", displayPair: "OIL(WTI)USDT", subLabel: "WTI Crude...", badge: "Crude Oil", price: 81.48, change: 1.10, volume: 13672000, cat: "energy" },
+  { symbol: "COPPER(XCU)", displayPair: "COPPER(XCU)USDT", subLabel: "النحاس", badge: "", price: 6.021, change: -0.16, volume: 847871, cat: "metals" },
+  { symbol: "MSTR", displayPair: "MSTRUSDT", subLabel: "Strategy", badge: "", price: 64.35, change: 0.00, volume: 9814000, cat: "indices" },
+  { symbol: "ANT", displayPair: "ANTUSDT", subLabel: "أنثروبيك", badge: "صفر رسوم", price: 142.54, change: -0.15, volume: 34453000, cat: "indices" },
+  { symbol: "NVDA", displayPair: "NVDAUSDT", subLabel: "NVIDIA", badge: "صفر رسوم", price: 135.59, change: 0.00, volume: 22000000, cat: "indices" },
+  { symbol: "FCX", displayPair: "FCXUSDT", subLabel: "Freeport...", badge: "", price: 56.42, change: 0.01, volume: 133896, cat: "metals" },
+  { symbol: "SOXL", displayPair: "SOXLUSDT", subLabel: "Semiconductor 3X", badge: "", price: 33.71, change: 0.00, volume: 4210000, cat: "indices" },
+  { symbol: "SILVER(XAG)", displayPair: "SILVER(XAG)USDT", subLabel: "الفضة الفورية", badge: "100X", price: 42.209, change: 0.64, volume: 84200000, cat: "metals" },
+  { symbol: "BRENT", displayPair: "BRENTUSDT", subLabel: "خام برنت", badge: "100X", price: 83.42, change: 0.78, volume: 92400000, cat: "energy" },
+  { symbol: "EURUSD", displayPair: "EUR/USD", subLabel: "اليورو / الدولار", badge: "200X", price: 1.05408, change: -0.55, volume: 215000000, cat: "forex" },
 ];
 
 const PREIPO_ITEMS = [
@@ -628,7 +783,15 @@ const FAV_RECOMMENDATIONS = {
 export default function Markets() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { markets = [], sarRate = 3.75, isSar = false } = useCrypto();
+  const {
+    markets = [],
+    marketOverrides,
+    getOverrideInfo,
+    getEffectivePrice,
+    getEffectiveVolume,
+    sarRate = 3.75,
+    isSar = false,
+  } = useCrypto();
   const { isEn } = useAuth();
 
   // Primary & Sub-tab States
@@ -638,18 +801,23 @@ export default function Markets() {
   );
   const [insightsSubTab, setInsightsSubTab] = useState("all_assets"); // "all_assets" | "stocks"
   const [favSubTab, setFavSubTab] = useState("spot"); // "spot" | "futures" | "cfd"
-  const [cryptoSubTab, setCryptoSubTab] = useState("futures"); // "spot" | "futures"
+  const [cryptoSubTab, setCryptoSubTab] = useState("spot"); // "spot" | "futures" (exact video_1.mp4 00:00)
   const [spotFilter, setSpotFilter] = useState("all");
   const [futuresFilter, setFuturesFilter] = useState("all");
   const [tradfiFilter, setTradfiFilter] = useState("all");
+  const [cfdFilter, setCfdFilter] = useState("all");
+  const [fiatSubTab, setFiatSubTab] = useState("otc"); // "otc" | "p2p"
+  const [fiatTagFilter, setFiatTagFilter] = useState("all"); // "all" | "hot" | "local"
+  const [fiatCurrencyFilter, setFiatCurrencyFilter] = useState("ALL");
+  const [fiatPickerOpen, setFiatPickerOpen] = useState(false);
 
-  // Quote currency selectors
+  // Quote currency selectors (Bottom Sheet Modal matching video_1.mp4 00:30 & 00:42)
   const [spotQuote, setSpotQuote] = useState(isSar ? "SAR" : "USDT");
   const [futuresQuote, setFuturesQuote] = useState("USDT-M");
   const [quoteMenuOpen, setQuoteMenuOpen] = useState(false);
 
-  // Sorting state
-  const [sortBy, setSortBy] = useState("volume"); // "name" | "volume" | "price" | "change"
+  // Exact MEXC 3-State Sorting ("default" -> active 1st dir -> active 2nd dir -> "default")
+  const [sortBy, setSortBy] = useState("default"); // "default" | "name" | "volume" | "price" | "change"
   const [sortDir, setSortDir] = useState("desc"); // "asc" | "desc"
 
   // Search & Modals
@@ -714,6 +882,38 @@ export default function Markets() {
     let ws = null;
     let closed = false;
     let reconnectTimer = null;
+
+    const loadRestSnapshot = async () => {
+      for (const base of ["https://data-api.binance.vision/api/v3", "https://api.binance.com/api/v3"]) {
+        try {
+          const res = await fetch(`${base}/ticker/24hr`, { cache: "no-store" });
+          if (!res.ok) continue;
+          const list = await res.json();
+          if (closed || !Array.isArray(list)) return;
+          const map = {};
+          for (let i = 0; i < list.length; i += 1) {
+            const item = list[i];
+            const rawSym = String(item?.symbol || "");
+            if (!rawSym.endsWith("USDT")) continue;
+            const baseSym = rawSym.slice(0, -4);
+            const c = parseFloat(item.lastPrice);
+            const p = parseFloat(item.priceChangePercent);
+            const q = parseFloat(item.quoteVolume);
+            if (!Number.isFinite(c) || c <= 0) continue;
+            map[baseSym] = {
+              price: c,
+              change: Number.isFinite(p) ? p : 0,
+              volume: Number.isFinite(q) ? q : 0,
+            };
+          }
+          setLiveMap((prev) => ({ ...map, ...prev }));
+          return;
+        } catch {
+          /* try fallback */
+        }
+      }
+    };
+    loadRestSnapshot();
 
     const connect = () => {
       if (closed) return;
@@ -811,13 +1011,16 @@ export default function Markets() {
     return m;
   }, [markets]);
 
-  // Unified live price resolver for any asset
+  // Unified live price resolver (real Binance/MEXC stream + super-admin overrides)
   const resolveAssetLive = useCallback(
     (item) => {
-      const lookupKey = item.liveKey || item.symbol;
+      const lookupKey = String(item.liveKey || item.symbol || "").toUpperCase();
       const wsTick = liveMap[lookupKey];
       const bgTick = backendMarketMap[lookupKey];
       const drift = Number(simDrift[item.symbol] || 0);
+      const ov =
+        (marketOverrides?.[lookupKey]?.active ? marketOverrides[lookupKey] : null) ||
+        (getOverrideInfo ? getOverrideInfo(lookupKey) : null);
 
       let price = Number(item.price || 0);
       let change = Number(item.change || 0);
@@ -825,9 +1028,13 @@ export default function Markets() {
       const image = item.image || bgTick?.image || "";
 
       if (wsTick && wsTick.price > 0) {
-        price = wsTick.price;
-        change = wsTick.change;
-        if (wsTick.volume > 0) volume = wsTick.volume;
+        price = ov ? getEffectivePrice(lookupKey, wsTick.price) : wsTick.price;
+        change = ov
+          ? Number((wsTick.change + (Number(ov.mult || 1) - 1) * 100).toFixed(2))
+          : wsTick.change;
+        if (wsTick.volume > 0) {
+          volume = ov ? getEffectiveVolume(lookupKey, wsTick.volume) : wsTick.volume;
+        }
       } else if (bgTick && bgTick.price > 0) {
         price = bgTick.price;
         change = bgTick.change;
@@ -839,10 +1046,10 @@ export default function Markets() {
 
       return { ...item, price, change, volume, image };
     },
-    [liveMap, backendMarketMap, simDrift]
+    [liveMap, backendMarketMap, simDrift, marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume]
   );
 
-  // Merged Spot list (seed + extra live backend coins)
+  // Merged Spot list (curated MEXC top + backend coins + 140+ live Binance pairs for full scrolling!)
   const allSpotRows = useMemo(() => {
     const seen = new Set();
     const out = SPOT_SEED.map((s) => {
@@ -865,8 +1072,38 @@ export default function Markets() {
         })
       );
     });
+    const extraLive = Object.entries(liveMap)
+      .filter(([sym, v]) => sym && !seen.has(sym) && sym !== "USDT" && sym !== "USDC" && sym !== "FDUSD" && v.price > 0)
+      .sort((a, b) => Number(b[1].volume || 0) - Number(a[1].volume || 0))
+      .slice(0, 140);
+    extraLive.forEach(([sym, v]) => {
+      seen.add(sym);
+      const extraTags = ["all"];
+      if (v.volume > 15_000_000) extraTags.push("main");
+      if (["FET", "RNDR", "RENDER", "TAO", "WLD", "NEAR", "ICP", "GRT", "ARKM", "AGIX"].includes(sym)) extraTags.push("ai");
+      if (["ZK", "STRK", "MANTA", "IMX", "LRC", "MINA"].includes(sym)) extraTags.push("zk");
+      if (["ONDO", "OM", "PENDLE", "MKR", "LINK", "POLYX", "TRU"].includes(sym)) extraTags.push("rwa");
+      if (["BTC", "LTC", "DOGE", "BCH", "ETC", "KAS", "ZEC", "RVN", "DASH", "FLUX"].includes(sym)) extraTags.push("pow");
+      if (["ORDI", "SATS", "STX", "RUNE", "CKB", "BB"].includes(sym)) extraTags.push("btc_eco");
+      if (["PEPE", "DOGE", "SHIB", "WIF", "FLOKI", "BONK", "MEME", "BOME", "NEIRO", "PNUT", "TURBO"].includes(sym)) extraTags.push("meme");
+      if (["UNI", "CAKE", "DYDX", "ORCA", "RAY", "JUP", "CRV", "SUSHI", "1INCH", "GMX", "SNX"].includes(sym)) extraTags.push("dex");
+      if (["BNB", "OKB", "MX", "KCS", "GT", "CRO"].includes(sym)) extraTags.push("cex");
+      if (["BIO", "TRAC", "VITA", "RIF"].includes(sym)) extraTags.push("desci");
+      if (["KAITO", "ARKM", "COOKIE", "CGPT"].includes(sym)) extraTags.push("infofi");
+      out.push(
+        resolveAssetLive({
+          symbol: sym,
+          name: sym,
+          price: v.price,
+          change: v.change,
+          volume: v.volume,
+          tags: extraTags,
+          image: "",
+        })
+      );
+    });
     return out;
-  }, [markets, resolveAssetLive]);
+  }, [markets, liveMap, resolveAssetLive]);
 
   // Merged Futures list
   const allFuturesRows = useMemo(() => {
@@ -875,7 +1112,7 @@ export default function Markets() {
       seen.add(f.symbol);
       return resolveAssetLive(f);
     });
-    (markets || []).slice(0, 24).forEach((m) => {
+    (markets || []).slice(0, 40).forEach((m) => {
       const sym = String(m.symbol || "").toUpperCase();
       if (!sym || sym === "USDT" || sym === "USDC" || seen.has(sym)) return;
       seen.add(sym);
@@ -897,14 +1134,32 @@ export default function Markets() {
     return out;
   }, [markets, resolveAssetLive]);
 
-  // Live Global Indices & TradFi & Pre-IPO & Stocks lists
+  // Live Global Indices, TradFi, Pre-IPO, Stocks, CFD & Fiat OTC lists
   const liveIndices = useMemo(() => GLOBAL_INDICES_SEED.map(resolveAssetLive), [resolveAssetLive]);
   const liveTradfiRows = useMemo(() => TRADFI_EXTRAS.map(resolveAssetLive), [resolveAssetLive]);
   const livePreIpoRows = useMemo(() => PREIPO_ITEMS.map(resolveAssetLive), [resolveAssetLive]);
+  const liveCfdRows = useMemo(() => CFD_SEED.map(resolveAssetLive), [resolveAssetLive]);
   const liveStocksRows = useMemo(
     () => allFuturesRows.filter((r) => (r.tags || []).includes("stocks")),
     [allFuturesRows]
   );
+
+  const liveFiatOtcRows = useMemo(() => {
+    return FIAT_OTC_SEED.map((item) => {
+      const liveBase = item.symbol === "USDT"
+        ? { price: 1, change: item.change }
+        : resolveAssetLive({ symbol: item.symbol, price: item.baseUsdFallback, change: item.change, volume: 250000 });
+      const baseUsd = liveBase.price > 0 ? liveBase.price : item.baseUsdFallback;
+      const converted = baseUsd * item.rateFromUsd;
+      return {
+        ...item,
+        displayPair: `${item.symbol}/${item.fiat}`,
+        price: converted,
+        change: item.symbol === "USDT" ? item.change : liveBase.change,
+        volume: 250000,
+      };
+    });
+  }, [resolveAssetLive]);
 
   // Save favorites helper
   const persistFavorites = useCallback((nextObj) => {
@@ -938,18 +1193,24 @@ export default function Markets() {
     toast.success(`تمت إضافة ${selected.length} أزواج إلى المفضلة`);
   };
 
-  // Sorting helper
+  // Exact MEXC 3-state sort cycle (tap 1 -> desc/asc, tap 2 -> opposite, tap 3 -> default order!)
   const handleCycleSort = (field) => {
-    if (sortBy === field) {
-      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
-    } else {
+    const firstDir = field === "name" ? "asc" : "desc";
+    const secondDir = firstDir === "asc" ? "desc" : "asc";
+    if (sortBy !== field) {
       setSortBy(field);
+      setSortDir(firstDir);
+    } else if (sortDir === firstDir) {
+      setSortDir(secondDir);
+    } else {
+      setSortBy("default");
       setSortDir("desc");
     }
   };
 
   const sortRows = useCallback(
     (rows) => {
+      if (sortBy === "default") return rows;
       const copy = [...rows];
       copy.sort((a, b) => {
         if (sortBy === "name") {
@@ -966,7 +1227,7 @@ export default function Markets() {
     [sortBy, sortDir]
   );
 
-  // Convert display price for Spot quote (USDT/USDC/BTC/ETH/SAR)
+  // Convert display price for all MEXC Spot quotes (USDT/USDC/USD1/ETH/BTC/USDF/EUR/USDE/BRL/SAR)
   const btcLivePrice = useMemo(() => {
     const b = allSpotRows.find((r) => r.symbol === "BTC");
     return b && b.price > 0 ? b.price : 67250;
@@ -981,6 +1242,8 @@ export default function Markets() {
     (usdPrice) => {
       if (spotQuote === "BTC") return usdPrice / btcLivePrice;
       if (spotQuote === "ETH") return usdPrice / ethLivePrice;
+      if (spotQuote === "EUR") return usdPrice * 0.92;
+      if (spotQuote === "BRL") return usdPrice * 5.75;
       if (spotQuote === "SAR") return usdPrice * Number(sarRate || 3.75);
       return usdPrice;
     },
@@ -1012,6 +1275,22 @@ export default function Markets() {
     return sortRows(list);
   }, [liveTradfiRows, tradfiFilter, sortRows]);
 
+  const displayedCfdRows = useMemo(() => {
+    const list =
+      cfdFilter === "all"
+        ? liveCfdRows
+        : liveCfdRows.filter((r) => r.cat === cfdFilter);
+    return sortRows(list);
+  }, [liveCfdRows, cfdFilter, sortRows]);
+
+  const displayedFiatOtcRows = useMemo(() => {
+    let list = liveFiatOtcRows;
+    if (fiatTagFilter === "hot") list = list.filter((r) => r.hot);
+    else if (fiatTagFilter === "local") list = list.filter((r) => r.local);
+    if (fiatCurrencyFilter !== "ALL") list = list.filter((r) => r.fiat === fiatCurrencyFilter);
+    return sortRows(list);
+  }, [liveFiatOtcRows, fiatTagFilter, fiatCurrencyFilter, sortRows]);
+
   // Global Search Results across Spot + Futures + TradFi + Pre-IPO
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1032,9 +1311,18 @@ export default function Markets() {
       .slice(0, 30);
   }, [searchQuery, allFuturesRows, allSpotRows, liveTradfiRows]);
 
-  // Trade navigation helper
+  // Trade navigation helper (persists chosen symbol for Spot & Futures)
   const openTrade = (symbol, marketType = "futures") => {
     const clean = String(symbol || "BTC").replace(/\(.*\)/, "").trim().toUpperCase();
+    try {
+      if (marketType === "spot") {
+        localStorage.setItem("aurax_spot_last_symbol", clean);
+      } else {
+        localStorage.setItem("aurax_futures_last_symbol", clean);
+      }
+    } catch {
+      /* ignore */
+    }
     if (marketType === "spot") {
       navigate(`/spot?symbol=${encodeURIComponent(clean)}`);
     } else {
@@ -1159,7 +1447,18 @@ export default function Markets() {
 
   const renderFuturesRow = (row, idx, showRemove = false, favBucket = "futures") => {
     const isUp = row.change >= 0;
-    const pairTitle = row.displayPair || `${row.symbol}USDT`;
+    const qSuffix =
+      futuresQuote === "USDC-M"
+        ? "USDC"
+        : futuresQuote === "USD1-M"
+        ? "USD1"
+        : futuresQuote === "COIN-M"
+        ? "USD"
+        : "USDT";
+    const pairTitle =
+      futuresQuote === "USDT-M"
+        ? row.displayPair || `${row.symbol}USDT`
+        : `${row.symbol}${qSuffix}`;
     return (
       <div
         key={`fut_${row.symbol}_${idx}`}
@@ -1849,29 +2148,40 @@ export default function Markets() {
               /* POPULATED FAVORITES TABLE */
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-[11.5px] font-bold text-[var(--ax-text3)] py-1 px-1">
-                  <button
-                    type="button"
-                    onClick={() => handleCycleSort(sortBy === "volume" ? "name" : "volume")}
-                    className="inline-flex items-center gap-1 hover:text-[var(--ax-text)]"
-                  >
-                    <span>زوج / الحجم</span>
-                    <ArrowUpDown size={11} />
-                  </button>
+                  <div className="flex items-center gap-1.5 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => handleCycleSort("name")}
+                      className={`inline-flex items-center gap-1 ${sortBy === "name" ? "text-[var(--ax-text)]" : ""}`}
+                    >
+                      <span>زوج</span>
+                      <SortArrows active={sortBy === "name"} dir={sortDir} />
+                    </button>
+                    <span>/</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCycleSort("volume")}
+                      className={`inline-flex items-center gap-1 ${sortBy === "volume" ? "text-[var(--ax-text)]" : ""}`}
+                    >
+                      <span>الحجم</span>
+                      <SortArrows active={sortBy === "volume"} dir={sortDir} />
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => handleCycleSort("price")}
-                    className="inline-flex items-center gap-1 hover:text-[var(--ax-text)]"
+                    className={`inline-flex items-center gap-1 min-w-[88px] justify-end ${sortBy === "price" ? "text-[var(--ax-text)]" : ""}`}
                   >
                     <span>آخر سعر</span>
-                    <ArrowUpDown size={11} />
+                    <SortArrows active={sortBy === "price"} dir={sortDir} />
                   </button>
                   <button
                     type="button"
                     onClick={() => handleCycleSort("change")}
-                    className="inline-flex items-center gap-1 hover:text-[var(--ax-text)]"
+                    className={`inline-flex items-center gap-1 min-w-[80px] justify-end ${sortBy === "change" ? "text-[var(--ax-text)]" : ""}`}
                   >
-                    <span>تغيير</span>
-                    <ArrowUpDown size={11} />
+                    <span>تغيير %</span>
+                    <SortArrows active={sortBy === "change"} dir={sortDir} />
                   </button>
                 </div>
 
@@ -1965,90 +2275,70 @@ export default function Markets() {
                 })}
               </div>
 
-              {/* Quote Dropdown Trigger (USDT ▾ / USDT-M ▾) */}
-              <div className="relative shrink-0 pr-1 border-r border-[var(--ax-border)]">
+              {/* Quote Bottom Sheet Trigger (USDT ▾ / USDT-M ▾ — Exact 00:30 & 00:42) */}
+              <div className="shrink-0 pr-1.5 border-r border-[var(--ax-border)]">
                 <button
                   type="button"
-                  onClick={() => setQuoteMenuOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs font-extrabold mono text-[var(--ax-text)] py-1 px-1.5"
+                  onClick={() => setQuoteMenuOpen(true)}
+                  data-testid="markets-quote-btn"
+                  className="inline-flex items-center gap-1 text-xs font-extrabold mono text-[var(--ax-text)] py-1 px-1.5 hover:text-[var(--ax-amber)] transition"
                 >
                   <span>{cryptoSubTab === "spot" ? spotQuote : futuresQuote}</span>
                   <ChevronDown size={13} />
                 </button>
-
-                {quoteMenuOpen && (
-                  <div className="absolute left-0 top-full mt-1.5 w-28 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] shadow-xl py-1 z-40">
-                    {(cryptoSubTab === "spot" ? SPOT_QUOTES : FUTURES_QUOTES).map((q) => {
-                      const active = (cryptoSubTab === "spot" ? spotQuote : futuresQuote) === q;
-                      return (
-                        <button
-                          key={q}
-                          type="button"
-                          onClick={() => {
-                            if (cryptoSubTab === "spot") setSpotQuote(q);
-                            else setFuturesQuote(q);
-                            setQuoteMenuOpen(false);
-                          }}
-                          className={`w-full px-3 py-2 text-xs mono font-bold flex items-center justify-between hover:bg-[var(--ax-s2)] ${
-                            active ? "text-[var(--ax-amber)]" : "text-[var(--ax-text)]"
-                          }`}
-                        >
-                          <span>{q}</span>
-                          {active && <Check size={12} />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             </div>
 
-            {/* Sortable Table Header */}
+            {/* Exact MEXC 3-State Sortable Table Header (زوج ▲▼ / الحجم ▲▼ | آخر سعر ▲▼ | تغيير % ▲▼) */}
             <div className="flex items-center justify-between text-[11.5px] font-bold text-[var(--ax-text3)] pt-1 pb-0.5 px-1">
               <div className="flex items-center gap-1.5 flex-1">
                 <button
                   type="button"
                   onClick={() => handleCycleSort("name")}
-                  className={`inline-flex items-center gap-0.5 ${
-                    sortBy === "name" ? "text-[var(--ax-text)]" : ""
+                  data-testid="sort-btn-name"
+                  className={`inline-flex items-center gap-1 py-0.5 transition ${
+                    sortBy === "name" ? "text-[var(--ax-text)]" : "hover:text-[var(--ax-text2)]"
                   }`}
                 >
                   <span>زوج</span>
-                  <ArrowUpDown size={11} />
+                  <SortArrows active={sortBy === "name"} dir={sortDir} />
                 </button>
                 <span>/</span>
                 <button
                   type="button"
                   onClick={() => handleCycleSort("volume")}
-                  className={`inline-flex items-center gap-0.5 ${
-                    sortBy === "volume" ? "text-[var(--ax-text)]" : ""
+                  data-testid="sort-btn-volume"
+                  className={`inline-flex items-center gap-1 py-0.5 transition ${
+                    sortBy === "volume" ? "text-[var(--ax-text)]" : "hover:text-[var(--ax-text2)]"
                   }`}
                 >
                   <span>الحجم</span>
-                  <ArrowUpDown size={11} />
+                  <SortArrows active={sortBy === "volume"} dir={sortDir} />
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={() => handleCycleSort("price")}
-                className={`inline-flex items-center gap-1 min-w-[88px] justify-end ${
-                  sortBy === "price" ? "text-[var(--ax-text)]" : ""
+                data-testid="sort-btn-price"
+                className={`inline-flex items-center gap-1 min-w-[88px] justify-end py-0.5 transition ${
+                  sortBy === "price" ? "text-[var(--ax-text)]" : "hover:text-[var(--ax-text2)]"
                 }`}
               >
                 <span>آخر سعر</span>
-                <ArrowUpDown size={11} />
+                <SortArrows active={sortBy === "price"} dir={sortDir} />
               </button>
 
               <button
                 type="button"
                 onClick={() => handleCycleSort("change")}
-                className={`inline-flex items-center gap-1 min-w-[80px] justify-end ${
-                  sortBy === "change" ? "text-[var(--ax-text)]" : ""
+                data-testid="sort-btn-change"
+                className={`inline-flex items-center gap-1 min-w-[80px] justify-end py-0.5 transition ${
+                  sortBy === "change" ? "text-[var(--ax-text)]" : "hover:text-[var(--ax-text2)]"
                 }`}
               >
-                <span>تغيير</span>
-                <ArrowUpDown size={11} />
+                <span>تغيير %</span>
+                <SortArrows active={sortBy === "change"} dir={sortDir} />
               </button>
             </div>
 
@@ -2081,17 +2371,24 @@ export default function Markets() {
             </div>
 
             <div className="flex items-center justify-between text-[11.5px] font-bold text-[var(--ax-text3)] px-1">
-              <button type="button" onClick={() => handleCycleSort("volume")} className="inline-flex items-center gap-1">
-                <span>السهم / الحجم</span>
-                <ArrowUpDown size={11} />
-              </button>
-              <button type="button" onClick={() => handleCycleSort("price")} className="inline-flex items-center gap-1">
+              <div className="flex items-center gap-1.5 flex-1">
+                <button type="button" onClick={() => handleCycleSort("name")} className={`inline-flex items-center gap-1 ${sortBy === "name" ? "text-[var(--ax-text)]" : ""}`}>
+                  <span>زوج</span>
+                  <SortArrows active={sortBy === "name"} dir={sortDir} />
+                </button>
+                <span>/</span>
+                <button type="button" onClick={() => handleCycleSort("volume")} className={`inline-flex items-center gap-1 ${sortBy === "volume" ? "text-[var(--ax-text)]" : ""}`}>
+                  <span>الحجم</span>
+                  <SortArrows active={sortBy === "volume"} dir={sortDir} />
+                </button>
+              </div>
+              <button type="button" onClick={() => handleCycleSort("price")} className={`inline-flex items-center gap-1 min-w-[88px] justify-end ${sortBy === "price" ? "text-[var(--ax-text)]" : ""}`}>
                 <span>آخر سعر</span>
-                <ArrowUpDown size={11} />
+                <SortArrows active={sortBy === "price"} dir={sortDir} />
               </button>
-              <button type="button" onClick={() => handleCycleSort("change")} className="inline-flex items-center gap-1">
-                <span>تغيير</span>
-                <ArrowUpDown size={11} />
+              <button type="button" onClick={() => handleCycleSort("change")} className={`inline-flex items-center gap-1 min-w-[80px] justify-end ${sortBy === "change" ? "text-[var(--ax-text)]" : ""}`}>
+                <span>تغيير %</span>
+                <SortArrows active={sortBy === "change"} dir={sortDir} />
               </button>
             </div>
 
@@ -2132,6 +2429,28 @@ export default function Markets() {
               })}
             </div>
 
+            <div className="flex items-center justify-between text-[11.5px] font-bold text-[var(--ax-text3)] px-1">
+              <div className="flex items-center gap-1.5 flex-1">
+                <button type="button" onClick={() => handleCycleSort("name")} className={`inline-flex items-center gap-1 ${sortBy === "name" ? "text-[var(--ax-text)]" : ""}`}>
+                  <span>زوج</span>
+                  <SortArrows active={sortBy === "name"} dir={sortDir} />
+                </button>
+                <span>/</span>
+                <button type="button" onClick={() => handleCycleSort("volume")} className={`inline-flex items-center gap-1 ${sortBy === "volume" ? "text-[var(--ax-text)]" : ""}`}>
+                  <span>الحجم</span>
+                  <SortArrows active={sortBy === "volume"} dir={sortDir} />
+                </button>
+              </div>
+              <button type="button" onClick={() => handleCycleSort("price")} className={`inline-flex items-center gap-1 min-w-[88px] justify-end ${sortBy === "price" ? "text-[var(--ax-text)]" : ""}`}>
+                <span>آخر سعر</span>
+                <SortArrows active={sortBy === "price"} dir={sortDir} />
+              </button>
+              <button type="button" onClick={() => handleCycleSort("change")} className={`inline-flex items-center gap-1 min-w-[80px] justify-end ${sortBy === "change" ? "text-[var(--ax-text)]" : ""}`}>
+                <span>تغيير %</span>
+                <SortArrows active={sortBy === "change"} dir={sortDir} />
+              </button>
+            </div>
+
             <div className="divide-y divide-[var(--ax-border)]/35">
               {displayedTradfiRows.map((row, i) => renderFuturesRow(row, i))}
             </div>
@@ -2157,9 +2476,320 @@ export default function Markets() {
               </p>
             </div>
 
+            <div className="flex items-center justify-between text-[11.5px] font-bold text-[var(--ax-text3)] px-1">
+              <div className="flex items-center gap-1.5 flex-1">
+                <button type="button" onClick={() => handleCycleSort("name")} className={`inline-flex items-center gap-1 ${sortBy === "name" ? "text-[var(--ax-text)]" : ""}`}>
+                  <span>زوج</span>
+                  <SortArrows active={sortBy === "name"} dir={sortDir} />
+                </button>
+                <span>/</span>
+                <button type="button" onClick={() => handleCycleSort("volume")} className={`inline-flex items-center gap-1 ${sortBy === "volume" ? "text-[var(--ax-text)]" : ""}`}>
+                  <span>الحجم</span>
+                  <SortArrows active={sortBy === "volume"} dir={sortDir} />
+                </button>
+              </div>
+              <button type="button" onClick={() => handleCycleSort("price")} className={`inline-flex items-center gap-1 min-w-[88px] justify-end ${sortBy === "price" ? "text-[var(--ax-text)]" : ""}`}>
+                <span>آخر سعر</span>
+                <SortArrows active={sortBy === "price"} dir={sortDir} />
+              </button>
+              <button type="button" onClick={() => handleCycleSort("change")} className={`inline-flex items-center gap-1 min-w-[80px] justify-end ${sortBy === "change" ? "text-[var(--ax-text)]" : ""}`}>
+                <span>تغيير %</span>
+                <SortArrows active={sortBy === "change"} dir={sortDir} />
+              </button>
+            </div>
+
             <div className="divide-y divide-[var(--ax-border)]/35">
               {sortRows(livePreIpoRows).map((row, i) => renderFuturesRow(row, i))}
             </div>
+          </div>
+        )}
+
+        {/* ==================================================================== */}
+        {/* TAB 7: CFD (EXACT video_1.mp4 00:54)                                 */}
+        {/* ==================================================================== */}
+        {primaryTab === "cfd" && (
+          <div className="space-y-2.5 pt-1" data-testid="markets-cfd-view">
+            {/* CFD Category Chips */}
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+              {CFD_FILTERS.map((chip) => {
+                const active = cfdFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setCfdFilter(chip.id)}
+                    className={`shrink-0 px-3 py-1 rounded-full text-xs font-bold transition ${
+                      active
+                        ? "bg-[var(--ax-s2)] text-[var(--ax-text)] border border-[var(--ax-border)]"
+                        : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* CFD Sort Header */}
+            <div className="flex items-center justify-between text-[11.5px] font-bold text-[var(--ax-text3)] px-1">
+              <button type="button" onClick={() => handleCycleSort("name")} className={`inline-flex items-center gap-1 flex-1 ${sortBy === "name" ? "text-[var(--ax-text)]" : ""}`}>
+                <span>زوج</span>
+                <SortArrows active={sortBy === "name"} dir={sortDir} />
+              </button>
+              <button type="button" onClick={() => handleCycleSort("price")} className={`inline-flex items-center gap-1 min-w-[88px] justify-end ${sortBy === "price" ? "text-[var(--ax-text)]" : ""}`}>
+                <span>آخر سعر</span>
+                <SortArrows active={sortBy === "price"} dir={sortDir} />
+              </button>
+              <button type="button" onClick={() => handleCycleSort("change")} className={`inline-flex items-center gap-1 min-w-[80px] justify-end ${sortBy === "change" ? "text-[var(--ax-text)]" : ""}`}>
+                <span>تغيير %</span>
+                <SortArrows active={sortBy === "change"} dir={sortDir} />
+              </button>
+            </div>
+
+            {/* CFD Rows */}
+            <div className="divide-y divide-[var(--ax-border)]/35">
+              {displayedCfdRows.map((row) => {
+                const isUp = row.change >= 0;
+                return (
+                  <div
+                    key={row.symbol}
+                    onClick={() => openTrade(row.symbol, "futures")}
+                    className="w-full py-3 flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--ax-s1)]/70 transition rounded-xl px-1"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <CoinBadgeIcon symbol={row.symbol} size={34} />
+                      <div className="min-w-0 flex-1">
+                        <div dir="ltr" className="font-heading text-[15px] font-extrabold text-[var(--ax-text)] text-right truncate">
+                          {row.displayPair}
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="text-[11px] text-[var(--ax-text3)] truncate">{row.subLabel}</span>
+                          {row.closed && (
+                            <span className="px-1.5 py-[1px] rounded bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[9.5px] font-bold text-[var(--ax-text3)] shrink-0">
+                              مغلق
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-left shrink-0 min-w-[88px]" dir="ltr">
+                      <div className="font-heading text-[15px] font-extrabold mono text-[var(--ax-text)]">
+                        {fmtMexcPrice(row.price)}
+                      </div>
+                    </div>
+
+                    <div className="shrink-0">
+                      <span
+                        dir="ltr"
+                        style={{
+                          backgroundColor: isUp ? "var(--ax-green, #16C784)" : "var(--ax-red, #F6465D)",
+                        }}
+                        className="inline-flex items-center justify-center min-w-[80px] h-[34px] px-2.5 rounded-lg text-white font-heading font-extrabold text-[13px] mono shadow-sm"
+                      >
+                        {isUp ? "+" : ""}
+                        {row.change.toFixed(2)}%
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ==================================================================== */}
+        {/* TAB 8: الفيات (FIAT — OTC & P2P — EXACT video_1.mp4 00:56..00:58)     */}
+        {/* ==================================================================== */}
+        {primaryTab === "fiat" && (
+          <div className="space-y-2.5" data-testid="markets-fiat-view">
+            {/* Sub-tabs: OTC | P2P */}
+            <div className="flex items-center gap-6 border-b border-[var(--ax-border)]">
+              {[
+                { id: "otc", label: "OTC" },
+                { id: "p2p", label: "P2P" },
+              ].map((st) => {
+                const active = fiatSubTab === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setFiatSubTab(st.id)}
+                    className={`relative pb-2.5 text-sm font-bold transition ${
+                      active ? "text-[var(--ax-text)]" : "text-[var(--ax-text3)]"
+                    }`}
+                  >
+                    {st.label}
+                    {active && (
+                      <span className="absolute bottom-0 inset-x-0 h-[2px] rounded-full bg-[var(--ax-text)]" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {fiatSubTab === "otc" ? (
+              <div className="space-y-2.5">
+                {/* OTC Sub-filter Pills + Currency Dropdown (الكل ▾) */}
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-1">
+                    {[
+                      { id: "all", label: "الكل" },
+                      { id: "hot", label: "رائج" },
+                      { id: "local", label: "محلي" },
+                    ].map((chip) => {
+                      const active = fiatTagFilter === chip.id;
+                      return (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          onClick={() => setFiatTagFilter(chip.id)}
+                          className={`shrink-0 px-3 py-1 rounded-full text-xs font-bold transition ${
+                            active
+                              ? "bg-[var(--ax-s2)] text-[var(--ax-text)] border border-[var(--ax-border)]"
+                              : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
+                          }`}
+                        >
+                          {chip.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setFiatPickerOpen(true)}
+                    className="shrink-0 inline-flex items-center gap-1 text-xs font-extrabold mono text-[var(--ax-text)] py-1 px-2 border-r border-[var(--ax-border)]"
+                  >
+                    <span>{fiatCurrencyFilter === "ALL" ? "الكل" : fiatCurrencyFilter}</span>
+                    <ChevronDown size={13} />
+                  </button>
+                </div>
+
+                {/* OTC Sort Header */}
+                <div className="flex items-center justify-between text-[11.5px] font-bold text-[var(--ax-text3)] px-1">
+                  <div className="flex items-center gap-1.5 flex-1">
+                    <button type="button" onClick={() => handleCycleSort("name")} className={`inline-flex items-center gap-1 ${sortBy === "name" ? "text-[var(--ax-text)]" : ""}`}>
+                      <span>زوج</span>
+                      <SortArrows active={sortBy === "name"} dir={sortDir} />
+                    </button>
+                    <span>/</span>
+                    <button type="button" onClick={() => handleCycleSort("volume")} className={`inline-flex items-center gap-1 ${sortBy === "volume" ? "text-[var(--ax-text)]" : ""}`}>
+                      <span>الحجم</span>
+                      <SortArrows active={sortBy === "volume"} dir={sortDir} />
+                    </button>
+                  </div>
+                  <button type="button" onClick={() => handleCycleSort("price")} className={`inline-flex items-center gap-1 min-w-[88px] justify-end ${sortBy === "price" ? "text-[var(--ax-text)]" : ""}`}>
+                    <span>آخر سعر</span>
+                    <SortArrows active={sortBy === "price"} dir={sortDir} />
+                  </button>
+                  <button type="button" onClick={() => handleCycleSort("change")} className={`inline-flex items-center gap-1 min-w-[80px] justify-end ${sortBy === "change" ? "text-[var(--ax-text)]" : ""}`}>
+                    <span>تغيير %</span>
+                    <SortArrows active={sortBy === "change"} dir={sortDir} />
+                  </button>
+                </div>
+
+                {/* OTC Rows */}
+                <div className="divide-y divide-[var(--ax-border)]/35">
+                  {displayedFiatOtcRows.map((row, idx) => {
+                    const isUp = row.change >= 0;
+                    return (
+                      <div
+                        key={`otc_${row.displayPair}_${idx}`}
+                        onClick={() => openTrade(row.symbol, "spot")}
+                        className="w-full py-3 flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--ax-s1)]/70 transition rounded-xl px-1"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <CoinBadgeIcon symbol={row.symbol} size={34} />
+                          <div className="min-w-0">
+                            <div className="flex items-baseline gap-0.5" dir="ltr">
+                              <span className="font-heading text-[15px] font-extrabold text-[var(--ax-text)]">
+                                {row.symbol}
+                              </span>
+                              <span className="text-[11.5px] font-semibold text-[var(--ax-text3)]">
+                                /{row.fiat}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <span dir="ltr" className="text-[11px] mono text-[var(--ax-text3)]">
+                                {row.volLabel}
+                              </span>
+                              <span className="px-1.5 py-[1px] rounded bg-[#1D4ED8]/22 text-[#60A5FA] text-[10px] font-bold">
+                                {row.badge}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-left shrink-0 min-w-[88px]" dir="ltr">
+                          <div className="font-heading text-[15px] font-extrabold mono text-[var(--ax-text)]">
+                            {fmtMexcPrice(row.price)}{row.fiatSymbol}
+                          </div>
+                        </div>
+
+                        <div className="shrink-0">
+                          <span
+                            dir="ltr"
+                            style={{
+                              backgroundColor: isUp ? "var(--ax-green, #16C784)" : "var(--ax-red, #F6465D)",
+                            }}
+                            className="inline-flex items-center justify-center min-w-[80px] h-[34px] px-2.5 rounded-lg text-white font-heading font-extrabold text-[13px] mono shadow-sm"
+                          >
+                            {isUp ? "+" : ""}
+                            {row.change.toFixed(2)}%
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              /* P2P Offers List */
+              <div className="space-y-2.5 pt-1">
+                {FIAT_P2P_OFFERS.map((offer) => (
+                  <div
+                    key={offer.id}
+                    className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-7 h-7 rounded-full bg-[#2563EB]/20 text-[#60A5FA] font-extrabold text-xs flex items-center justify-center shrink-0">
+                          {offer.merchant.slice(0, 1)}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold text-[var(--ax-text)] truncate">{offer.merchant}</div>
+                          <div className="text-[10.5px] text-[var(--ax-text3)]">
+                            {offer.orders} طلب • إتمام {offer.completion}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-[#16C784]/15 text-[#16C784] text-[10px] font-bold shrink-0">
+                        صفر رسوم
+                      </span>
+                    </div>
+
+                    <div className="flex items-end justify-between gap-2 pt-1">
+                      <div className="space-y-0.5">
+                        <div dir="ltr" className="font-heading text-lg font-extrabold mono text-[var(--ax-text)] text-right">
+                          {offer.price} <span className="text-xs font-bold text-[var(--ax-text3)]">{offer.fiat}</span>
+                        </div>
+                        <div className="text-[10.5px] text-[var(--ax-text3)]">
+                          الحدود: {offer.min.toLocaleString()} – {offer.max.toLocaleString()} {offer.fiat} • {offer.method}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigate("/wallet")}
+                        className="px-4 py-1.5 rounded-full bg-[#16C784] text-white text-xs font-extrabold shrink-0"
+                      >
+                        شراء {offer.coin}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -2176,7 +2806,7 @@ export default function Markets() {
                 <Gift size={18} />
               </span>
               <span className="text-xs font-extrabold text-[var(--ax-text)] truncate">
-                تداول العقود الآجلة للأسهم &amp; شارك $5M مكافآت
+                عودة مهرجان القلب TradFi بقيمة $1M
               </span>
             </div>
 
@@ -2185,7 +2815,7 @@ export default function Markets() {
               onClick={() => navigate("/futures")}
               className="shrink-0 px-4 py-1.5 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] font-heading text-xs font-extrabold hover:opacity-90 transition"
             >
-              تداول الآن
+              انضم الآن
             </button>
           </div>
 
@@ -2578,6 +3208,88 @@ export default function Markets() {
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* ====================================================================== */}
+      {/* MODAL 6: EXACT MEXC QUOTE CURRENCY BOTTOM SHEET (video_1.mp4 00:30/42) */}
+      {/* ====================================================================== */}
+      {quoteMenuOpen && (
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-[1060] bg-black/75 flex items-end justify-center"
+            onClick={() => setQuoteMenuOpen(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              dir="rtl"
+              data-testid="markets-quote-bottom-sheet"
+              className="w-full max-w-[580px] rounded-t-3xl bg-[#11151E] border-t border-white/10 px-5 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] max-h-[72vh] overflow-y-auto text-white"
+            >
+              <div className="w-10 h-1 rounded-full bg-white/25 mx-auto mb-3" />
+              <div className="divide-y divide-white/[0.05]">
+                {(cryptoSubTab === "spot" ? SPOT_QUOTES : FUTURES_QUOTES).map((q) => {
+                  const active = (cryptoSubTab === "spot" ? spotQuote : futuresQuote) === q;
+                  return (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => {
+                        if (cryptoSubTab === "spot") setSpotQuote(q);
+                        else setFuturesQuote(q);
+                        setQuoteMenuOpen(false);
+                      }}
+                      className="w-full py-4 flex items-center justify-between text-right hover:bg-white/[0.03] px-1 rounded-xl transition"
+                    >
+                      <span className="font-heading text-[15px] font-extrabold mono text-white">{q}</span>
+                      {active && <Check size={18} className="text-white" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
+      {/* ====================================================================== */}
+      {/* MODAL 7: FIAT CURRENCY BOTTOM SHEET (video_1.mp4 00:56)                */}
+      {/* ====================================================================== */}
+      {fiatPickerOpen && (
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-[1060] bg-black/75 flex items-end justify-center"
+            onClick={() => setFiatPickerOpen(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              dir="rtl"
+              className="w-full max-w-[580px] rounded-t-3xl bg-[#11151E] border-t border-white/10 px-5 pt-3 pb-[calc(24px+env(safe-area-inset-bottom))] max-h-[72vh] overflow-y-auto text-white"
+            >
+              <div className="w-10 h-1 rounded-full bg-white/25 mx-auto mb-3" />
+              <div className="divide-y divide-white/[0.05]">
+                {FIAT_CURRENCIES.map((cur) => {
+                  const active = fiatCurrencyFilter === cur;
+                  return (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() => {
+                        setFiatCurrencyFilter(cur);
+                        setFiatPickerOpen(false);
+                      }}
+                      className="w-full py-4 flex items-center justify-between text-right hover:bg-white/[0.03] px-1 rounded-xl transition"
+                    >
+                      <span className="font-heading text-[15px] font-extrabold mono text-white">
+                        {cur === "ALL" ? "الكل" : cur}
+                      </span>
+                      {active && <Check size={18} className="text-white" />}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>

@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useCrypto, getCoinIconUrl } from "../context/CryptoContext";
+import { useCrypto, getCoinIconUrl, StableCoinIcon } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
 import { toast } from "sonner";
@@ -190,14 +190,7 @@ function TransferCoinIcon({ symbol, image }) {
       </span>
     );
   }
-  if (image) {
-    return <img src={image} alt={sym} className="w-6 h-6 rounded-full shrink-0" />;
-  }
-  return (
-    <span className="w-6 h-6 rounded-full bg-[#F5B900]/20 border border-[#F5B900]/40 text-[#F5B900] flex items-center justify-center text-[9.5px] font-black mono shrink-0">
-      {sym.slice(0, 2)}
-    </span>
-  );
+  return <StableCoinIcon symbol={sym} image={image || ""} size={24} />;
 }
 
 function cleanSymbol(raw) {
@@ -382,43 +375,11 @@ function writeFuturesCache(userId, patch) {
 }
 
 function FuturesCoinLogo({ symbol, image, size = 26 }) {
-  const clean = cleanSymbol(symbol) || "B";
-  const proxyUrl = getCoinIconUrl(clean);
-  const primarySrc = image || proxyUrl;
-  const [stage, setStage] = useState(0);
-
-  useEffect(() => {
-    setStage(0);
-  }, [clean, image]);
-
-  const activeSrc =
-    stage === 0 ? primarySrc : stage === 1 && proxyUrl && proxyUrl !== primarySrc ? proxyUrl : "";
-
-  if (activeSrc) {
-    return (
-      <img
-        src={activeSrc}
-        alt={clean}
-        loading="lazy"
-        decoding="async"
-        onError={() => setStage((s) => (s === 0 && proxyUrl && proxyUrl !== primarySrc ? 1 : 2))}
-        style={{ width: size, height: size }}
-        className="rounded-full object-cover shrink-0 bg-white/5 border border-[var(--ax-border)]"
-      />
-    );
-  }
-  return (
-    <span
-      style={{ width: size, height: size }}
-      className="rounded-full shrink-0 bg-[#2563EB]/25 border border-[#3B82F6]/30 text-[#60A5FA] flex items-center justify-center text-[10px] font-black mono"
-    >
-      {clean.slice(0, 2)}
-    </span>
-  );
+  return <StableCoinIcon symbol={cleanSymbol(symbol) || "B"} image={image} size={size} />;
 }
 
 export default function Futures() {
-  const { markets = [], mexcFutures = [], marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume, preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
+  const { markets = [], mexcFutures = [], marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume, preferredCurrency, sarRate, isSar, convertVal, fmtVal, fmtFiat } = useCrypto();
   const { user, refresh, updateBalances, isEn } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -2351,7 +2312,7 @@ export default function Futures() {
               </div>
             )}
 
-            {/* Center Last & Fair Price */}
+            {/* Center Last & Fair Price + Global Fiat Equivalent */}
             <div className="py-1.5 text-center">
               <div
                 dir="ltr"
@@ -2363,6 +2324,9 @@ export default function Futures() {
               </div>
               <div dir="ltr" className="text-[11px] mono tabular-nums text-[var(--ax-text3)] mt-0.5">
                 {fmtCommaPrice(convertVal(livePrice * 0.99992), markDec)}
+              </div>
+              <div dir="ltr" className="text-[10px] mono tabular-nums text-[var(--ax-text3)]/85 mt-0.5">
+                ≈ {fmtFiat(livePrice)}
               </div>
             </div>
 

@@ -510,7 +510,7 @@ export default function Spot() {
     Object.entries(streamCoins).forEach(([pair, b]) => {
       const prev = map.get(pair);
       const sym = String(b?.symbol || prev?.symbol || pair.replace(/USDT$/, "")).toUpperCase();
-      const ov = getOverrideInfo ? getOverrideInfo(sym) : null;
+      const ov = (marketOverrides?.[sym]?.active ? marketOverrides[sym] : null) || (getOverrideInfo ? getOverrideInfo(sym) : null);
       const rawP = Number(b.live_price || b.current_price || 0);
       const rawV = Number(b.total_volume || prev?.total_volume || 0);
       const effP = ov ? getEffectivePrice(sym, rawP) : rawP;
@@ -635,7 +635,7 @@ export default function Spot() {
       } catch {
         /* fallback to direct Binance */
       }
-      const ov = getOverrideInfo ? getOverrideInfo(symbolUpper) : null;
+      const ov = (marketOverrides?.[symbolUpper]?.active ? marketOverrides[symbolUpper] : null) || (getOverrideInfo ? getOverrideInfo(symbolUpper) : null);
       const mScale = ov && ov.active ? Number(ov.mult || 1) : 1;
       for (const base of MARKET_REST_BASES) {
         try {
@@ -667,7 +667,7 @@ export default function Spot() {
       active = false;
       window.clearInterval(id);
     };
-  }, [miniChartOpen, symbolUpper, miniChartInterval]);
+  }, [miniChartOpen, symbolUpper, miniChartInterval, getOverrideInfo]);
 
   // Sync default limit price when pair changes
   useEffect(() => {

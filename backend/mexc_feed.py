@@ -1168,14 +1168,30 @@ async def _refresh_mexc_web_symbols(client: httpx.AsyncClient) -> Dict[str, dict
             payload = r.json()
             data = payload.get("data") if isinstance(payload, dict) else None
             raw_symbols = None
+            entries = []
             if isinstance(data, dict):
-                raw_symbols = data.get("symbols") or data.get("USDT") or list(data.values())
+                sym_node = data.get("symbols")
+                if isinstance(sym_node, dict):
+                    for v in sym_node.values():
+                        if isinstance(v, list):
+                            entries.extend(v)
+                        elif isinstance(v, dict):
+                            entries.append(v)
+                elif isinstance(sym_node, list):
+                    entries.extend(sym_node)
+                elif isinstance(data.get("USDT"), list):
+                    entries.extend(data["USDT"])
+                else:
+                    for v in data.values():
+                        if isinstance(v, list):
+                            entries.extend(v)
+                        elif isinstance(v, dict):
+                            entries.append(v)
             elif isinstance(data, list):
-                raw_symbols = data
-            if not raw_symbols:
+                entries.extend(data)
+            if not entries:
                 continue
 
-            entries = raw_symbols.values() if isinstance(raw_symbols, dict) else raw_symbols
             meta: Dict[str, dict] = {}
             for item in entries:
                 if not isinstance(item, dict):
@@ -1192,7 +1208,7 @@ async def _refresh_mexc_web_symbols(client: httpx.AsyncClient) -> Dict[str, dict
                     continue
                 if not base:
                     continue
-                ot = int(item.get("ot") or item.get("openTime") or item.get("ct") or 0)
+                ot = int(item.get("ot") or item.get("openTime") or item.get("et") or item.get("ct") or item.get("createTime") or 0)
                 icon_url = _format_mexc_icon(item.get("in") or item.get("icon") or "")
                 meta[base] = {
                     "symbol": base,
@@ -1549,56 +1565,89 @@ async def sync_live_tickers(force: bool = False) -> Dict[str, Any]:
 # ==============================================================================
 # 4. REAL MEXC NEW LISTINGS BUILDER
 # ==============================================================================
+def _is_synthetic_stock_sym(sym: str) -> bool:
+    s = str(sym or "").strip().upper()
+    if not s:
+        return True
+    if s.endswith(("STOCK", "ETF", "3L", "3S", "5L", "5S", "2L", "2S", "UP", "DOWN")):
+        return True
+    if s.startswith(("HK0", "HK1", "HK2", "HK9")):
+        return True
+    return False
+
+
 def _build_live_listings() -> List[dict]:
     mexc_spot = _STATE["spot_tickers"] or _STATE["mexc_spot"] or {}
+    mexc_fut = _STATE["mexc_futures"] or _STATE["raw_mexc_futures"] or {}
     web_meta = _STATE["mexc_web_meta"] or {}
+    fut_meta = _STATE.get("mexc_futures_meta") or {}
 
-    ordered_syms: List[str] = []
+    ordered: List[Tuple[str, dict, str, int]] = []
     seen: Set[str] = set()
+    stables = {"USDT", "USDC", "FDUSD", "USDE", "TUSD", "DAI", "PYUSD", "USD1"}
 
-    def _add(sym: str):
+    def _add(sym: str, listed_ts: int = 0):
         s = str(sym or "").strip().upper()
-        if not s or s in seen or s in ("USDT", "USDC", "FDUSD", "USDE", "TUSD", "DAI"):
+        if not s or s in seen or s in stables or _is_synthetic_stock_sym(s):
             return
-        if s in mexc_spot and float(mexc_spot[s].get("price") or 0) > 0:
+        spot_item = mexc_spot.get(s)
+        fut_item = mexc_fut.get(s)
+        if spot_item and float(spot_item.get("price") or 0) > 0:
             seen.add(s)
-            ordered_syms.append(s)
+            ordered.append((s, spot_item, "spot", listed_ts))
+        elif fut_item and float(fut_item.get("price") or 0) > 0:
+            seen.add(s)
+            ordered.append((s, fut_item, "futures", listed_ts))
 
+    # 1. Brand-new symbols detected live since server boot
     for s in _STATE["live_new_detected"]:
-        _add(s)
+        ts_val = int((web_meta.get(s) or {}).get("openTime") or (fut_meta.get(s) or {}).get("openTime") or 0)
+        _add(s, ts_val)
 
-    if web_meta:
-        dated = [
-            (s, int(m.get("openTime") or 0))
-            for s, m in web_meta.items()
-            if int(m.get("openTime") or 0) > 0 and s in mexc_spot
-        ]
-        dated.sort(key=lambda x: x[1], reverse=True)
-        for s, _ in dated[:12]:
-            _add(s)
+    # 2. Combined real MEXC listing timestamps from Spot web_meta (openTime) + Futures contract/detail (createTime)
+    dated_map: Dict[str, int] = {}
+    for s, m in web_meta.items():
+        ot = int(m.get("openTime") or 0)
+        if ot > 0 and not _is_synthetic_stock_sym(s):
+            dated_map[s] = max(dated_map.get(s, 0), ot)
+    for s, m in fut_meta.items():
+        ot = int(m.get("openTime") or 0)
+        if ot > 0 and not _is_synthetic_stock_sym(s):
+            dated_map[s] = max(dated_map.get(s, 0), ot)
 
+    if dated_map:
+        dated = sorted(dated_map.items(), key=lambda x: x[1], reverse=True)
+        for s, ts_val in dated[:24]:
+            _add(s, ts_val)
+            if len(ordered) >= 12:
+                break
+
+    # 3. Symbols extracted directly from MEXC listing announcements
     for s in _STATE["announced_listings"]:
-        _add(s)
+        _add(s, 0)
+        if len(ordered) >= 12:
+            break
 
-    if len(ordered_syms) < 9:
+    # 4. Fill remaining slots with active trending MEXC coins (always 12 real coins = 4 animated slides)
+    if len(ordered) < 12:
         active_mexc = sorted(
             [
                 v for v in mexc_spot.values()
                 if v["symbol"] not in seen
-                and float(v.get("volume") or 0) > 300_000
-                and (v["symbol"] in KNOWN_COIN_LOGOS or web_meta.get(v["symbol"], {}).get("icon"))
+                and not _is_synthetic_stock_sym(v["symbol"])
+                and float(v.get("price") or 0) > 0
+                and float(v.get("volume") or 0) > 250_000
             ],
             key=lambda x: float(x.get("change24h") or 0),
             reverse=True,
         )
-        for item in active_mexc[:12]:
-            _add(item["symbol"])
-            if len(ordered_syms) >= 9:
+        for item in active_mexc[:24]:
+            _add(item["symbol"], 0)
+            if len(ordered) >= 12:
                 break
 
     listings: List[dict] = []
-    for idx, sym in enumerate(ordered_syms[:9]):
-        item = mexc_spot[sym]
+    for idx, (sym, item, mkt, listed_ts) in enumerate(ordered[:12]):
         pct = float(item.get("change24h") or 0)
         listings.append({
             "id": f"mexc-lst-{sym}-{idx}",
@@ -1608,8 +1657,11 @@ def _build_live_listings() -> List[dict]:
             "change24h": round(pct, 2),
             "chg": f"+{pct:.2f}%" if pct > 0 else f"{pct:.2f}%",
             "isUp": pct >= 0,
+            "isNew": True,
+            "market": mkt,
+            "listedAt": listed_ts,
             "image": _logo_for(sym),
-            "target": f"/spot?symbol={sym}",
+            "target": f"/futures?symbol={sym}" if mkt == "futures" else f"/spot?symbol={sym}",
         })
 
     return listings or list(FALLBACK_LISTINGS)
@@ -1622,16 +1674,14 @@ async def _fetch_mexc_announcements(client: httpx.AsyncClient) -> List[dict]:
     results: List[dict] = []
     endpoints = [
         ("https://www.mexc.com/api/platform/support/v2/announcements?page=1&limit=20&lang=ar-AE", "MEXC", True),
-        ("https://www.mexc.com/help/announce/api/v1/section/360000547811/articles?per_page=15", "MEXC إدراجات", False),
         ("https://www.mexc.com/help/announce/api/v1/section/360000254192/articles?per_page=15", "MEXC أحداث", False),
         ("https://www.mexc.com/api/platform/support/v2/announcements?page=1&limit=15&lang=en-US", "MEXC", False),
-        ("https://www.mexc.com/support/api/v1/announcements?page=1&limit=15", "MEXC", False),
     ]
 
     async def _get_one(url: str, source: str, is_ar_ep: bool):
         try:
-            r = await client.get(url, timeout=6.0)
-            if r.status_code != 200:
+            r = await client.get(url, timeout=5.0)
+            if r.status_code != 200 or "/404" in str(r.url):
                 return []
             data = r.json()
             raw_list = (
@@ -3190,18 +3240,35 @@ def create_mexc_router() -> APIRouter:
             "futures": fut_out,
         }
 
+    def _build_svg_badge(sym: str) -> bytes:
+        label = (sym[:3] if len(sym) <= 3 else sym[:2]).upper()
+        palette = ["#F5B900", "#16C784", "#3B82F6", "#A855F7", "#EC4899", "#F97316", "#06B6D4"]
+        accent = palette[sum(ord(ch) for ch in sym) % len(palette)]
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">'
+            '<circle cx="32" cy="32" r="30" fill="#151922" stroke="' + accent + '" stroke-width="2.5"/>'
+            '<text x="32" y="38" text-anchor="middle" font-family="Arial,sans-serif" '
+            'font-size="20" font-weight="800" fill="' + accent + '">' + label + '</text></svg>'
+        )
+        return svg.encode("utf-8")
+
     @router.get("/icon/{symbol}")
     async def get_mexc_coin_icon(symbol: str):
         sym = _clean_sym(symbol)
         if not sym:
-            return Response(status_code=404)
+            svg_bytes = _build_svg_badge("AX")
+            return Response(
+                content=svg_bytes,
+                media_type="image/svg+xml",
+                headers={"Cache-Control": "public, max-age=86400, immutable"},
+            )
         now = time.time()
         cached = _ICON_BYTES_CACHE.get(sym)
         if cached and (now - cached[0]) < _ICON_CACHE_TTL:
             return Response(
                 content=cached[1],
                 media_type=cached[2],
-                headers={"Cache-Control": "public, max-age=86400"},
+                headers={"Cache-Control": "public, max-age=86400, immutable"},
             )
 
         wm = (_STATE.get("mexc_web_meta") or {}).get(sym) or {}
@@ -3218,29 +3285,43 @@ def create_mexc_router() -> APIRouter:
                     candidates.append(f"https://public.mocortech.com/{fid}")
         if sym in KNOWN_COIN_LOGOS:
             candidates.append(KNOWN_COIN_LOGOS[sym])
-        candidates.extend([
-            f"https://bin.bnbstatic.com/static/assets/logos/{sym}.png",
-            f"https://assets.coincap.io/assets/icons/{sym.lower()}@2x.png",
-        ])
 
-        async with httpx.AsyncClient(headers=HTTP_HEADERS, follow_redirects=True) as client:
-            for url in dict.fromkeys(candidates):
-                try:
-                    r = await client.get(url, timeout=4.0)
-                    ctype = str(r.headers.get("content-type") or "")
-                    if r.status_code == 200 and r.content and ("image" in ctype or len(r.content) > 120):
-                        media = ctype.split(";")[0] if "image" in ctype else "image/png"
-                        if len(_ICON_BYTES_CACHE) > 2500:
-                            _ICON_BYTES_CACHE.clear()
-                        _ICON_BYTES_CACHE[sym] = (now, r.content, media)
-                        return Response(
-                            content=r.content,
-                            media_type=media,
-                            headers={"Cache-Control": "public, max-age=86400"},
-                        )
-                except Exception:
-                    continue
-        return Response(status_code=404)
+        # Skip external HTTP calls for synthetic stock/ETF tickers without known MEXC icon (eliminates Render 404 storms)
+        if not _is_synthetic_stock_sym(sym):
+            candidates.extend([
+                f"https://bin.bnbstatic.com/static/assets/logos/{sym}.png",
+                f"https://assets.coincap.io/assets/icons/{sym.lower()}@2x.png",
+            ])
+
+        if candidates:
+            async with httpx.AsyncClient(headers=HTTP_HEADERS, follow_redirects=True) as client:
+                for url in dict.fromkeys(candidates):
+                    try:
+                        r = await client.get(url, timeout=2.5)
+                        ctype = str(r.headers.get("content-type") or "")
+                        if r.status_code == 200 and r.content and ("image" in ctype or len(r.content) > 120):
+                            media = ctype.split(";")[0] if "image" in ctype else "image/png"
+                            if len(_ICON_BYTES_CACHE) > 2500:
+                                _ICON_BYTES_CACHE.clear()
+                            _ICON_BYTES_CACHE[sym] = (now, r.content, media)
+                            return Response(
+                                content=r.content,
+                                media_type=media,
+                                headers={"Cache-Control": "public, max-age=86400, immutable"},
+                            )
+                    except Exception:
+                        continue
+
+        # Cache crisp SVG fallback (200 OK) so browsers cache it for 24h and never spam Render with 404 retries
+        svg_bytes = _build_svg_badge(sym)
+        if len(_ICON_BYTES_CACHE) > 2500:
+            _ICON_BYTES_CACHE.clear()
+        _ICON_BYTES_CACHE[sym] = (now, svg_bytes, "image/svg+xml")
+        return Response(
+            content=svg_bytes,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=86400, immutable"},
+        )
 
     @router.get("/symbols")
     async def get_mexc_symbols(q: str = "", limit: int = 120):

@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import math
+import random
 import re
 import time
 import uuid
@@ -189,6 +190,7 @@ _TRAIL_RETENTION_MS = 24 * 3600 * 1000  # Keep 24h of pump/dump trail keyframes 
 _TICKER_TASK: Optional[asyncio.Task] = None
 _CONTENT_TASK: Optional[asyncio.Task] = None
 _KLINE_TASK: Optional[asyncio.Task] = None
+_PULSE_TASK: Optional[asyncio.Task] = None
 _WS_MANAGER: Any = None
 _LOCK_TICKER = asyncio.Lock()
 _LOCK_CONTENT = asyncio.Lock()
@@ -220,26 +222,182 @@ def _append_trail_point(rec: Dict[str, Any], mult: float, now_ms: Optional[int] 
     m_val = round(max(0.01, float(mult)), 6)
     if trail:
         last = trail[-1]
-        if ts_ms - int(last.get("ts") or 0) < 1200 and abs(float(last.get("mult") or 1.0) - m_val) < 1e-5:
+        if ts_ms - int(last.get("ts") or 0) < 380 and abs(float(last.get("mult") or 1.0) - m_val) < 1e-5:
             return
     trail.append({"ts": ts_ms, "mult": m_val})
     if len(trail) > 2500:
         rec["trail"] = _prune_trail(trail, ts_ms)
 
 
+def _generate_organic_wave_path(
+    start_mult: float,
+    target_mult: float,
+    seed: int,
+    steps: int = 180,
+    is_returning: bool = False,
+) -> List[Tuple[float, float]]:
+    """Build a realistic multi-wave buyer/seller price curve with impulse pushes,
+    profit-taking pullbacks (or dip-buyer bounces on dumps), and micro order-flow jitter."""
+    rng = random.Random(int(seed))
+    delta = target_mult - start_mult
+    if abs(delta) < 1e-6:
+        return [(0.0, round(start_mult, 6)), (1.0, round(target_mult, 6))]
+
+    num_waves = rng.randint(4, 6)
+    pivots: List[Tuple[float, float]] = [(0.0, 0.0)]
+    cur_t = 0.0
+    cur_y = 0.0
+
+    for w in range(num_waves):
+        is_last = w == (num_waves - 1)
+        rem_t = 1.0 - cur_t
+        leg_t = rem_t if is_last else rem_t * rng.uniform(0.20, 0.34)
+        push_t = cur_t + leg_t * (0.72 if not is_last else 0.80)
+
+        if is_last:
+            peak_y = 1.0 if is_returning else rng.uniform(1.015, 1.055)
+        else:
+            target_y = ((w + 1) / num_waves) * rng.uniform(0.86, 1.14)
+            peak_y = min(0.96, max(cur_y + 0.14, target_y))
+        pivots.append((min(0.985, push_t), peak_y))
+
+        if not is_last:
+            # Realistic 20%-42% profit-taking pullback during pumps / dip-buyer bounce during dumps
+            retrace = (peak_y - cur_y) * rng.uniform(0.20, 0.42)
+            cur_t = min(0.94, cur_t + leg_t)
+            cur_y = max(0.02, peak_y - retrace)
+            pivots.append((cur_t, cur_y))
+        else:
+            pivots.append((1.0, 1.0))
+
+    pts: List[Tuple[float, float]] = []
+    ou_noise = 0.0
+    amp = min(0.04, max(0.0045, abs(delta) * 0.055))
+
+    for i in range(steps + 1):
+        p = i / steps
+        y_base = 1.0
+        for j in range(len(pivots) - 1):
+            t0, y0 = pivots[j]
+            t1, y1 = pivots[j + 1]
+            if t0 <= p <= t1:
+                u = (p - t0) / max(1e-6, t1 - t0)
+                u_s = 0.55 * u + 0.45 * (u * u * (3.0 - 2.0 * u))
+                y_base = y0 + (y1 - y0) * u_s
+                break
+        ou_noise = ou_noise * 0.72 + rng.gauss(0.0, amp * 0.48)
+        edge_damp = math.sin(math.pi * p) ** 0.5
+        mult_val = start_mult + delta * y_base + (ou_noise * edge_damp)
+        if i == 0:
+            mult_val = start_mult
+        elif i == steps:
+            mult_val = target_mult
+        pts.append((round(p, 5), round(max(0.01, mult_val), 6)))
+    return pts
+
+
+def _sample_wave_path(wave_pts: List[Tuple[float, float]], progress: float) -> float:
+    if not wave_pts:
+        return 1.0
+    if progress <= 0.0:
+        return float(wave_pts[0][1])
+    if progress >= 1.0:
+        return float(wave_pts[-1][1])
+    lo, hi = 0, len(wave_pts) - 1
+    while lo < hi - 1:
+        mid = (lo + hi) // 2
+        if wave_pts[mid][0] <= progress:
+            lo = mid
+        else:
+            hi = mid
+    p0, v0 = wave_pts[lo]
+    p1, v1 = wave_pts[hi]
+    frac = (progress - p0) / max(1e-6, p1 - p0)
+    return v0 + (v1 - v0) * frac
+
+
+def _organic_micro_tug(seed: int, now_ts: float, scale: float) -> float:
+    """Continuous deterministic multi-harmonic buyer/seller order-flow jitter so every tick
+    oscillates realistically up and down like active bids vs asks on an exchange."""
+    s = float(seed % 9973)
+    w1 = math.sin(now_ts * 1.15 + s * 0.31)
+    w2 = math.sin(now_ts * 2.73 + s * 0.77) * 0.55
+    w3 = math.cos(now_ts * 0.37 + s * 0.13) * 0.75
+    w4 = math.sin(now_ts * 5.40 + s * 1.19) * 0.25
+    # Occasional quick liquidity wick spike
+    spike_env = max(0.0, math.sin(now_ts * 0.23 + s * 0.53) - 0.72) * 3.5
+    spike = spike_env * math.sin(now_ts * 3.9 + s)
+    raw = (w1 + w2 + w3 + w4 + spike) / 2.55
+    return raw * scale
+
+
+def _eval_mult_at_time(rec: Dict[str, Any], ts: float) -> Tuple[float, float]:
+    """Return (effective_mult, progress) at timestamp `ts` with organic waves + live buyer/seller tug."""
+    mode = str(rec.get("mode") or "normal")
+    start_mult = max(0.01, float(rec.get("start_mult") or 1.0))
+    target_mult = max(0.01, float(rec.get("target_mult") or 1.0))
+    started_at = float(rec.get("started_at") or ts)
+    duration_sec = max(0.0, float(rec.get("duration_sec") or 0.0))
+    auto_clear = bool(rec.get("auto_clear_on_finish"))
+    seed = int(rec.get("wave_seed") or 1001)
+
+    if mode == "normal":
+        return 1.0, 1.0
+
+    # Ensure organic wave path exists for any non-instant move
+    wave_pts = rec.get("_wave_pts")
+    if duration_sec > 0.05 and (not isinstance(wave_pts, list) or len(wave_pts) < 4):
+        wave_pts = _generate_organic_wave_path(
+            start_mult,
+            target_mult,
+            seed=seed,
+            steps=180,
+            is_returning=(mode == "returning" or auto_clear),
+        )
+        rec["_wave_pts"] = wave_pts
+
+    if duration_sec <= 0.05:
+        progress = 1.0
+        base_mult = target_mult
+    else:
+        raw_p = min(1.0, max(0.0, (ts - started_at) / duration_sec))
+        progress = raw_p
+        base_mult = _sample_wave_path(wave_pts, raw_p)
+
+    # Add realistic ongoing buyer/seller tug-of-war oscillation
+    if progress >= 1.0:
+        if auto_clear and abs(target_mult - 1.0) < 1e-6:
+            return 1.0, 1.0
+        # Live post-pump / post-dump active trading range (±0.45% to ±1.15% organic oscillation)
+        hold_amp = max(0.0035, min(0.012, abs(target_mult - 1.0) * 0.025 + 0.0035))
+        osc = _organic_micro_tug(seed, ts, target_mult * hold_amp)
+        return max(0.01, base_mult + osc), 1.0
+    else:
+        # Sub-second micro-flicker during the active wave
+        move_amp = max(0.0018, min(0.0075, abs(target_mult - start_mult) * 0.018))
+        edge_damp = math.sin(math.pi * progress) ** 0.45
+        osc = _organic_micro_tug(seed + 17, ts, base_mult * move_amp * edge_damp)
+        return max(0.01, base_mult + osc), progress
+
+
 def get_override_state(symbol: str, now_ts: Optional[float] = None) -> Dict[str, Any]:
-    """Compute real-time interpolated multiplier & liquidity state for `symbol`."""
+    """Compute real-time organic multi-wave multiplier, velocity, buyer pressure & liquidity state."""
     sym = _clean_sym(symbol)
     rec = _OVERRIDES.get(sym)
     if not rec:
         return {
             "symbol": sym,
             "active": False,
+            "is_price_active": False,
+            "is_liq_active": False,
             "mode": "normal",
             "mult": 1.0,
             "target_mult": 1.0,
             "progress": 1.0,
             "duration_sec": 0.0,
+            "velocity": 0.0,
+            "wave_phase": "normal",
+            "buy_pressure": 0.5,
             "custom_liquidity_usd": None,
             "liquidity_mult": 1.0,
             "has_trail": False,
@@ -255,33 +413,40 @@ def get_override_state(symbol: str, now_ts: Optional[float] = None) -> Dict[str,
     liq_mult = max(0.01, float(rec.get("liquidity_mult") or 1.0))
     auto_clear = bool(rec.get("auto_clear_on_finish"))
 
-    if mode == "normal":
-        cur_mult = 1.0
-        progress = 1.0
-    elif duration_sec <= 0.05:
-        cur_mult = target_mult
-        progress = 1.0
-    else:
-        raw_p = min(1.0, max(0.0, (now - started_at) / duration_sec))
-        # Blend smoothstep + linear so candle grows steadily and visibly on chart
-        eased = raw_p * raw_p * (3.0 - 2.0 * raw_p)
-        blend = 0.4 * raw_p + 0.6 * eased
-        cur_mult = start_mult + (target_mult - start_mult) * blend
-        progress = raw_p
+    cur_mult, progress = _eval_mult_at_time(rec, now)
+    prev_mult, _ = _eval_mult_at_time(rec, max(started_at, now - 1.2))
+    velocity = (cur_mult - prev_mult) / max(0.01, prev_mult)
 
     # If returning to 1.0 has finished, release price override cleanly back to normal global movement
     if progress >= 1.0 and auto_clear and abs(target_mult - 1.0) < 1e-6:
         cur_mult = 1.0
+        velocity = 0.0
         rec["mode"] = "normal"
         rec["start_mult"] = 1.0
         rec["target_mult"] = 1.0
         rec["auto_clear_on_finish"] = False
+        rec.pop("_wave_pts", None)
         _append_trail_point(rec, 1.0, int(now * 1000))
         mode = "normal"
 
     is_price_active = (mode != "normal") or (abs(cur_mult - 1.0) > 1e-5)
     is_liq_active = (custom_liq is not None and float(custom_liq) > 0) or (abs(liq_mult - 1.0) > 1e-5)
     active = is_price_active or is_liq_active
+
+    # Determine realistic buyer/seller wave phase and live order-flow pressure
+    if not is_price_active:
+        wave_phase = "normal"
+        buy_pressure = 0.5
+    elif velocity > 0.00055:
+        wave_phase = "buying_wave" if mode == "pump" else "buying_bounce"
+        buy_pressure = min(0.84, 0.58 + min(0.26, velocity * 18.0))
+    elif velocity < -0.00055:
+        wave_phase = "selling_pullback" if mode == "pump" else "selling_wave"
+        buy_pressure = max(0.18, 0.42 - min(0.24, abs(velocity) * 18.0))
+    else:
+        wave_phase = "consolidation"
+        seed = int(rec.get("wave_seed") or 1001)
+        buy_pressure = round(0.5 + 0.14 * math.sin(now * 1.4 + (seed % 97)), 3)
 
     return {
         "symbol": sym,
@@ -295,6 +460,9 @@ def get_override_state(symbol: str, now_ts: Optional[float] = None) -> Dict[str,
         "progress": round(progress, 4),
         "duration_sec": duration_sec,
         "started_at": started_at,
+        "velocity": round(velocity, 6),
+        "wave_phase": wave_phase,
+        "buy_pressure": round(float(buy_pressure), 3),
         "base_price_at_start": float(rec.get("base_price_at_start") or 0.0),
         "custom_liquidity_usd": float(custom_liq) if (custom_liq is not None and float(custom_liq) > 0) else None,
         "liquidity_mult": round(liq_mult, 4),
@@ -353,7 +521,7 @@ def _apply_overrides_to_live_maps():
     now_ts = time.time()
     now_ms = int(now_ts * 1000)
 
-    # Record trail keyframes for any active price override
+    # Record dense organic trail keyframes for any active price override
     for sym, rec in list(_OVERRIDES.items()):
         st = get_override_state(sym, now_ts)
         if st["is_price_active"]:
@@ -365,35 +533,31 @@ def _apply_overrides_to_live_maps():
         if not st["active"]:
             eff_spot[sym] = raw
             continue
-        real_p = float(raw.get("price") or 0.0)
-        real_open = float(raw.get("open") or real_p)
-        real_high = float(raw.get("high") or real_p)
-        real_low = float(raw.get("low") or real_p)
-        real_vol = float(raw.get("volume") or 0.0)
         mult = float(st["mult"])
-
+        real_p = float(raw.get("price") or 0.0)
         eff_p = round(real_p * mult, 8) if real_p > 0 else 0.0
+        real_h = float(raw.get("high") or real_p)
+        real_l = float(raw.get("low") or real_p)
+        real_vol = float(raw.get("volume") or 0.0)
         eff_vol = apply_override_to_volume(sym, real_vol)
-        eff_high = max(real_high, eff_p)
-        eff_low = min(real_low, eff_p) if real_low > 0 else eff_p
-        eff_chg = round(((eff_p - real_open) / real_open) * 100.0, 2) if real_open > 0 else float(raw.get("change24h") or 0.0)
-
-        item = {
+        raw_chg = float(raw.get("change24h") or 0.0)
+        eff_chg = round(raw_chg + (mult - 1.0) * 100.0, 2)
+        eff_spot[sym] = {
             **raw,
             "price": eff_p,
-            "real_price": real_p,
-            "high": eff_high,
-            "low": eff_low,
-            "change24h": eff_chg,
+            "high": max(real_h, eff_p),
+            "low": min(real_l, eff_p) if real_l > 0 else eff_p,
             "volume": eff_vol,
+            "change24h": eff_chg,
+            "real_price": real_p,
             "real_volume": real_vol,
             "override_active": True,
             "override_mode": st["mode"],
             "override_mult": mult,
+            "wave_phase": st.get("wave_phase", "normal"),
+            "buy_pressure": st.get("buy_pressure", 0.5),
         }
-        if raw.get("history"):
-            item["history"] = list(raw["history"][:-1]) + [eff_p]
-        eff_spot[sym] = item
+    _STATE["spot_tickers"] = eff_spot
 
     eff_fut: Dict[str, dict] = {}
     for sym, raw in (_STATE["raw_mexc_futures"] or {}).items():
@@ -401,28 +565,27 @@ def _apply_overrides_to_live_maps():
         if not st["active"]:
             eff_fut[sym] = raw
             continue
-        real_p = float(raw.get("price") or 0.0)
-        real_vol = float(raw.get("volume") or 0.0)
         mult = float(st["mult"])
+        real_p = float(raw.get("price") or 0.0)
         eff_p = round(real_p * mult, 8) if real_p > 0 else 0.0
+        real_vol = float(raw.get("volume") or 0.0)
         eff_vol = apply_override_to_volume(sym, real_vol)
-        real_chg = float(raw.get("change24h") or 0.0)
-        eff_chg = round(real_chg + (mult - 1.0) * 100.0, 2)
+        raw_chg = float(raw.get("change24h") or 0.0)
+        eff_chg = round(raw_chg + (mult - 1.0) * 100.0, 2)
         eff_fut[sym] = {
             **raw,
             "price": eff_p,
-            "real_price": real_p,
             "high": max(float(raw.get("high") or eff_p), eff_p),
             "low": min(float(raw.get("low") or eff_p), eff_p) if float(raw.get("low") or 0) > 0 else eff_p,
-            "change24h": eff_chg,
             "volume": eff_vol,
-            "real_volume": real_vol,
+            "change24h": eff_chg,
+            "real_price": real_p,
             "override_active": True,
             "override_mode": st["mode"],
             "override_mult": mult,
+            "wave_phase": st.get("wave_phase", "normal"),
+            "buy_pressure": st.get("buy_pressure", 0.5),
         }
-
-    _STATE["spot_tickers"] = eff_spot
     _STATE["mexc_futures"] = eff_fut
 
 
@@ -437,7 +600,7 @@ def set_coin_override(
     reset_liquidity: bool = False,
     updated_by: str = "admin",
 ) -> Dict[str, Any]:
-    """Create or update a super-admin Pump / Dump / Liquidity override on `symbol`."""
+    """Create or update a super-admin organic Pump / Dump / Liquidity override on `symbol`."""
     sym = _clean_sym(symbol)
     if not sym:
         raise ValueError("رمز العملة مطلوب")
@@ -455,6 +618,7 @@ def set_coin_override(
         "target_mult": 1.0,
         "started_at": now_ts,
         "duration_sec": 0.0,
+        "wave_seed": random.randint(1000, 999999),
         "base_price_at_start": real_price,
         "custom_liquidity_usd": None,
         "liquidity_mult": 1.0,
@@ -491,38 +655,43 @@ def set_coin_override(
                 p_val = -abs(p_val)
             elif norm_mode == "pump":
                 p_val = abs(p_val)
-            # Apply percentage relative to current effective price so chaining pump -> higher pump or dump works intuitively!
-            # Wait: if currently normal (cur_mult == 1.0), 1.0 * (1 + p/100) = 1 + p/100.
-            # If user is pumping +50% from real price, let's check:
-            # If cur_mult is ~1.0 -> target = 1 + p/100. If already pumped and user selects pump +50%, apply on current or real?
-            # Applying `cur_mult * (1 + p_val / 100.0)` allows step-by-step pumping & dumping smoothly!
             new_target_mult = cur_mult * (1.0 + p_val / 100.0)
 
         new_target_mult = max(0.02, min(100.0, new_target_mult))
+        eff_dur = max(0.0, min(3600.0, float(duration_sec or 0.0)))
+        # If admin picked "instant" (0s), use a brisk 6s organic burst so it prints realistic wicks instead of a flat line!
+        if eff_dur <= 0.05:
+            eff_dur = 6.0
+
+        wave_seed = random.randint(1000, 999999)
         existing["mode"] = "pump" if new_target_mult >= cur_mult else "dump"
         existing["start_mult"] = cur_mult
         existing["target_mult"] = round(new_target_mult, 6)
         existing["started_at"] = now_ts
-        existing["duration_sec"] = max(0.0, min(3600.0, float(duration_sec or 0.0)))
+        existing["duration_sec"] = eff_dur
+        existing["wave_seed"] = wave_seed
+        existing["_wave_pts"] = _generate_organic_wave_path(
+            cur_mult,
+            round(new_target_mult, 6),
+            seed=wave_seed,
+            steps=180,
+            is_returning=False,
+        )
         existing["base_price_at_start"] = real_price
         existing["auto_clear_on_finish"] = False
-
-        if existing["duration_sec"] <= 0.05:
-            _append_trail_point(existing, new_target_mult, now_ms)
 
     existing["updated_at"] = datetime.now(timezone.utc).isoformat()
     existing["updated_by"] = updated_by
     _OVERRIDES[sym] = existing
 
-    # Clear short chart caches for this symbol so charts reflect immediately
     _invalidate_symbol_chart_cache(sym)
     _apply_overrides_to_live_maps()
     return get_coin_override_snapshot(sym)
 
 
 def return_coin_to_normal(symbol: str, duration_sec: float = 0.0, updated_by: str = "admin") -> Dict[str, Any]:
-    """Return a controlled coin smoothly (or instantly) back to its original real global price (1.0x),
-    then automatically release it to resume natural global price movement while keeping the candle trail."""
+    """Return a controlled coin organically back to its original real global price (1.0x)
+    with realistic dip-buyer bounces / seller waves, then release back to global market."""
     sym = _clean_sym(symbol)
     now_ts = time.time()
     now_ms = int(now_ts * 1000)
@@ -536,10 +705,12 @@ def return_coin_to_normal(symbol: str, duration_sec: float = 0.0, updated_by: st
     _append_trail_point(existing, cur_mult, now_ms - 150)
 
     dur = max(0.0, min(3600.0, float(duration_sec or 0.0)))
+    wave_seed = random.randint(1000, 999999)
     existing["start_mult"] = cur_mult
     existing["target_mult"] = 1.0
     existing["started_at"] = now_ts
     existing["duration_sec"] = dur
+    existing["wave_seed"] = wave_seed
     existing["updated_at"] = datetime.now(timezone.utc).isoformat()
     existing["updated_by"] = updated_by
 
@@ -547,10 +718,18 @@ def return_coin_to_normal(symbol: str, duration_sec: float = 0.0, updated_by: st
         existing["mode"] = "normal"
         existing["start_mult"] = 1.0
         existing["auto_clear_on_finish"] = False
+        existing.pop("_wave_pts", None)
         _append_trail_point(existing, 1.0, now_ms)
     else:
         existing["mode"] = "returning"
         existing["auto_clear_on_finish"] = True
+        existing["_wave_pts"] = _generate_organic_wave_path(
+            cur_mult,
+            1.0,
+            seed=wave_seed,
+            steps=180,
+            is_returning=True,
+        )
 
     _invalidate_symbol_chart_cache(sym)
     _apply_overrides_to_live_maps()
@@ -574,6 +753,7 @@ def clear_coin_override(symbol: str, keep_trail: bool = True) -> Dict[str, Any]:
             existing["custom_liquidity_usd"] = None
             existing["liquidity_mult"] = 1.0
             existing["auto_clear_on_finish"] = False
+            existing.pop("_wave_pts", None)
             existing["updated_at"] = datetime.now(timezone.utc).isoformat()
         else:
             _OVERRIDES.pop(sym, None)
@@ -587,7 +767,6 @@ def export_override_record(symbol: str) -> Optional[Dict[str, Any]]:
     rec = _OVERRIDES.get(sym)
     if not rec:
         return None
-    # Limit trail length saved to DB so JSON stays compact
     trail = rec.get("trail") or []
     return {
         "symbol": sym,
@@ -596,11 +775,12 @@ def export_override_record(symbol: str) -> Optional[Dict[str, Any]]:
         "target_mult": float(rec.get("target_mult") or 1.0),
         "started_at": float(rec.get("started_at") or time.time()),
         "duration_sec": float(rec.get("duration_sec") or 0.0),
+        "wave_seed": int(rec.get("wave_seed") or 1001),
         "base_price_at_start": float(rec.get("base_price_at_start") or 0.0),
         "custom_liquidity_usd": rec.get("custom_liquidity_usd"),
         "liquidity_mult": float(rec.get("liquidity_mult") or 1.0),
         "auto_clear_on_finish": bool(rec.get("auto_clear_on_finish")),
-        "trail": trail[-300:],
+        "trail": trail[-450:],
         "updated_at": rec.get("updated_at") or datetime.now(timezone.utc).isoformat(),
         "updated_by": rec.get("updated_by") or "",
     }
@@ -620,6 +800,7 @@ def load_overrides_from_records(records: List[dict]):
             "target_mult": float(cfg.get("target_mult") or 1.0),
             "started_at": float(cfg.get("started_at") or time.time()),
             "duration_sec": float(cfg.get("duration_sec") or 0.0),
+            "wave_seed": int(cfg.get("wave_seed") or 1001),
             "base_price_at_start": float(cfg.get("base_price_at_start") or 0.0),
             "custom_liquidity_usd": cfg.get("custom_liquidity_usd"),
             "liquidity_mult": float(cfg.get("liquidity_mult") or 1.0),
@@ -665,6 +846,9 @@ def get_all_overrides_snapshot() -> Dict[str, Dict[str, Any]]:
             "mult": st["mult"],
             "target_mult": st["target_mult"],
             "progress": st["progress"],
+            "velocity": st["velocity"],
+            "wave_phase": st["wave_phase"],
+            "buy_pressure": st["buy_pressure"],
             "delta_pct": round((float(st["mult"]) - 1.0) * 100.0, 2),
             "real_price": real_p,
             "effective_price": round(real_p * float(st["mult"]), 8) if real_p > 0 else 0.0,
@@ -684,19 +868,19 @@ def _invalidate_symbol_chart_cache(sym: str):
 
 
 def _apply_override_trail_to_candles(sym: str, candles: List[dict]) -> List[dict]:
-    """Overlay super-admin pump/dump/return candle trail & custom liquidity onto fetched klines."""
+    """Overlay organic super-admin pump/dump/return candle trail, wicks & dynamic volume onto fetched klines."""
     rec = _OVERRIDES.get(sym)
     if not rec or not candles:
         return candles
 
-    st = get_override_state(sym)
-    trail = _prune_trail(rec.get("trail") or [], int(time.time() * 1000))
+    now_ts = time.time()
+    now_ms = int(now_ts * 1000)
+    st = get_override_state(sym, now_ts)
+    trail = _prune_trail(rec.get("trail") or [], now_ms)
     if not st["active"] and not trail:
         return candles
 
-    # Build sorted timeline of multiplier keyframes
     pts: List[Tuple[int, float]] = [(int(p["ts"]), float(p["mult"])) for p in trail if p.get("ts")]
-    now_ms = int(time.time() * 1000)
     if st["is_price_active"]:
         pts.append((now_ms, float(st["mult"])))
     pts.sort(key=lambda x: x[0])
@@ -714,39 +898,68 @@ def _apply_override_trail_to_candles(sym: str, candles: List[dict]) -> List[dict
             return float(st["mult"]) if st["is_price_active"] else 1.0
         if ts_ms < pts[0][0]:
             return 1.0
-        # Binary/linear scan for last keyframe <= ts_ms
-        val = 1.0
-        for p_ts, p_m in pts:
-            if p_ts <= ts_ms:
-                val = p_m
+        # Binary search for last keyframe <= ts_ms
+        lo, hi = 0, len(pts) - 1
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            if pts[mid][0] <= ts_ms:
+                lo = mid + 1
             else:
-                break
-        return val
+                hi = mid - 1
+        return pts[max(0, hi)][1]
 
     out: List[dict] = []
     last_idx = len(candles) - 1
+    started_ms = int(float(rec.get("started_at") or now_ts) * 1000)
+    dur_ms = int(float(rec.get("duration_sec") or 0.0) * 1000)
+    move_end_ms = started_ms + dur_ms
+
     for idx, c in enumerate(candles):
         c_open_t = int(c["time"])
         c_close_t = int(c.get("closeTime") or (c_open_t + 60000))
 
-        # Check all keyframes falling inside this candle
         inside_mults = [m for (p_ts, m) in pts if c_open_t <= p_ts <= c_close_t]
+
+        # If this candle overlaps the active wave window, sample extra sub-points for authentic wicks & pullbacks
+        if st["is_price_active"] and dur_ms > 500 and c_close_t >= started_ms and c_open_t <= min(now_ms, move_end_ms):
+            seg_start = max(c_open_t, started_ms)
+            seg_end = min(c_close_t, now_ms)
+            if seg_end > seg_start:
+                for step_i in range(1, 10):
+                    sample_ts = (seg_start + (seg_end - seg_start) * (step_i / 10.0)) / 1000.0
+                    sm, _ = _eval_mult_at_time(rec, sample_ts)
+                    inside_mults.append(sm)
+
         m_open = _mult_at(c_open_t)
         m_close = float(st["mult"]) if (idx == last_idx and st["is_price_active"]) else _mult_at(c_close_t)
         all_m = [m_open, m_close] + inside_mults
         m_max = max(all_m)
         m_min = min(all_m)
 
-        if abs(m_open - 1.0) < 1e-5 and abs(m_close - 1.0) < 1e-5 and abs(m_max - 1.0) < 1e-5 and abs(m_min - 1.0) < 1e-5 and abs(vol_scale - 1.0) < 1e-5:
+        if (
+            abs(m_open - 1.0) < 1e-5
+            and abs(m_close - 1.0) < 1e-5
+            and abs(m_max - 1.0) < 1e-5
+            and abs(m_min - 1.0) < 1e-5
+            and abs(vol_scale - 1.0) < 1e-5
+        ):
             out.append(c)
             continue
 
         new_o = round(float(c["open"]) * m_open, 8)
         new_c = round(float(c["close"]) * m_close, 8)
-        new_h = round(max(float(c["high"]) * m_max, new_o, new_c), 8)
-        new_l = round(min(float(c["low"]) * m_min, new_o, new_c), 8)
-        new_v = round(float(c.get("volume") or 0.0) * vol_scale, 4)
-        new_qv = round(float(c.get("quoteVolume") or (new_v * new_c)) * vol_scale, 4)
+        # Authentic buyer/seller upper & lower rejection wicks proportional to intra-candle swing
+        swing_ratio = abs(m_max - m_min) / max(0.01, m_open)
+        wick_boost_up = 1.0 + min(0.009, swing_ratio * 0.14)
+        wick_boost_dn = 1.0 - min(0.008, swing_ratio * 0.12)
+        new_h = round(max(float(c["high"]) * m_max, max(new_o, new_c) * wick_boost_up), 8)
+        new_l = round(min(float(c["low"]) * m_min, min(new_o, new_c) * wick_boost_dn), 8)
+
+        # Realistic volume surge on breakout / high-activity wave candles
+        activity_vol_boost = 1.0 + min(6.5, swing_ratio * 14.0)
+        eff_v_scale = vol_scale * activity_vol_boost
+        new_v = round(float(c.get("volume") or 0.0) * eff_v_scale, 4)
+        new_qv = round(float(c.get("quoteVolume") or (new_v * new_c)) * eff_v_scale, 4)
 
         out.append({
             **c,
@@ -1806,8 +2019,36 @@ async def _content_loop():
         await asyncio.sleep(CONTENT_SYNC_INTERVAL)
 
 
+async def _override_pulse_loop():
+    """Ultra-smooth 450ms organic buyer/seller tick broadcaster active ONLY when coins are controlled."""
+    while True:
+        try:
+            has_active = any(
+                get_override_state(sym).get("is_price_active")
+                for sym in list(_OVERRIDES.keys())
+            )
+            if has_active:
+                _apply_overrides_to_live_maps()
+                if _WS_MANAGER is not None:
+                    snap = get_all_overrides_snapshot()
+                    if snap:
+                        await _WS_MANAGER.broadcast({
+                            "type": "market_override_tick",
+                            "overrides": snap,
+                            "server_ts": time.time(),
+                        })
+                await asyncio.sleep(0.45)
+            else:
+                await asyncio.sleep(1.5)
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logger.debug(f"override pulse loop error: {exc}")
+            await asyncio.sleep(1.0)
+
+
 def start_mexc_live_sync(ws_manager: Any = None):
-    global _TICKER_TASK, _CONTENT_TASK, _KLINE_TASK, _WS_MANAGER
+    global _TICKER_TASK, _CONTENT_TASK, _KLINE_TASK, _PULSE_TASK, _WS_MANAGER
     _WS_MANAGER = ws_manager
     if _KLINE_TASK is None or _KLINE_TASK.done():
         _KLINE_TASK = asyncio.create_task(_kline_loop())
@@ -1815,16 +2056,19 @@ def start_mexc_live_sync(ws_manager: Any = None):
         _TICKER_TASK = asyncio.create_task(_ticker_loop())
     if _CONTENT_TASK is None or _CONTENT_TASK.done():
         _CONTENT_TASK = asyncio.create_task(_content_loop())
+    if _PULSE_TASK is None or _PULSE_TASK.done():
+        _PULSE_TASK = asyncio.create_task(_override_pulse_loop())
 
 
 def stop_mexc_live_sync():
-    global _TICKER_TASK, _CONTENT_TASK, _KLINE_TASK
-    for task in (_KLINE_TASK, _TICKER_TASK, _CONTENT_TASK):
+    global _TICKER_TASK, _CONTENT_TASK, _KLINE_TASK, _PULSE_TASK
+    for task in (_KLINE_TASK, _TICKER_TASK, _CONTENT_TASK, _PULSE_TASK):
         if task and not task.done():
             task.cancel()
     _KLINE_TASK = None
     _TICKER_TASK = None
     _CONTENT_TASK = None
+    _PULSE_TASK = None
 
 
 # ==============================================================================
@@ -2253,9 +2497,10 @@ async def fetch_symbol_depth_and_trades(symbol: str, limit: int = 25) -> Dict[st
                 except Exception:
                     continue
 
-    # Apply price multiplier & custom liquidity ratio to order book and live trades if controlled
+    # Apply organic price multiplier, buyer/seller order-book imbalance & realistic live trade prints
     if ov_st["active"]:
         p_mult = float(ov_st["mult"])
+        buy_p = float(ov_st.get("buy_pressure") or 0.5)
         real_vol = get_real_global_volume(sym)
         q_scale = 1.0
         if ov_st.get("custom_liquidity_usd") is not None and real_vol > 0:
@@ -2263,12 +2508,35 @@ async def fetch_symbol_depth_and_trades(symbol: str, limit: int = 25) -> Dict[st
         elif ov_st.get("is_liq_active"):
             q_scale = float(ov_st["liquidity_mult"])
 
-        bids = [{"price": round(b["price"] * p_mult, 8), "qty": round(b["qty"] * q_scale, 6)} for b in bids]
-        asks = [{"price": round(a["price"] * p_mult, 8), "qty": round(a["qty"] * q_scale, 6)} for a in asks]
-        trades = [
-            {**t, "price": round(t["price"] * p_mult, 8), "qty": round(t["qty"] * q_scale, 6)}
-            for t in trades
+        # Dynamic buyer vs seller depth wall weight
+        bid_weight = max(0.45, min(2.1, buy_p * 2.0))
+        ask_weight = max(0.45, min(2.1, (1.0 - buy_p) * 2.0))
+
+        bids = [
+            {"price": round(b["price"] * p_mult, 8), "qty": round(b["qty"] * q_scale * bid_weight, 6)}
+            for b in bids
         ]
+        asks = [
+            {"price": round(a["price"] * p_mult, 8), "qty": round(a["qty"] * q_scale * ask_weight, 6)}
+            for a in asks
+        ]
+        now_ms = int(time.time() * 1000)
+        eff_spot_p = apply_override_to_price(sym, get_real_global_price(sym))
+        scaled_trades = []
+        for idx_t, t in enumerate(trades):
+            # Mix realistic buyer & seller prints matching current wave buy_pressure
+            roll = (hash((sym, idx_t, int(now_ms // 600))) % 1000) / 1000.0
+            is_sell_sim = roll > buy_p
+            jitter = 1.0 + (((hash((sym, idx_t, now_ms // 450)) % 201) - 100) / 100000.0)
+            p_base = eff_spot_p if (idx_t < 6 and eff_spot_p > 0) else (t["price"] * p_mult)
+            scaled_trades.append({
+                **t,
+                "price": round(p_base * jitter, 8),
+                "qty": round(t["qty"] * q_scale * (1.25 if idx_t < 5 else 1.0), 6),
+                "isSell": is_sell_sim,
+                "time": now_ms - idx_t * 320 if idx_t < 6 else t["time"],
+            })
+        trades = scaled_trades
 
     trades.sort(key=lambda x: x["time"], reverse=True)
     res = {"symbol": sym, "source": source, "bids": bids, "asks": asks, "trades": trades}

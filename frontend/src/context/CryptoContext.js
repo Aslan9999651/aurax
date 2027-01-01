@@ -74,9 +74,24 @@ const cleanSymKey = (sym) =>
     .replace(/\/USDT$/, "")
     .replace(/USDT$/, "");
 
+const BACKEND_ORIGIN = String(
+  process.env.REACT_APP_BACKEND_URL ||
+    process.env.REACT_APP_API_URL ||
+    (typeof window !== "undefined" ? window.location.origin : "")
+).replace(/\/$/, "");
+
+export const getCoinIconUrl = (sym) => {
+  const clean = cleanSymKey(sym).replace(/[^A-Z0-9]/g, "");
+  if (!clean) return "";
+  return `${BACKEND_ORIGIN}/api/mexc/icon/${encodeURIComponent(clean)}`;
+};
+
 export function CryptoProvider({ children }) {
   const { user } = useAuth();
   const [markets, setMarkets] = useState(INITIAL_MARKETS);
+  const [mexcSpot, setMexcSpot] = useState([]);
+  const [mexcFutures, setMexcFutures] = useState([]);
+  const [mexcNewListings, setMexcNewListings] = useState([]);
   const [marketOverrides, setMarketOverrides] = useState({});
   const [loading, setLoading] = useState(true);
   const [serverSarRate, setServerSarRate] = useState(3.75);
@@ -364,18 +379,20 @@ export function CryptoProvider({ children }) {
       }
       if (Array.isArray(listPayload) && listPayload.length) {
         setMarkets((prev) => {
-          const prevMap = new Map(prev.map((c) => [(c.symbol || "").toUpperCase(), c]));
-          return listPayload.map((item) => {
+          const mergedMap = new Map(prev.map((c) => [(c.symbol || "").toUpperCase(), c]));
+          listPayload.forEach((item) => {
             const sym = (item.symbol || "").toUpperCase();
-            const existing = prevMap.get(sym);
+            if (!sym) return;
+            const existing = mergedMap.get(sym);
             const ov = overridesRef.current?.[sym];
             const keepLive = !ov && existing && existing._liveTs && Date.now() - existing._liveTs < 2500;
             const resolved = keepLive
               ? extractPrice(existing, extractPrice(item, 0))
               : extractPrice(item, extractPrice(existing, 0));
-            return {
+            mergedMap.set(sym, {
               ...existing,
               ...item,
+              image: item.image || existing?.image || getCoinIconUrl(sym),
               _rawPrice: ov?.real_price > 0 ? Number(ov.real_price) : (existing?._rawPrice || resolved),
               current_price: resolved,
               price: resolved,
@@ -385,14 +402,164 @@ export function CryptoProvider({ children }) {
                 : (item.price_change_percentage_24h ?? existing?.price_change_percentage_24h ?? 0),
               override_active: Boolean(ov?.active),
               _liveTs: existing?._liveTs || 0,
-            };
+            });
           });
+          return Array.from(mergedMap.values());
         });
       }
     } catch {
       // Keep current live state
     } finally {
       setLoading(false);
+    }
+  }, []);
+
+  const fetchMexcAllMarkets = useCallback(async () => {
+    try {
+      const { data } = await api.get("/mexc/all-markets");
+      if (!data || typeof data !== "object") return;
+      const ts = Date.now();
+
+      const rawSpot = Array.isArray(data.spot) ? data.spot : [];
+      const rawFut = Array.isArray(data.futures) ? data.futures : [];
+
+      const normSpot = rawSpot
+        .map((x) => {
+          const sym = cleanSymKey(x.s);
+          const p = Number(x.p || 0);
+          if (!sym || p <= 0) return null;
+          return {
+            id: sym.toLowerCase(),
+            symbol: sym,
+            name: x.n || sym,
+            current_price: p,
+            price: p,
+            live_price: p,
+            price_change_percentage_24h: Number(x.c || 0),
+            total_volume: Number(x.v || 0),
+            high_24h: Number(x.h || p),
+            low_24h: Number(x.l || p),
+            image: x.i || getCoinIconUrl(sym),
+            openTime: Number(x.ot || 0),
+            hot: Boolean(x.hot),
+            zeroFee: Boolean(x.zf),
+            zone: x.zn || "",
+            isNew: Boolean(x.is_new),
+            override_active: Boolean(x.ov),
+            source: "mexc",
+          };
+        })
+        .filter(Boolean);
+
+      const normFut = rawFut
+        .map((x) => {
+          const sym = cleanSymKey(x.s);
+          const p = Number(x.p || 0);
+          if (!sym || p <= 0) return null;
+          return {
+            id: sym.toLowerCase(),
+            symbol: sym,
+            displayPair: `${sym}USDT`,
+            name: x.n || sym,
+            current_price: p,
+            price: p,
+            live_price: p,
+            price_change_percentage_24h: Number(x.c || 0),
+            total_volume: Number(x.v || 0),
+            high_24h: Number(x.h || p),
+            low_24h: Number(x.l || p),
+            image: x.i || getCoinIconUrl(sym),
+            fundingRate: Number(x.fr || 0),
+            maxLeverage: Number(x.ml || 100),
+            openTime: Number(x.ot || 0),
+            hot: Boolean(x.hot),
+            zeroFee: Boolean(x.zf),
+            isNew: Boolean(x.is_new),
+            override_active: Boolean(x.ov),
+            source: "mexc_futures",
+          };
+        })
+        .filter(Boolean);
+
+      if (normSpot.length) {
+        hasRealFeedRef.current = true;
+        setMexcSpot(normSpot);
+      }
+      if (normFut.length) {
+        hasRealFeedRef.current = true;
+        setMexcFutures(normFut);
+      }
+      if (Array.isArray(data.new_listings)) {
+        setMexcNewListings(data.new_listings);
+      }
+
+      if (normSpot.length || normFut.length) {
+        setMarkets((prev) => {
+          const map = new Map(prev.map((c) => [cleanSymKey(c.symbol), c]));
+          normSpot.forEach((item) => {
+            const sym = item.symbol;
+            const existing = map.get(sym);
+            const ov = overridesRef.current?.[sym];
+            map.set(sym, {
+              ...(existing || {}),
+              id: existing?.id || item.id,
+              symbol: sym.toLowerCase(),
+              name: existing?.name && existing.name !== sym ? existing.name : item.name,
+              image: item.image || existing?.image || getCoinIconUrl(sym),
+              _rawPrice: ov?.real_price > 0 ? Number(ov.real_price) : item.price,
+              _rawChange: item.price_change_percentage_24h,
+              _rawVol: item.total_volume,
+              current_price: item.price,
+              price: item.price,
+              live_price: item.price,
+              price_change_percentage_24h: item.price_change_percentage_24h,
+              high_24h: item.high_24h,
+              low_24h: item.low_24h,
+              total_volume: item.total_volume,
+              openTime: item.openTime,
+              isNew: item.isNew,
+              hot: item.hot,
+              zeroFee: item.zeroFee,
+              override_active: Boolean(ov?.active || item.override_active),
+              _liveTs: ts,
+            });
+          });
+          normFut.forEach((item) => {
+            const sym = item.symbol;
+            if (!map.has(sym)) {
+              map.set(sym, {
+                id: item.id,
+                symbol: sym.toLowerCase(),
+                name: item.name,
+                image: item.image || getCoinIconUrl(sym),
+                _rawPrice: item.price,
+                _rawChange: item.price_change_percentage_24h,
+                _rawVol: item.total_volume,
+                current_price: item.price,
+                price: item.price,
+                live_price: item.price,
+                price_change_percentage_24h: item.price_change_percentage_24h,
+                high_24h: item.high_24h,
+                low_24h: item.low_24h,
+                total_volume: item.total_volume,
+                openTime: item.openTime,
+                isNew: item.isNew,
+                hot: item.hot,
+                zeroFee: item.zeroFee,
+                maxLeverage: item.maxLeverage,
+                override_active: Boolean(item.override_active),
+                _liveTs: ts,
+              });
+            }
+          });
+          return Array.from(map.values()).sort(
+            (a, b) => Number(b.total_volume || 0) - Number(a.total_volume || 0)
+          );
+        });
+        setLoading(false);
+      }
+    } catch {
+      /* keep current live state */
     }
   }, []);
 
@@ -470,12 +637,13 @@ export function CryptoProvider({ children }) {
               typeof msg.overrides === "object"
             ) {
               applyOverridesMap(msg.overrides);
-            } else if (
-              msg?.type === "mexc_tickers_tick" &&
-              msg.market_overrides &&
-              typeof msg.market_overrides === "object"
-            ) {
-              applyOverridesMap(msg.market_overrides);
+            } else if (msg?.type === "mexc_tickers_tick") {
+              if (msg.market_overrides && typeof msg.market_overrides === "object") {
+                applyOverridesMap(msg.market_overrides);
+              }
+              if (Array.isArray(msg.new_listings_detected) && msg.new_listings_detected.length > 0) {
+                fetchMexcAllMarkets();
+              }
             }
           } catch {
             /* ignore */
@@ -501,14 +669,16 @@ export function CryptoProvider({ children }) {
     };
 
     fetchMarketOverrides();
+    fetchMexcAllMarkets();
     fetchBackendMarkets();
     fetchBinanceRest();
     connectWS();
     connectBackendWS();
 
     const ovTimer = setInterval(fetchMarketOverrides, 2000);
-    const restTimer = setInterval(fetchBinanceRest, 2500);
-    const backendTimer = setInterval(fetchBackendMarkets, 5000);
+    const mexcAllTimer = setInterval(fetchMexcAllMarkets, 6000);
+    const restTimer = setInterval(fetchBinanceRest, 3000);
+    const backendTimer = setInterval(fetchBackendMarkets, 12000);
 
     const microTickTimer = setInterval(() => {
       if (closedByCleanup || hasRealFeedRef.current) return;
@@ -532,6 +702,7 @@ export function CryptoProvider({ children }) {
     return () => {
       closedByCleanup = true;
       clearInterval(ovTimer);
+      clearInterval(mexcAllTimer);
       clearInterval(restTimer);
       clearInterval(backendTimer);
       clearInterval(microTickTimer);
@@ -545,15 +716,22 @@ export function CryptoProvider({ children }) {
         backendWsRef.current?.close();
       } catch {}
     };
-  }, [applyOverridesMap, fetchMarketOverrides, fetchBackendMarkets, fetchBinanceRest, queuePriceUpdate]);
+  }, [applyOverridesMap, fetchMarketOverrides, fetchMexcAllMarkets, fetchBackendMarkets, fetchBinanceRest, queuePriceUpdate]);
 
   return (
     <CryptoContext.Provider
       value={{
         markets,
+        mexcSpot,
+        mexcFutures,
+        mexcNewListings,
+        mexcTotalSpot: mexcSpot.length,
+        mexcTotalFutures: mexcFutures.length,
         marketOverrides,
         loading,
         refreshMarkets: fetchBackendMarkets,
+        refreshMexcMarkets: fetchMexcAllMarkets,
+        getCoinIconUrl,
         refreshOverrides: fetchMarketOverrides,
         getEffectivePrice,
         getEffectiveVolume,

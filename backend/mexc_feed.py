@@ -3024,6 +3024,76 @@ async def fetch_symbol_trade_data(symbol: str, interval: str = "1d") -> Dict[str
     return res
 
 
+
+# ==============================================================================
+# LIVE FX EXCHANGE RATES (USD BASE -> ALL MEXC DISPLAY CURRENCIES)
+# ==============================================================================
+_FX_FALLBACK_RATES: Dict[str, float] = {
+    "USD": 1.0,
+    "USDT": 1.0,
+    "USDC": 1.0,
+    "SAR": 3.75,
+    "AED": 3.6725,
+    "EUR": 0.92,
+    "GBP": 0.79,
+    "JPY": 154.5,
+    "VND": 25450.0,
+    "TRY": 35.4,
+    "HKD": 7.78,
+    "IDR": 16200.0,
+    "INR": 85.8,
+    "PHP": 58.2,
+    "BRL": 6.05,
+    "CNY": 7.28,
+    "MYR": 4.46,
+    "TWD": 32.7,
+    "AUD": 1.58,
+    "CHF": 0.90,
+    "EGP": 50.6,
+    "NGN": 1540.0,
+    "THB": 34.4,
+    "KWD": 0.308,
+    "QAR": 3.64,
+    "BHD": 0.376,
+    "OMR": 0.385,
+    "JOD": 0.709,
+    "YER": 530.0,
+}
+_FX_CACHE: Dict[str, Any] = {"ts": 0.0, "rates": dict(_FX_FALLBACK_RATES)}
+
+
+async def fetch_live_fx_rates() -> Dict[str, float]:
+    now = time.time()
+    if _FX_CACHE["ts"] > 0 and (now - float(_FX_CACHE["ts"])) < 1800.0:
+        return _FX_CACHE["rates"]
+    try:
+        async with httpx.AsyncClient(headers=HTTP_HEADERS, follow_redirects=True) as client:
+            r = await client.get("https://open.er-api.com/v6/latest/USD", timeout=5.0)
+            if r.status_code == 200:
+                payload = r.json() or {}
+                raw_rates = payload.get("rates") if isinstance(payload, dict) else None
+                if isinstance(raw_rates, dict) and raw_rates:
+                    merged = dict(_FX_FALLBACK_RATES)
+                    for k, v in raw_rates.items():
+                        ku = str(k or "").strip().upper()
+                        try:
+                            fv = float(v)
+                            if ku and fv > 0:
+                                merged[ku] = fv
+                        except Exception:
+                            continue
+                    merged["USD"] = 1.0
+                    merged["USDT"] = 1.0
+                    merged["USDC"] = 1.0
+                    _FX_CACHE["rates"] = merged
+                    _FX_CACHE["ts"] = now
+                    return merged
+    except Exception as exc:
+        logger.debug(f"Live FX rates fetch warning: {exc}")
+    _FX_CACHE["ts"] = now - 1500.0
+    return _FX_CACHE["rates"]
+
+
 # ==============================================================================
 # FASTAPI ROUTER
 # ==============================================================================
@@ -3240,6 +3310,11 @@ def create_mexc_router() -> APIRouter:
         if not _STATE["last_content_ts"]:
             await sync_live_content(force=True)
         return {"updated_at": _STATE["updated_at"], "events": _STATE["events"]}
+
+    @router.get("/fx-rates")
+    async def get_mexc_fx_rates():
+        rates = await fetch_live_fx_rates()
+        return {"base": "USD", "rates": rates, "updated_at": _now_sa_str()}
 
     return router
 

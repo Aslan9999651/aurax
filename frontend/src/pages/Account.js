@@ -48,6 +48,7 @@ import {
   Send,
   Loader2,
   Clock,
+  Lock,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCrypto } from "../context/CryptoContext";
@@ -1226,37 +1227,82 @@ export default function Account() {
           </div>
         </section>
 
-        {/* 4. ADMIN PANEL ACCESS CARD — STRICTLY FOR MAIN ADMIN & SUB-ADMIN ONLY! */}
-        {user && canAccessAdmin && (
-          <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-amber)]/45 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => nav("/admin")}
-              data-testid="account-page-admin-btn"
-              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 bg-[var(--ax-amber)]/10 hover:bg-[var(--ax-amber)]/18 transition"
+        {/* 4. ADMIN PANEL ACCESS CARD — STRICTLY FOR MAIN ADMIN & VERIFIED SUB-ADMIN ONLY! */}
+        {user && canAccessAdmin && (() => {
+          const subAdminKycSt = isSuperAdmin
+            ? "verified"
+            : String(user.kyc_status || "unverified").toLowerCase();
+          const isSubAdminLocked = !isSuperAdmin && subAdminKycSt !== "verified";
+          const isSubAdminPending = !isSuperAdmin && subAdminKycSt === "pending";
+
+          return (
+            <section
+              className={`rounded-2xl bg-[var(--ax-s1)] border overflow-hidden ${
+                isSubAdminLocked ? "border-[#F5B900]/35" : "border-[var(--ax-amber)]/45"
+              }`}
             >
-              <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-xl bg-[var(--ax-amber)] text-[#090D16] flex items-center justify-center shrink-0">
-                  <ShieldCheck size={18} strokeWidth={2.4} />
-                </span>
-                <div className="text-right">
-                  <div className="text-sm font-extrabold text-[var(--ax-amber)]">
-                    الذهاب إلى صفحة الأدمن
-                  </div>
-                  <div className="text-[11px] text-[var(--ax-text2)]">
-                    {isSuperAdmin ? "صلاحية الأدمن الرئيسي الكاملة" : "لوحة تحكم الأدمن الفرعي"}
+              <button
+                type="button"
+                onClick={() => {
+                  if (isSubAdminLocked) {
+                    toast.info(
+                      isSubAdminPending
+                        ? "جارٍ مراجعة التحقق من هويتك، ستفتح لوحة الإدارة الفرعية فور القبول"
+                        : "يرجى إكمال التحقق من الهوية أولاً للدخول إلى لوحة الإدارة الفرعية"
+                    );
+                    nav("/kyc");
+                    return;
+                  }
+                  nav("/admin");
+                }}
+                data-testid="account-page-admin-btn"
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 bg-[var(--ax-amber)]/10 hover:bg-[var(--ax-amber)]/18 transition"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                      isSubAdminLocked
+                        ? "bg-[var(--ax-s2)] border border-[var(--ax-amber)]/40 text-[var(--ax-amber)]"
+                        : "bg-[var(--ax-amber)] text-[#090D16]"
+                    }`}
+                  >
+                    {isSubAdminLocked ? (
+                      <Lock size={16} strokeWidth={2.4} />
+                    ) : (
+                      <ShieldCheck size={18} strokeWidth={2.4} />
+                    )}
+                  </span>
+                  <div className="text-right min-w-0">
+                    <div className="text-sm font-extrabold text-[var(--ax-amber)] truncate">
+                      {isSubAdminLocked ? "لوحة الأدمن الفرعي (مقفلة)" : "الذهاب إلى صفحة الأدمن"}
+                    </div>
+                    <div className="text-[11px] text-[var(--ax-text2)] truncate">
+                      {isSuperAdmin
+                        ? "صلاحية الأدمن الرئيسي الكاملة"
+                        : isSubAdminPending
+                        ? "جارٍ مراجعة التحقق — ستفتح فور الموافقة"
+                        : isSubAdminLocked
+                        ? "أكمل التحقق من الهوية أولاً للدخول"
+                        : "لوحة تحكم الأدمن الفرعي"}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-1.5 text-xs font-extrabold text-[var(--ax-amber)]">
-                <span className="px-2 py-0.5 rounded-md bg-[var(--ax-amber)]/20 text-[10.5px]">
-                  {isSuperAdmin ? "رئيسي" : "فرعي"}
-                </span>
-                <ChevronLeft size={16} />
-              </div>
-            </button>
-          </section>
-        )}
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[var(--ax-amber)] shrink-0">
+                  <span className="px-2 py-0.5 rounded-md bg-[var(--ax-amber)]/20 text-[10.5px]">
+                    {isSuperAdmin
+                      ? "رئيسي"
+                      : isSubAdminPending
+                      ? "قيد التحقق"
+                      : isSubAdminLocked
+                      ? "يتطلب التحقق"
+                      : "فرعي"}
+                  </span>
+                  <ChevronLeft size={16} />
+                </div>
+              </button>
+            </section>
+          );
+        })()}
 
         {/* 5. CARD GROUP 1 (EXACT MEXC 1000148254.jpg — 7 ITEMS) */}
         <section className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] divide-y divide-[var(--ax-border)]/70 overflow-hidden">

@@ -635,7 +635,7 @@ export default function Spot() {
       } catch {
         /* fallback to direct Binance */
       }
-      const ov = (marketOverrides?.[symbolUpper]?.active ? marketOverrides[symbolUpper] : null) || (getOverrideInfo ? getOverrideInfo(symbolUpper) : null);
+      const ov = getOverrideInfo ? getOverrideInfo(symbolUpper) : null;
       const mScale = ov && ov.active ? Number(ov.mult || 1) : 1;
       for (const base of MARKET_REST_BASES) {
         try {
@@ -697,7 +697,7 @@ export default function Spot() {
     const rowCount = bookViewMode === "both" ? 5 : 10;
     const stepNum = parseFloat(bookStep) || 0.01;
     const fallbackStep = Math.max(stepNum, currentPrice * 0.00004);
-    const ov = getOverrideInfo ? getOverrideInfo(symbolUpper) : null;
+    const ov = (marketOverrides?.[symbolUpper]?.active ? marketOverrides[symbolUpper] : null) || (getOverrideInfo ? getOverrideInfo(symbolUpper) : null);
     const pMult = ov && ov.active ? Number(ov.mult || 1) : 1;
     const buyP = ov && ov.active ? Number(ov.buy_pressure ?? 0.5) : 0.5;
     const qScale = ov && ov.active ? Math.max(0.1, Number(ov.liquidity_mult || 1)) : 1;

@@ -50,7 +50,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
-import { useCrypto } from "../context/CryptoContext";
+import { useCrypto, MexcCurrencySheet, StableCoinIcon } from "../context/CryptoContext";
 import { useThemeMode } from "../components/Layout";
 
 const WALLET_TABS = [
@@ -704,30 +704,20 @@ const getPnlColors = (val) => {
 
 function CoinIcon({ symbol, image, sizeClass = "w-8 h-8" }) {
   const clean = String(symbol || "CO").toUpperCase();
-  const [failed, setFailed] = useState(false);
-  const src = image || KNOWN_LOGOS[clean] || `https://assets.coincap.io/assets/icons/${clean.toLowerCase()}@2x.png`;
-
-  useEffect(() => {
-    setFailed(false);
-  }, [src, clean]);
-
-  if (!src || failed) {
-    return (
-      <div
-        className={`${sizeClass} rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-amber)] flex items-center justify-center font-heading font-extrabold text-[11px] mono shrink-0`}
-      >
-        {clean.slice(0, 2)}
-      </div>
-    );
-  }
-
+  const pxSize = sizeClass.includes("w-10")
+    ? 40
+    : sizeClass.includes("w-9")
+    ? 36
+    : sizeClass.includes("w-7")
+    ? 28
+    : sizeClass.includes("w-6")
+    ? 24
+    : 32;
   return (
-    <img
-      src={src}
-      alt={clean}
-      loading="lazy"
-      onError={() => setFailed(true)}
-      className={`${sizeClass} rounded-full object-cover bg-[var(--ax-s2)] border border-[var(--ax-border)] shrink-0`}
+    <StableCoinIcon
+      symbol={clean}
+      image={image || KNOWN_LOGOS[clean] || ""}
+      size={pxSize}
     />
   );
 }
@@ -868,7 +858,7 @@ function AssetsCurrencyToggle({ user, onCurrencyChanged }) {
 export default function Wallet() {
   const navigate = useNavigate();
   const { user, refresh, applyCurrencySwitch } = useAuth();
-  const { markets = [], preferredCurrency, sarRate, isSar, fmtVal } = useCrypto();
+  const { markets = [], preferredCurrency, sarRate, isSar, fmtVal, assetUnit = "USDT", setAssetUnit, fmtFiat, fmtSignedFiat, fmtAssetUnit } = useCrypto();
   const { isDark, toggleTheme } = useThemeMode();
 
   // Primary MEXC Wallet Tabs (strictly isolated views)
@@ -879,7 +869,9 @@ export default function Wallet() {
 
   // Display preferences
   const [hideBalance, setHideBalance] = useState(false);
-  const [displayUnit, setDisplayUnit] = useState("USDT");
+  const displayUnit = assetUnit || "USDT";
+  const setDisplayUnit = setAssetUnit;
+  const [currencySheet, setCurrencySheet] = useState({ open: false, tab: "crypto", mode: "both", syncAsset: false });
   const [assetSearchOpen, setAssetSearchOpen] = useState(false);
   const [assetSearch, setAssetSearch] = useState("");
   const [compactList, setCompactList] = useState(false);
@@ -990,8 +982,8 @@ export default function Wallet() {
   const [feeIsBank, setFeeIsBank] = useState(false);
 
   useEffect(() => {
-    setDisplayUnit(isSar ? "SAR" : "USDT");
-  }, [isSar]);
+    if (isSar) setDisplayUnit("SAR");
+  }, [isSar, setDisplayUnit]);
 
   // Rotate promo banner smoothly
   useEffect(() => {
@@ -1385,25 +1377,66 @@ export default function Wallet() {
     };
   }, [positions, futuresTrades, priceBySymbol, rate, calcBucketUsdt, futuresBalancesMap]);
 
-  // 2. Live Spot Balances & Spot PNL
+  // 2. Live Spot Balances & TRUE Spot PNL (Unrealized from real buy cost basis + Realized 24h Spot profits & losses!)
   const spotUsdt = useMemo(() => Math.max(0, calcBucketUsdt(spotBalancesMap)), [calcBucketUsdt, spotBalancesMap]);
 
+  const spotCostBasisMap = useMemo(() => {
+    const raw = data?.spot_cost_basis ?? user?.spot_cost_basis;
+    return raw && typeof raw === "object" ? raw : {};
+  }, [data?.spot_cost_basis, user?.spot_cost_basis]);
+
+  const spotPnlLogList = useMemo(() => {
+    const raw = data?.spot_pnl_log ?? user?.spot_pnl_log;
+    return Array.isArray(raw) ? raw : [];
+  }, [data?.spot_pnl_log, user?.spot_pnl_log]);
+
   const spotLiveMetrics = useMemo(() => {
-    let pnlUsdt = 0;
+    let unrealizedUsdt = 0;
+    let heldCostBase = 0;
+    const pnlBySymbol = {};
+
     Object.entries(spotBalancesMap).forEach(([sym, amt]) => {
       const qty = Number(amt || 0);
-      if (qty <= 0 || sym === "USDT" || sym === "USDC" || sym === "SAR") return;
+      if (qty <= 1e-9 || sym === "USDT" || sym === "USDC" || sym === "SAR") return;
       const px = Number(priceBySymbol[sym] || 0);
-      const chg = Number(change24hBySymbol[sym] || 0);
-      if (px > 0) {
-        const val = qty * px;
-        pnlUsdt += val - val / (1 + chg / 100);
+      if (px <= 0) return;
+      const val = qty * px;
+      const basis = spotCostBasisMap[sym];
+      let coinPnl = 0;
+      let coinCost = val;
+      if (basis && Number(basis.qty || 0) > 1e-8 && Number(basis.cost_usdt || 0) > 0) {
+        const avgEntry = Number(basis.cost_usdt) / Number(basis.qty);
+        coinCost = avgEntry * qty;
+        coinPnl = val - coinCost;
+      } else {
+        const chg = Number(change24hBySymbol[sym] || 0);
+        coinPnl = val - val / (1 + chg / 100);
+        coinCost = Math.max(0, val - coinPnl);
+      }
+      unrealizedUsdt += coinPnl;
+      heldCostBase += coinCost;
+      pnlBySymbol[sym] = coinPnl;
+    });
+
+    // Realized Spot PNL (Profits & Losses) in the last 24 hours from closed Spot sells
+    const cutoffMs = Date.now() - TWENTY_FOUR_HOURS_MS;
+    let realizedTodayUsdt = 0;
+    let realizedCostBase = 0;
+    spotPnlLogList.forEach((entry) => {
+      const ts = new Date(entry?.created_at || 0).getTime();
+      if (!Number.isFinite(ts) || ts < cutoffMs) return;
+      const p = Number(entry?.pnl_usdt || 0);
+      if (Number.isFinite(p)) {
+        realizedTodayUsdt += p;
+        realizedCostBase += Math.max(0, Number(entry?.cost_usdt || 0));
       }
     });
-    const base = Math.max(0, spotUsdt - pnlUsdt);
-    const pnlPct = base > 0.0001 ? (pnlUsdt / base) * 100 : 0;
-    return { pnlUsdt, pnlPct };
-  }, [spotBalancesMap, priceBySymbol, change24hBySymbol, spotUsdt]);
+
+    const pnlUsdt = unrealizedUsdt + realizedTodayUsdt;
+    const refBase = Math.max(spotUsdt - pnlUsdt, heldCostBase + realizedCostBase);
+    const pnlPct = refBase > 0.0001 ? (pnlUsdt / refBase) * 100 : 0;
+    return { pnlUsdt, pnlPct, unrealizedUsdt, realizedTodayUsdt, pnlBySymbol };
+  }, [spotBalancesMap, spotCostBasisMap, spotPnlLogList, priceBySymbol, change24hBySymbol, spotUsdt]);
 
   // 3. Fiat, Savings, CFD, Prediction & Overview Totals
   const fiatExtraUsdt = useMemo(
@@ -1488,7 +1521,12 @@ export default function Wallet() {
       const unitPrice = Number(priceBySymbol[c.symbol] || (c.symbol === "USDT" || c.symbol === "USDC" ? 1 : 0));
       const chg24h = Number(change24hBySymbol[c.symbol] || 0);
       const usdValue = bal * unitPrice;
-      const pnlUsdt = c.symbol === "USDT" || c.symbol === "USDC" ? 0 : usdValue - usdValue / (1 + chg24h / 100);
+      const pnlUsdt =
+        c.symbol === "USDT" || c.symbol === "USDC"
+          ? 0
+          : spotLiveMetrics.pnlBySymbol[c.symbol] !== undefined
+          ? Number(spotLiveMetrics.pnlBySymbol[c.symbol])
+          : usdValue - usdValue / (1 + chg24h / 100);
       list.push({
         ...c,
         balance: bal,
@@ -1526,6 +1564,7 @@ export default function Wallet() {
     tradingBalancesMap,
     priceBySymbol,
     change24hBySymbol,
+    spotLiveMetrics.pnlBySymbol,
   ]);
 
   const spotListFiltered = useMemo(() => {
@@ -1647,20 +1686,16 @@ export default function Wallet() {
     [spotUsdt, spotLiveMetrics.pnlPct, futuresLiveMetrics.totalEquityUsdt, futuresLiveMetrics.todayPnlPct, fiatUsdt, predictionUsdt]
   );
 
-  // Format value in active displayUnit (USDT or SAR)
+  // Format value in active global MEXC assetUnit (BTC / ETH / MX / USDC / USDT / Fiat)
   const fmtUnitValue = useCallback(
-    (usdtVal, decimals = 2) => {
-      const n = Number(usdtVal || 0);
-      if (displayUnit === "SAR") return formatCompactNum(n * rate, decimals);
-      return formatCompactNum(n, decimals);
-    },
-    [displayUnit, rate]
+    (usdtVal) => fmtAssetUnit(usdtVal, displayUnit),
+    [fmtAssetUnit, displayUnit]
   );
 
-  const fmtUsdApprox = useCallback((usdtVal) => {
-    const n = Number(usdtVal || 0);
-    return `≈ ${formatCompactNum(n, 2)} USD`;
-  }, []);
+  const fmtUsdApprox = useCallback(
+    (usdtVal) => `≈ ${fmtFiat(usdtVal, { useCodeSuffix: true })}`,
+    [fmtFiat]
+  );
 
   // ============================================================================
   // EXISTING DEPOSIT / WITHDRAW / TRANSFER / FEE / CONVERT HANDLERS (100% INTACT)
@@ -2558,7 +2593,7 @@ export default function Wallet() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setDisplayUnit((u) => (u === "USDT" ? "SAR" : "USDT"))}
+                  onClick={() => setCurrencySheet({ open: true, tab: "crypto", mode: "both", syncAsset: false })}
                   className="inline-flex items-center gap-0.5 text-sm font-extrabold mono text-[var(--ax-text)]"
                 >
                   <span>{displayUnit}</span>
@@ -2567,10 +2602,16 @@ export default function Wallet() {
               </div>
 
               <div className="flex items-center justify-between gap-2 text-xs mono pt-0.5">
-                <span dir="ltr" className="text-[var(--ax-text3)] inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setCurrencySheet({ open: true, tab: "fiat", mode: "both", syncAsset: false })}
+                  data-testid="wallet-overview-fiat-btn"
+                  dir="ltr"
+                  className="text-[var(--ax-text3)] hover:text-[var(--ax-text)] inline-flex items-center gap-1 transition"
+                >
                   <span>{hideBalance ? "••••" : fmtUsdApprox(overviewTotalUsdt)}</span>
                   <ChevronDown size={11} />
-                </span>
+                </button>
 
                 {/* Live PNL Today (Green for Profit / Red for Loss) */}
                 <button
@@ -2583,7 +2624,7 @@ export default function Wallet() {
                   <span dir="ltr">
                     {hideBalance
                       ? "••••"
-                      : `${formatSignedMoney(overviewPnlUsdt, "USD")} (${formatSignedPct(overviewPnlPct)})`}
+                      : `${fmtSignedFiat(overviewPnlUsdt)} (${formatSignedPct(overviewPnlPct)})`}
                   </span>
                   {ovPnl.dir === "up" && <TrendingUp size={12} />}
                   {ovPnl.dir === "down" && <TrendingDown size={12} />}
@@ -2745,7 +2786,7 @@ export default function Wallet() {
                           <div dir="ltr" className="text-[13.5px] font-extrabold text-[var(--ax-text)]">
                             {hideBalance ? "••••" : `${fmtUnitValue(acc.valueUsdt, 2)} ${displayUnit}`}
                           </div>
-                          {acc.valueUsdt > 0 && Math.abs(acc.pnlPct) >= 0.01 && (
+                          {Math.abs(acc.pnlPct) >= 0.01 && (
                             <div dir="ltr" style={{ color: accPnl.text }} className="text-[10.5px] font-bold">
                               {formatSignedPct(acc.pnlPct)}
                             </div>
@@ -2853,7 +2894,7 @@ export default function Wallet() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setDisplayUnit((u) => (u === "USDT" ? "SAR" : "USDT"))}
+                  onClick={() => setCurrencySheet({ open: true, tab: "crypto", mode: "both", syncAsset: false })}
                   className="inline-flex items-center gap-0.5 text-sm font-extrabold mono text-[var(--ax-text)]"
                 >
                   <span>{displayUnit}</span>
@@ -2861,10 +2902,15 @@ export default function Wallet() {
                 </button>
               </div>
 
-              <div dir="ltr" className="text-xs mono text-[var(--ax-text3)] inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCurrencySheet({ open: true, tab: "fiat", mode: "both", syncAsset: false })}
+                dir="ltr"
+                className="text-xs mono text-[var(--ax-text3)] hover:text-[var(--ax-text)] inline-flex items-center gap-1 transition"
+              >
                 <span>{hideBalance ? "••••" : fmtUsdApprox(spotUsdt)}</span>
                 <ChevronDown size={11} />
-              </div>
+              </button>
 
               {/* Spot PNL Today — Green for Profit, Red for Loss */}
               <div className="pt-0.5">
@@ -2880,7 +2926,7 @@ export default function Wallet() {
                   <span dir="ltr" style={{ color: spPnl.text }} className="mono font-extrabold">
                     {hideBalance
                       ? "••••"
-                      : `${formatSignedMoney(spotLiveMetrics.pnlUsdt, "USD")} (${formatSignedPct(
+                      : `${fmtSignedFiat(spotLiveMetrics.pnlUsdt)} (${formatSignedPct(
                           spotLiveMetrics.pnlPct
                         )})`}
                   </span>
@@ -2888,6 +2934,22 @@ export default function Wallet() {
                   {spPnl.dir === "down" && <TrendingDown size={13} color="#F6465D" />}
                   <ChevronLeft size={13} className="text-[var(--ax-text3)]" />
                 </button>
+                {!hideBalance && (Math.abs(spotLiveMetrics.realizedTodayUsdt) >= 0.005 || Math.abs(spotLiveMetrics.unrealizedUsdt) >= 0.005) && (
+                  <div className="flex items-center gap-3 mt-1 text-[10.5px] mono">
+                    <span className="text-[var(--ax-text3)] font-sans">
+                      غير محقق:{" "}
+                      <strong dir="ltr" style={{ color: getPnlColors(spotLiveMetrics.unrealizedUsdt).text }} className="mono">
+                        {fmtSignedFiat(spotLiveMetrics.unrealizedUsdt)}
+                      </strong>
+                    </span>
+                    <span className="text-[var(--ax-text3)] font-sans">
+                      محقق اليوم:{" "}
+                      <strong dir="ltr" style={{ color: getPnlColors(spotLiveMetrics.realizedTodayUsdt).text }} className="mono">
+                        {fmtSignedFiat(spotLiveMetrics.realizedTodayUsdt)}
+                      </strong>
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* 4 Action Buttons */}
@@ -3068,9 +3130,9 @@ export default function Wallet() {
                         <div dir="ltr" className="text-[11px] text-[var(--ax-text3)]">
                           {hideBalance ? "••••" : fmtUsdApprox(c.usdValue)}
                         </div>
-                        {c.balance > 0 && Math.abs(c.pnlUsdt) >= 0.01 && (
-                          <div dir="ltr" style={{ color: pCol.text }} className="text-[10.5px] font-bold">
-                            {hideBalance ? "••" : formatSignedMoney(c.pnlUsdt, "$")}
+                        {c.balance > 0 && Math.abs(c.pnlUsdt) >= 0.005 && (
+                          <div dir="ltr" style={{ color: getPnlColors(c.pnlUsdt).text }} className="text-[10.5px] font-bold">
+                            {hideBalance ? "••" : fmtSignedFiat(c.pnlUsdt)}
                           </div>
                         )}
                         {withdrawableDisplayEnabled && c.withdrawable > 0 && (
@@ -3132,7 +3194,7 @@ export default function Wallet() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setDisplayUnit((u) => (u === "USDT" ? "SAR" : "USDT"))}
+                  onClick={() => setCurrencySheet({ open: true, tab: "crypto", mode: "both", syncAsset: false })}
                   className="inline-flex items-center gap-0.5 text-sm font-extrabold mono text-[var(--ax-text)]"
                 >
                   <span>{displayUnit}</span>
@@ -3140,10 +3202,15 @@ export default function Wallet() {
                 </button>
               </div>
 
-              <div dir="ltr" className="text-xs mono text-[var(--ax-text3)] inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCurrencySheet({ open: true, tab: "fiat", mode: "both", syncAsset: false })}
+                dir="ltr"
+                className="text-xs mono text-[var(--ax-text3)] hover:text-[var(--ax-text)] inline-flex items-center gap-1 transition"
+              >
                 <span>{hideBalance ? "••••" : fmtUsdApprox(futuresLiveMetrics.totalEquityUsdt)}</span>
                 <ChevronDown size={11} />
-              </div>
+              </button>
 
               {/* Live Futures PNL Today — Green for Profit, Red for Loss */}
               <div>
@@ -3156,7 +3223,7 @@ export default function Wallet() {
                   <span dir="ltr" style={{ color: fuPnl.text }} className="mono font-extrabold">
                     {hideBalance
                       ? "••••"
-                      : `${formatSignedMoney(futuresLiveMetrics.todayPnlUsdt, "USD")} (${formatSignedPct(
+                      : `${fmtSignedFiat(futuresLiveMetrics.todayPnlUsdt)} (${formatSignedPct(
                           futuresLiveMetrics.todayPnlPct
                         )})`}
                   </span>
@@ -3415,7 +3482,7 @@ export default function Wallet() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setDisplayUnit((u) => (u === "USDT" ? "SAR" : "USDT"))}
+                  onClick={() => setCurrencySheet({ open: true, tab: "crypto", mode: "both", syncAsset: false })}
                   className="inline-flex items-center gap-0.5 text-sm font-extrabold mono text-[var(--ax-text)]"
                 >
                   <span>{displayUnit}</span>
@@ -3920,13 +3987,13 @@ export default function Wallet() {
               <div className="p-3 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] space-y-1">
                 <div className="text-[var(--ax-text3)]">PNL العقود الفورية</div>
                 <div dir="ltr" style={{ color: spPnl.text }} className="font-extrabold mono text-sm">
-                  {formatSignedMoney(spotLiveMetrics.pnlUsdt, "$")} ({formatSignedPct(spotLiveMetrics.pnlPct)})
+                  {fmtSignedFiat(spotLiveMetrics.pnlUsdt)} ({formatSignedPct(spotLiveMetrics.pnlPct)})
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-[var(--ax-s2)] border border-[var(--ax-border)] space-y-1">
                 <div className="text-[var(--ax-text3)]">PNL العقود الآجلة</div>
                 <div dir="ltr" style={{ color: fuPnl.text }} className="font-extrabold mono text-sm">
-                  {formatSignedMoney(futuresLiveMetrics.todayPnlUsdt, "$")} ({formatSignedPct(futuresLiveMetrics.todayPnlPct)})
+                  {fmtSignedFiat(futuresLiveMetrics.todayPnlUsdt)} ({formatSignedPct(futuresLiveMetrics.todayPnlPct)})
                 </div>
               </div>
             </div>
@@ -5006,7 +5073,7 @@ export default function Wallet() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setDisplayUnit((u) => (u === "USDT" ? "SAR" : "USDT"))}
+                    onClick={() => setCurrencySheet({ open: true, tab: "crypto", mode: "both", syncAsset: false })}
                     className="h-8 px-2.5 rounded-full bg-[#1C212C] border border-white/10 text-xs font-extrabold mono inline-flex items-center gap-1.5 text-white"
                   >
                     <span className="w-4 h-4 rounded-full bg-[#F5B900] text-[#0B0D12] text-[10px] font-black flex items-center justify-center">
@@ -6696,6 +6763,14 @@ export default function Wallet() {
           </div>
         </ModalPortal>
       )}
+
+      <MexcCurrencySheet
+        open={currencySheet.open}
+        onClose={() => setCurrencySheet((s) => ({ ...s, open: false }))}
+        initialTab={currencySheet.tab}
+        mode={currencySheet.mode}
+        syncAssetUnitOnFiat={currencySheet.syncAsset}
+      />
     </div>
   );
 }

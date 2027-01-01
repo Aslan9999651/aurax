@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import httpx
 from fastapi import APIRouter
+from fastapi.responses import Response
 
 logger = logging.getLogger("aurax.mexc_feed")
 
@@ -23,6 +24,9 @@ TICKER_SYNC_INTERVAL = 2.0       # Ultra-fast MEXC + Binance ticker sync every 2
 CONTENT_SYNC_INTERVAL = 15.0     # MEXC announcements, events, new listings & Arabic news every 15s
 KLINE_SYNC_INTERVAL = 90.0       # Refresh real 24h hourly sparkline curves every 90s
 MEXC_WEB_SYMBOLS_TTL = 45.0      # Refresh MEXC web symbolsV2 (real listing openTime & icons) every 45s
+MEXC_FUTURES_DETAIL_TTL = 60.0   # Refresh MEXC futures contract detail (icons, maxLeverage, openTime) every 60s
+_ICON_CACHE_TTL = 86400.0        # Cache proxied coin logos in memory for 24 hours
+_ICON_BYTES_CACHE: Dict[str, Tuple[float, bytes, str]] = {}
 
 MEXC_REST_BASE = "https://api.mexc.com"
 MEXC_WEB_BASE = "https://www.mexc.com"
@@ -163,7 +167,10 @@ _STATE: Dict[str, Any] = {
     "binance_spot": {},          # Raw Binance Spot {SYM: {...}}
     "mexc_web_meta": {},         # {SYM: {openTime, icon, fullName, hot, zone}} from MEXC web symbolsV2
     "mexc_web_meta_ts": 0.0,
-    "known_spot_set": set(),     # Tracks brand-new pairs the instant MEXC lists them!
+    "mexc_futures_meta": {},     # {SYM: {openTime, icon, fullName, maxLeverage}} from MEXC contract/detail
+    "mexc_futures_meta_ts": 0.0,
+    "known_spot_set": set(),     # Tracks brand-new spot pairs the instant MEXC lists them!
+    "known_futures_set": set(),  # Tracks brand-new futures pairs the instant MEXC lists them!
     "live_new_detected": [],     # Symbols detected live since server boot (highest priority)
     "announced_listings": [],    # Symbols extracted directly from MEXC listing announcements
     "kline_history": {},         # {SYM: [24 real hourly prices]}
@@ -1055,9 +1062,12 @@ def _extract_listed_symbol(title: str) -> Optional[str]:
 
 def _logo_for(sym: str) -> str:
     clean = str(sym or "").strip().upper()
-    meta = _STATE["mexc_web_meta"].get(clean)
+    meta = (_STATE.get("mexc_web_meta") or {}).get(clean)
     if meta and meta.get("icon"):
         return meta["icon"]
+    fmeta = (_STATE.get("mexc_futures_meta") or {}).get(clean)
+    if fmeta and fmeta.get("icon"):
+        return fmeta["icon"]
     if clean in KNOWN_COIN_LOGOS:
         return KNOWN_COIN_LOGOS[clean]
     return f"https://bin.bnbstatic.com/static/assets/logos/{clean}.png"
@@ -1071,7 +1081,7 @@ def _format_mexc_icon(raw_icon: str) -> str:
         return ic
     if ic.startswith("/"):
         return f"https://www.mexc.com{ic}"
-    return f"https://www.mexc.com/api/file/download/{ic}"
+    return f"https://public.mocortech.com/{ic}"
 
 
 def _parse_rss_or_atom(xml_text: str, source_name: str, limit: int = 12) -> List[dict]:
@@ -1200,6 +1210,42 @@ async def _refresh_mexc_web_symbols(client: httpx.AsyncClient) -> Dict[str, dict
         except Exception as exc:
             logger.debug(f"MEXC web symbols fetch error ({url}): {exc}")
     return _STATE["mexc_web_meta"]
+
+
+async def _refresh_mexc_futures_detail(client: httpx.AsyncClient) -> Dict[str, dict]:
+    now = time.time()
+    if _STATE.get("mexc_futures_meta") and (now - float(_STATE.get("mexc_futures_meta_ts") or 0)) < MEXC_FUTURES_DETAIL_TTL:
+        return _STATE["mexc_futures_meta"]
+    try:
+        r = await client.get(f"{MEXC_FUTURES_BASE}/api/v1/contract/detail", timeout=7.0)
+        if r.status_code == 200:
+            payload = r.json()
+            raw = payload.get("data") if isinstance(payload, dict) else []
+            if isinstance(raw, list) and raw:
+                meta: Dict[str, dict] = {}
+                for item in raw:
+                    if not isinstance(item, dict):
+                        continue
+                    if str(item.get("quoteCoin") or "").upper() != "USDT":
+                        continue
+                    sym = str(item.get("baseCoin") or "").upper()
+                    if not sym:
+                        continue
+                    icon_url = _format_mexc_icon(item.get("icon") or "")
+                    meta[sym] = {
+                        "symbol": sym,
+                        "fullName": str(item.get("baseCoinName") or item.get("displayNameEn") or sym),
+                        "icon": icon_url,
+                        "maxLeverage": int(item.get("maxLeverage") or 100),
+                        "openTime": int(item.get("createTime") or 0),
+                    }
+                if meta:
+                    _STATE["mexc_futures_meta"] = meta
+                    _STATE["mexc_futures_meta_ts"] = now
+                    return meta
+    except Exception as exc:
+        logger.debug(f"MEXC futures detail fetch error: {exc}")
+    return _STATE.get("mexc_futures_meta") or {}
 
 
 # ==============================================================================
@@ -1383,28 +1429,49 @@ async def sync_live_tickers(force: bool = False) -> Dict[str, Any]:
 
     async with _LOCK_TICKER:
         async with httpx.AsyncClient(headers=HTTP_HEADERS, follow_redirects=True) as client:
-            mexc_spot, mexc_fut, binance_spot, _ = await asyncio.gather(
+            mexc_spot, mexc_fut, binance_spot, _, _ = await asyncio.gather(
                 _fetch_mexc_spot_tickers(client),
                 _fetch_mexc_futures_tickers(client),
                 _fetch_binance_spot_tickers(client),
                 _refresh_mexc_web_symbols(client),
+                _refresh_mexc_futures_detail(client),
                 return_exceptions=True,
             )
 
-        newly_listed_right_now: List[str] = []
-        if isinstance(mexc_spot, dict) and mexc_spot:
-            prev_known: Set[str] = _STATE["known_spot_set"]
-            cur_set = set(mexc_spot.keys())
-            if prev_known:
-                diff = [s for s in (cur_set - prev_known) if float(mexc_spot[s].get("price") or 0) > 0]
-                if diff:
-                    newly_listed_right_now = diff[:5]
-                    _STATE["live_new_detected"] = (diff + _STATE["live_new_detected"])[:15]
-            _STATE["known_spot_set"] = cur_set
-            _STATE["mexc_spot"] = mexc_spot
+            newly_listed_right_now: List[str] = []
+            refresh_meta_needed = False
+            if isinstance(mexc_spot, dict) and mexc_spot:
+                prev_known: Set[str] = _STATE["known_spot_set"]
+                cur_set = set(mexc_spot.keys())
+                if prev_known:
+                    diff = [s for s in (cur_set - prev_known) if float(mexc_spot[s].get("price") or 0) > 0]
+                    if diff:
+                        newly_listed_right_now.extend(diff[:10])
+                        _STATE["live_new_detected"] = list(dict.fromkeys(diff + _STATE["live_new_detected"]))[:40]
+                        refresh_meta_needed = True
+                _STATE["known_spot_set"] = cur_set
+                _STATE["mexc_spot"] = mexc_spot
 
-        if isinstance(mexc_fut, dict) and mexc_fut:
-            _STATE["raw_mexc_futures"] = mexc_fut
+            if isinstance(mexc_fut, dict) and mexc_fut:
+                prev_fut: Set[str] = _STATE.get("known_futures_set") or set()
+                cur_fut_set = set(mexc_fut.keys())
+                if prev_fut:
+                    fdiff = [s for s in (cur_fut_set - prev_fut) if float(mexc_fut[s].get("price") or 0) > 0]
+                    if fdiff:
+                        newly_listed_right_now.extend([s for s in fdiff if s not in newly_listed_right_now][:10])
+                        _STATE["live_new_detected"] = list(dict.fromkeys(fdiff + _STATE["live_new_detected"]))[:40]
+                        refresh_meta_needed = True
+                _STATE["known_futures_set"] = cur_fut_set
+                _STATE["raw_mexc_futures"] = mexc_fut
+
+            if refresh_meta_needed:
+                _STATE["mexc_web_meta_ts"] = 0.0
+                _STATE["mexc_futures_meta_ts"] = 0.0
+                await asyncio.gather(
+                    _refresh_mexc_web_symbols(client),
+                    _refresh_mexc_futures_detail(client),
+                    return_exceptions=True,
+                )
         if isinstance(binance_spot, dict) and binance_spot:
             _STATE["binance_spot"] = binance_spot
 
@@ -1979,7 +2046,15 @@ def get_cached_exchange_prices() -> Dict[str, dict]:
     # Refresh live interpolation on active overrides before returning
     if _OVERRIDES:
         _apply_overrides_to_live_maps()
-    return _STATE["spot_tickers"] or {}
+    spot = _STATE["spot_tickers"] or {}
+    fut = _STATE["mexc_futures"] or {}
+    if not fut:
+        return spot
+    merged = dict(spot)
+    for sym, item in fut.items():
+        if sym not in merged and float(item.get("price") or 0) > 0:
+            merged[sym] = item
+    return merged
 
 
 # ==============================================================================
@@ -2316,6 +2391,56 @@ async def fetch_symbol_klines(symbol: str, interval: str = "1h", limit: int = 20
             logger.debug(f"MEXC klines fetch error ({pair}): {exc}")
 
         if not candles:
+            # Try MEXC Futures contract klines for MEXC futures-only coins
+            fut_iv_map = {
+                "1m": "Min1", "3m": "Min1", "5m": "Min5", "15m": "Min15", "30m": "Min30",
+                "1h": "Min60", "2h": "Min60", "4h": "Hour4", "6h": "Hour4", "8h": "Hour8",
+                "12h": "Hour4", "1d": "Day1", "3d": "Day1", "1w": "Week1", "1M": "Month1",
+            }
+            f_iv = fut_iv_map.get(tf_key, "Min60")
+            try:
+                fr = await client.get(
+                    f"{MEXC_FUTURES_BASE}/api/v1/contract/kline/{sym}_USDT",
+                    params={"interval": f_iv},
+                    timeout=6.0,
+                )
+                if fr.status_code == 200:
+                    fp = fr.json()
+                    fd = fp.get("data") if isinstance(fp, dict) else None
+                    if isinstance(fd, dict) and isinstance(fd.get("time"), list) and fd["time"]:
+                        source = "mexc_futures"
+                        times = fd.get("time") or []
+                        opens = fd.get("open") or []
+                        highs = fd.get("high") or []
+                        lows = fd.get("low") or []
+                        closes = fd.get("close") or []
+                        vols = fd.get("vol") or []
+                        amts = fd.get("amount") or []
+                        raw_fc = []
+                        n_len = min(len(times), len(opens), len(highs), len(lows), len(closes))
+                        for idx_k in range(max(0, n_len - req_limit), n_len):
+                            c_val = float(closes[idx_k] or 0)
+                            if c_val <= 0:
+                                continue
+                            t_sec = int(times[idx_k])
+                            t_ms = t_sec * 1000 if t_sec < 10_000_000_000 else t_sec
+                            v_val = float(vols[idx_k]) if idx_k < len(vols) else 0.0
+                            q_val = float(amts[idx_k]) if idx_k < len(amts) else v_val * c_val
+                            raw_fc.append({
+                                "time": t_ms,
+                                "open": float(opens[idx_k]),
+                                "high": float(highs[idx_k]),
+                                "low": float(lows[idx_k]),
+                                "close": c_val,
+                                "volume": v_val,
+                                "closeTime": t_ms + 60000,
+                                "quoteVolume": q_val,
+                            })
+                        candles = _aggregate_candles(raw_fc, agg_factor)[-limit:]
+            except Exception as exc:
+                logger.debug(f"MEXC futures klines fetch error ({sym}): {exc}")
+
+        if not candles:
             source = "binance"
             b_factor = 1 if binance_iv in ("3m", "2h", "6h", "8h", "12h", "3d") else agg_factor
             b_limit = min(500, max(60, int(limit or 200)) * b_factor)
@@ -2460,6 +2585,49 @@ async def fetch_symbol_depth_and_trades(symbol: str, limit: int = 25) -> Dict[st
                     "time": int((item or {}).get("time") or int(time.time() * 1000)),
                     "isSell": bool((item or {}).get("isBuyerMaker")),
                 })
+
+        if not bids or not asks:
+            try:
+                fdr = await client.get(
+                    f"{MEXC_FUTURES_BASE}/api/v1/contract/depth/{sym}_USDT",
+                    params={"limit": limit},
+                    timeout=4.5,
+                )
+                if fdr.status_code == 200:
+                    fp = fdr.json()
+                    fd = fp.get("data") if isinstance(fp, dict) else None
+                    if isinstance(fd, dict) and (fd.get("bids") or fd.get("asks")):
+                        source = "mexc_futures"
+                        bids = [{"price": float(row[0]), "qty": float(row[1])} for row in (fd.get("bids") or [])[:limit] if len(row) >= 2 and float(row[0]) > 0]
+                        asks = [{"price": float(row[0]), "qty": float(row[1])} for row in (fd.get("asks") or [])[:limit] if len(row) >= 2 and float(row[0]) > 0]
+            except Exception:
+                pass
+
+        if not trades:
+            try:
+                ftr = await client.get(
+                    f"{MEXC_FUTURES_BASE}/api/v1/contract/deals/{sym}_USDT",
+                    params={"limit": 30},
+                    timeout=4.5,
+                )
+                if ftr.status_code == 200:
+                    fp = ftr.json()
+                    flist = fp.get("data") if isinstance(fp, dict) else []
+                    if isinstance(flist, list) and flist:
+                        for item in flist[:30]:
+                            p = float((item or {}).get("p") or 0)
+                            q = float((item or {}).get("v") or 0)
+                            if p <= 0:
+                                continue
+                            trades.append({
+                                "id": str(uuid.uuid4().hex[:8]),
+                                "price": p,
+                                "qty": q,
+                                "time": int((item or {}).get("t") or int(time.time() * 1000)),
+                                "isSell": int((item or {}).get("T") or 1) == 2,
+                            })
+            except Exception:
+                pass
 
         if not bids or not asks:
             source = "binance"
@@ -2878,11 +3046,138 @@ def create_mexc_router() -> APIRouter:
             await sync_live_tickers(force=True)
         return build_tickers_tick_payload()
 
+    @router.get("/all-markets")
+    async def get_mexc_all_markets():
+        if not _STATE["spot_tickers"]:
+            await sync_live_tickers(force=True)
+        now_ms = int(time.time() * 1000)
+        new_cutoff_ms = now_ms - 14 * 24 * 3600 * 1000
+        web_meta = _STATE.get("mexc_web_meta") or {}
+        fut_meta = _STATE.get("mexc_futures_meta") or {}
+        live_new = set(_STATE.get("live_new_detected") or [])
+        announced_new = set(_STATE.get("announced_listings") or [])
+
+        spot_out = []
+        for sym, item in (_STATE["spot_tickers"] or {}).items():
+            p = float(item.get("price") or 0)
+            if p <= 0:
+                continue
+            wm = web_meta.get(sym) or {}
+            ot = int(wm.get("openTime") or 0)
+            is_new = (sym in live_new) or (sym in announced_new) or (ot > new_cutoff_ms)
+            spot_out.append({
+                "s": sym,
+                "n": wm.get("fullName") or sym,
+                "p": p,
+                "c": round(float(item.get("change24h") or 0), 2),
+                "v": float(item.get("volume") or 0),
+                "h": float(item.get("high") or p),
+                "l": float(item.get("low") or p),
+                "i": wm.get("icon") or item.get("image") or _logo_for(sym),
+                "ot": ot,
+                "hot": bool(wm.get("hot")),
+                "zf": bool(wm.get("zeroFee")),
+                "zn": wm.get("zone") or "",
+                "is_new": is_new,
+                "ov": bool(item.get("override_active")),
+            })
+        spot_out.sort(key=lambda x: (0 if x["ov"] else 1, -x["v"]))
+
+        fut_out = []
+        for sym, item in (_STATE["mexc_futures"] or {}).items():
+            p = float(item.get("price") or 0)
+            if p <= 0:
+                continue
+            fm = fut_meta.get(sym) or {}
+            wm = web_meta.get(sym) or {}
+            ot = int(fm.get("openTime") or wm.get("openTime") or 0)
+            is_new = (sym in live_new) or (sym in announced_new) or (ot > new_cutoff_ms)
+            fut_out.append({
+                "s": sym,
+                "n": fm.get("fullName") or wm.get("fullName") or sym,
+                "p": p,
+                "c": round(float(item.get("change24h") or 0), 2),
+                "v": float(item.get("volume") or 0),
+                "h": float(item.get("high") or p),
+                "l": float(item.get("low") or p),
+                "i": fm.get("icon") or wm.get("icon") or item.get("image") or _logo_for(sym),
+                "fr": float(item.get("funding_rate") or 0),
+                "ml": int(fm.get("maxLeverage") or 100),
+                "ot": ot,
+                "hot": bool(wm.get("hot")),
+                "zf": bool(wm.get("zeroFee")),
+                "is_new": is_new,
+                "ov": bool(item.get("override_active")),
+            })
+        fut_out.sort(key=lambda x: (0 if x["ov"] else 1, -x["v"]))
+
+        return {
+            "updated_at": _STATE["updated_at"] or _now_sa_str(),
+            "total_spot": len(spot_out),
+            "total_futures": len(fut_out),
+            "new_listings": _STATE["listings"],
+            "spot": spot_out,
+            "futures": fut_out,
+        }
+
+    @router.get("/icon/{symbol}")
+    async def get_mexc_coin_icon(symbol: str):
+        sym = _clean_sym(symbol)
+        if not sym:
+            return Response(status_code=404)
+        now = time.time()
+        cached = _ICON_BYTES_CACHE.get(sym)
+        if cached and (now - cached[0]) < _ICON_CACHE_TTL:
+            return Response(
+                content=cached[1],
+                media_type=cached[2],
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+
+        wm = (_STATE.get("mexc_web_meta") or {}).get(sym) or {}
+        fm = (_STATE.get("mexc_futures_meta") or {}).get(sym) or {}
+        candidates: List[str] = []
+        for raw_ic in (wm.get("icon"), fm.get("icon")):
+            if raw_ic:
+                candidates.append(raw_ic)
+                if "public.mocortech.com/" in raw_ic:
+                    fid = raw_ic.split("public.mocortech.com/")[-1]
+                    candidates.append(f"https://www.mexc.com/api/file/download/{fid}")
+                elif "/api/file/download/" in raw_ic:
+                    fid = raw_ic.split("/api/file/download/")[-1]
+                    candidates.append(f"https://public.mocortech.com/{fid}")
+        if sym in KNOWN_COIN_LOGOS:
+            candidates.append(KNOWN_COIN_LOGOS[sym])
+        candidates.extend([
+            f"https://bin.bnbstatic.com/static/assets/logos/{sym}.png",
+            f"https://assets.coincap.io/assets/icons/{sym.lower()}@2x.png",
+        ])
+
+        async with httpx.AsyncClient(headers=HTTP_HEADERS, follow_redirects=True) as client:
+            for url in dict.fromkeys(candidates):
+                try:
+                    r = await client.get(url, timeout=4.0)
+                    ctype = str(r.headers.get("content-type") or "")
+                    if r.status_code == 200 and r.content and ("image" in ctype or len(r.content) > 120):
+                        media = ctype.split(";")[0] if "image" in ctype else "image/png"
+                        if len(_ICON_BYTES_CACHE) > 2500:
+                            _ICON_BYTES_CACHE.clear()
+                        _ICON_BYTES_CACHE[sym] = (now, r.content, media)
+                        return Response(
+                            content=r.content,
+                            media_type=media,
+                            headers={"Cache-Control": "public, max-age=86400"},
+                        )
+                except Exception:
+                    continue
+        return Response(status_code=404)
+
     @router.get("/symbols")
-    async def get_mexc_symbols(q: str = "", limit: int = 80):
+    async def get_mexc_symbols(q: str = "", limit: int = 120):
         if not _STATE["spot_tickers"]:
             await sync_live_tickers(force=True)
         spot = get_cached_exchange_prices()
+        web_meta = _STATE.get("mexc_web_meta") or {}
         term = str(q or "").strip().upper()
         items = list(spot.values())
         if term:
@@ -2890,6 +3185,7 @@ def create_mexc_router() -> APIRouter:
                 x for x in items
                 if term in str(x.get("symbol") or "").upper()
                 or term in str(x.get("pair") or "").upper()
+                or term in str((web_meta.get(str(x.get("symbol") or "").upper()) or {}).get("fullName") or "").upper()
             ]
         items.sort(
             key=lambda x: (
@@ -2899,7 +3195,17 @@ def create_mexc_router() -> APIRouter:
                 -float(x.get("volume") or 0),
             )
         )
-        return {"total": len(spot), "symbols": items[: min(200, max(10, int(limit or 80)))]}
+        cap = min(2500, max(10, int(limit or 120)))
+        out = []
+        for x in items[:cap]:
+            sym = str(x.get("symbol") or "").upper()
+            wm = web_meta.get(sym) or {}
+            out.append({
+                **x,
+                "name": wm.get("fullName") or sym,
+                "image": wm.get("icon") or x.get("image") or _logo_for(sym),
+            })
+        return {"total": len(spot), "symbols": out}
 
     @router.get("/klines")
     async def get_mexc_klines(symbol: str = "BTC", interval: str = "1h", limit: int = 200):

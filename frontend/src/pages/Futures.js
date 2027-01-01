@@ -317,7 +317,18 @@ async function submitWalletTransfer(payload) {
 
 const FUTURES_PREF_MARGIN_KEY = "aurax_futures_margin_mode";
 const FUTURES_PREF_LEV_KEY = "aurax_futures_leverage";
+const FUTURES_LAST_SYM_KEY = "aurax_futures_last_symbol";
 const FUTURES_CACHE_PREFIX = "aurax_futures_cache_v1_";
+
+function readSavedFuturesSymbol() {
+  try {
+    const v = cleanSymbol(localStorage.getItem(FUTURES_LAST_SYM_KEY) || "");
+    if (v) return v;
+  } catch {
+    /* ignore */
+  }
+  return "BTC";
+}
 const _MEM_FUTURES_CACHE = {};
 
 function readSavedMarginMode() {
@@ -377,7 +388,7 @@ export default function Futures() {
   const [searchParams] = useSearchParams();
   const { isDark, toggleTheme } = useThemeMode();
 
-  const initialSymbol = cleanSymbol(searchParams.get("symbol")) || "BTC";
+  const initialSymbol = cleanSymbol(searchParams.get("symbol")) || readSavedFuturesSymbol();
 
   // Live streaming tickers & depth
   const [streamMap, setStreamMap] = useState({});
@@ -615,6 +626,30 @@ export default function Futures() {
   const [closedTrades, setClosedTrades] = useState(() => readFuturesCache(user?.user_id)?.closedTrades || []);
   const [capitalFlow, setCapitalFlow] = useState(() => readFuturesCache(user?.user_id)?.capitalFlow || []);
   const [instantBalances, setInstantBalances] = useState(null);
+
+  // Persist last selected Futures symbol across Chart navigation & app restarts
+  useEffect(() => {
+    const clean = cleanSymbol(selectedSymbol);
+    if (!clean) return;
+    try {
+      localStorage.setItem(FUTURES_LAST_SYM_KEY, clean);
+    } catch {
+      /* ignore */
+    }
+  }, [selectedSymbol]);
+
+  // Sync URL symbol param changes when navigated explicitly with ?symbol=...
+  useEffect(() => {
+    const fromUrl = cleanSymbol(searchParams.get("symbol"));
+    if (fromUrl) {
+      setSelectedSymbol(fromUrl);
+      try {
+        localStorage.setItem(FUTURES_LAST_SYM_KEY, fromUrl);
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     try {

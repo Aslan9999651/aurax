@@ -21,7 +21,7 @@ import {
   ShieldCheck,
   Infinity as InfinityIcon,
 } from "lucide-react";
-import { useCrypto, getCoinIconUrl } from "../context/CryptoContext";
+import { useCrypto, getCoinIconUrl, StableCoinIcon } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
 
 function ModalPortal({ children }) {
@@ -70,23 +70,7 @@ function fmtMexcPrice(raw) {
   return n.toFixed(7).replace(/0+$/, "");
 }
 
-function fmtUsdSub(raw, isSar, sarRate) {
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return isSar ? "0.00 SAR" : "$0.00";
-  const val = isSar ? n * Number(sarRate || 3.75) : n;
-  const prefix = isSar ? "" : "$";
-  const suffix = isSar ? " SAR" : "";
-  if (val >= 1000) {
-    return `${prefix}${val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${suffix}`;
-  }
-  if (val >= 1) {
-    return `${prefix}${val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${suffix}`;
-  }
-  if (val >= 0.001) {
-    return `${prefix}${val.toFixed(4).replace(/0+$/, "")}${suffix}`;
-  }
-  return `${prefix}${val.toFixed(7).replace(/0+$/, "")}${suffix}`;
-}
+
 
 function fmtMexcVol(raw) {
   const v = Number(raw);
@@ -195,42 +179,18 @@ const ASSET_COLORS = {
 
 function CoinBadgeIcon({ symbol, image, size = 34 }) {
   const clean = String(symbol || "A").replace(/\(.*\)/, "").trim().toUpperCase();
-  const proxyUrl = getCoinIconUrl(clean);
-  const primarySrc = image || proxyUrl;
-  const [stage, setStage] = useState(0); // 0 = primary, 1 = backend proxy, 2 = colored initials
-
-  useEffect(() => {
-    setStage(0);
-  }, [clean, image]);
-
-  const bg = ASSET_COLORS[symbol] || ASSET_COLORS[clean] || "#2563EB";
-  const short = clean.slice(0, 2).toUpperCase();
-
-  const activeSrc =
-    stage === 0 ? primarySrc : stage === 1 && proxyUrl && proxyUrl !== primarySrc ? proxyUrl : "";
-
-  if (activeSrc) {
+  const bg = ASSET_COLORS[symbol] || ASSET_COLORS[clean];
+  if (bg && ["US30", "NAS100", "SPX500", "HK50", "USOIL", "BRENT", "EURUSD", "GBPUSD", "AUDUSD", "SPI200", "XAUUSD", "XAGUSD", "XAGAUD", "NVDA", "MU", "TSLA", "PLTR", "AAPL", "CRWD", "PANW", "MSTR", "FCX", "SOXL", "ANT", "SPACEX", "OPENAI", "STRIPE", "CYPH"].includes(symbol)) {
     return (
-      <img
-        src={activeSrc}
-        alt={symbol}
-        loading="lazy"
-        decoding="async"
-        onError={() => setStage((s) => (s === 0 && proxyUrl && proxyUrl !== primarySrc ? 1 : 2))}
-        style={{ width: size, height: size }}
-        className="rounded-full object-cover shrink-0 bg-white/5 border border-[var(--ax-border)]"
-      />
+      <span
+        style={{ width: size, height: size, backgroundColor: bg }}
+        className="rounded-full shrink-0 flex items-center justify-center text-white font-heading font-black text-[11px] border border-white/15 shadow-sm"
+      >
+        {clean.slice(0, 2).toUpperCase()}
+      </span>
     );
   }
-
-  return (
-    <span
-      style={{ width: size, height: size, backgroundColor: bg }}
-      className="rounded-full shrink-0 flex items-center justify-center text-white font-heading font-black text-[11px] border border-white/15 shadow-sm"
-    >
-      {short}
-    </span>
-  );
+  return <StableCoinIcon symbol={clean} image={image} size={size} />;
 }
 
 /* ============================================================================
@@ -806,6 +766,7 @@ export default function Markets() {
     getEffectiveVolume,
     sarRate = 3.75,
     isSar = false,
+    fmtFiat,
   } = useCrypto();
   const [visibleCount, setVisibleCount] = useState(80);
   const { isEn } = useAuth();
@@ -1578,7 +1539,7 @@ export default function Markets() {
             {fmtMexcPrice(dispPrice)}
           </div>
           <div className="text-[11px] mono text-[var(--ax-text3)]">
-            {fmtUsdSub(row.price, isSar || spotQuote === "SAR", sarRate)}
+            {spotQuote === "SAR" ? fmtFiat(row.price, { code: "SAR" }) : fmtFiat(row.price)}
           </div>
         </div>
 
@@ -1669,7 +1630,7 @@ export default function Markets() {
             {fmtMexcPrice(row.price)}
           </div>
           <div className="text-[11px] mono text-[var(--ax-text3)]">
-            {fmtUsdSub(row.price, isSar, sarRate)}
+            {fmtFiat(row.price)}
           </div>
         </div>
 

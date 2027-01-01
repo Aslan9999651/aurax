@@ -303,6 +303,15 @@ const KYC_SECTION_META = {
     descEn:
       "Complete Identity Verification (KYC) to unlock Perpetual Futures trading and leverage positions.",
   },
+  admin: {
+    icon: ShieldCheck,
+    titleAr: "لوحة الإدارة الفرعية مقفلة قبل التحقق",
+    titleEn: "Sub-Admin Panel Locked",
+    descAr:
+      "أكمل إجراءات التحقق من الهوية (KYC) أولاً لتفعيل الدخول إلى لوحة تحكم الأدمن الفرعي وإدارة حسابات إحالتك.",
+    descEn:
+      "Complete Identity Verification (KYC) first to unlock access to the Sub-Admin Panel.",
+  },
 };
 
 function KycGate({ section = "wallet", children }) {
@@ -400,7 +409,11 @@ function KycGate({ section = "wallet", children }) {
           </h1>
           <p className="text-xs text-[var(--ax-text2)] leading-relaxed">
             {isPending
-              ? isEn
+              ? section === "admin"
+                ? isEn
+                  ? "We received your identity documents and selfie. Your Sub-Admin Panel will unlock automatically once approved by the main admin."
+                  : "تم استلام صور الوثيقة وصورة السيلفي بنجاح. سيتم فتح لوحة الإدارة الفرعية تلقائياً فور موافقة الإدارة الرئيسية."
+                : isEn
                 ? "We received your identity documents and selfie. Trading, deposits, and withdrawals will unlock automatically once approved."
                 : "تم استلام صور الوثيقة وصورة السيلفي بنجاح. سيتم فتح الإيداع والسحب والتداول تلقائياً فور موافقة الإدارة."
               : isEn
@@ -475,6 +488,16 @@ function KycGate({ section = "wallet", children }) {
             <RefreshCw size={13} className={checking ? "animate-spin text-[#F5B900]" : ""} />
             <span>{isEn ? "Refresh Status" : "تحديث حالة التحقق"}</span>
           </button>
+
+          {section === "admin" && (
+            <button
+              type="button"
+              onClick={() => navigate("/")}
+              className="w-full h-10 rounded-xl bg-transparent hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs font-bold text-[var(--ax-text3)] flex items-center justify-center gap-1.5 transition"
+            >
+              <span>{isEn ? "Back to Home" : "العودة إلى الرئيسية"}</span>
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -1101,7 +1124,9 @@ function AppRoutes() {
           path="/admin"
           element={
             <Protected admin>
-              <Admin />
+              <KycGate section="admin">
+                <Admin />
+              </KycGate>
             </Protected>
           }
         />

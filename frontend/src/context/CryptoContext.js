@@ -81,7 +81,9 @@ export function CryptoProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [serverSarRate, setServerSarRate] = useState(3.75);
   const wsRef = useRef(null);
+  const backendWsRef = useRef(null);
   const reconnectTimer = useRef(null);
+  const backendReconnectTimer = useRef(null);
   const tickerBuffer = useRef({});
   const rafId = useRef(null);
   const hasRealFeedRef = useRef(false);
@@ -270,18 +272,24 @@ export function CryptoProvider({ children }) {
     );
   }, [applyOverridePatchToCoin]);
 
-  const fetchMarketOverrides = useCallback(async () => {
-    try {
-      const { data } = await api.get("/market-overrides");
-      const nextMap = data && typeof data.overrides === "object" ? data.overrides : {};
-      overridesRef.current = nextMap;
-      setMarketOverrides(nextMap);
+  const applyOverridesMap = useCallback(
+    (nextMap) => {
+      const safeMap = nextMap && typeof nextMap === "object" ? nextMap : {};
+      overridesRef.current = safeMap;
+      setMarketOverrides(safeMap);
 
-      // Immediately reflect newly active or cleared overrides onto markets state!
+      // Broadcast instant sub-second pulse event for MarketChart / Spot / Futures / Admin
+      try {
+        window.dispatchEvent(new CustomEvent("aurax-override-tick", { detail: safeMap }));
+      } catch {
+        /* ignore */
+      }
+
+      // Immediately reflect newly active, oscillating, or cleared overrides onto markets state!
       setMarkets((prev) =>
         prev.map((coin) => {
           const sym = cleanSymKey(coin.symbol);
-          const ov = nextMap[sym];
+          const ov = safeMap[sym];
           const baseP = coin._rawPrice || (ov?.real_price > 0 ? Number(ov.real_price) : extractPrice(coin, 0));
           const baseC = coin._rawChange ?? coin.price_change_percentage_24h;
           const baseV = coin._rawVol ?? coin.total_volume;
@@ -297,14 +305,25 @@ export function CryptoProvider({ children }) {
             low_24h: patched.low24h,
             total_volume: patched.volume24h,
             override_active: patched.override_active,
+            wave_phase: ov?.wave_phase || "normal",
+            buy_pressure: ov?.buy_pressure ?? 0.5,
             _tick: (coin._tick || 0) + 1,
           };
         })
       );
+    },
+    [applyOverridePatchToCoin]
+  );
+
+  const fetchMarketOverrides = useCallback(async () => {
+    try {
+      const { data } = await api.get("/market-overrides");
+      const nextMap = data && typeof data.overrides === "object" ? data.overrides : {};
+      applyOverridesMap(nextMap);
     } catch {
       /* ignore transient errors */
     }
-  }, [applyOverridePatchToCoin]);
+  }, [applyOverridesMap]);
 
   const fetchBinanceRest = useCallback(async () => {
     try {
@@ -431,12 +450,63 @@ export function CryptoProvider({ children }) {
       }
     };
 
+    const connectBackendWS = () => {
+      if (closedByCleanup) return;
+      try {
+        const baseHttp = String(
+          process.env.REACT_APP_BACKEND_URL || process.env.REACT_APP_API_URL || window.location.origin
+        ).replace(/\/$/, "");
+        const wsUrl = `${baseHttp.replace(/^http/i, "ws")}/api/ws`;
+        const bws = new WebSocket(wsUrl);
+        backendWsRef.current = bws;
+
+        bws.onmessage = (evt) => {
+          if (closedByCleanup) return;
+          try {
+            const msg = JSON.parse(evt.data);
+            if (
+              (msg?.type === "market_override_tick" || msg?.type === "market_override_update") &&
+              msg.overrides &&
+              typeof msg.overrides === "object"
+            ) {
+              applyOverridesMap(msg.overrides);
+            } else if (
+              msg?.type === "mexc_tickers_tick" &&
+              msg.market_overrides &&
+              typeof msg.market_overrides === "object"
+            ) {
+              applyOverridesMap(msg.market_overrides);
+            }
+          } catch {
+            /* ignore */
+          }
+        };
+
+        bws.onclose = () => {
+          if (!closedByCleanup) {
+            backendReconnectTimer.current = setTimeout(connectBackendWS, 2500);
+          }
+        };
+
+        bws.onerror = () => {
+          try {
+            bws.close();
+          } catch {}
+        };
+      } catch {
+        if (!closedByCleanup) {
+          backendReconnectTimer.current = setTimeout(connectBackendWS, 3500);
+        }
+      }
+    };
+
     fetchMarketOverrides();
     fetchBackendMarkets();
     fetchBinanceRest();
     connectWS();
+    connectBackendWS();
 
-    const ovTimer = setInterval(fetchMarketOverrides, 1500);
+    const ovTimer = setInterval(fetchMarketOverrides, 2000);
     const restTimer = setInterval(fetchBinanceRest, 2500);
     const backendTimer = setInterval(fetchBackendMarkets, 5000);
 
@@ -466,12 +536,16 @@ export function CryptoProvider({ children }) {
       clearInterval(backendTimer);
       clearInterval(microTickTimer);
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
+      if (backendReconnectTimer.current) clearTimeout(backendReconnectTimer.current);
       if (rafId.current) cancelAnimationFrame(rafId.current);
       try {
         wsRef.current?.close();
       } catch {}
+      try {
+        backendWsRef.current?.close();
+      } catch {}
     };
-  }, [fetchMarketOverrides, fetchBackendMarkets, fetchBinanceRest, queuePriceUpdate]);
+  }, [applyOverridesMap, fetchMarketOverrides, fetchBackendMarkets, fetchBinanceRest, queuePriceUpdate]);
 
   return (
     <CryptoContext.Provider

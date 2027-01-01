@@ -5078,7 +5078,7 @@ function MarketControlPanel({ accentBgSolid }) {
     const id = window.setInterval(() => {
       loadCoinDetail(selectedSymbol, previewInterval, true);
       loadList(coinSearch);
-    }, 2200);
+    }, 1000);
     return () => window.clearInterval(id);
   }, [selectedSymbol, previewInterval, coinSearch, loadCoinDetail, loadList]);
 
@@ -5378,6 +5378,31 @@ function MarketControlPanel({ accentBgSolid }) {
                       </span>
                     )}
                   </div>
+                  {ov?.active && ov?.wave_phase && ov.wave_phase !== "normal" && (() => {
+                    const buyPct = Math.round(Math.min(88, Math.max(12, Number(ov.buy_pressure ?? 0.5) * 100)));
+                    const sellPct = 100 - buyPct;
+                    const phaseMeta = {
+                      buying_wave: { label: "موجة شراء نشطة (دفع صاعد)", cls: "text-[#12B76A]" },
+                      selling_pullback: { label: "تصحيح بائعين وجني أرباح", cls: "text-[#F6465D]" },
+                      selling_wave: { label: "موجة بيع نشطة (ضغط هابط)", cls: "text-[#F6465D]" },
+                      buying_bounce: { label: "ارتداد مشترين عند القاع", cls: "text-[#12B76A]" },
+                      consolidation: { label: "تذبذب حي بين المشترين والبائعين", cls: "text-[#F5B900]" },
+                    }[ov.wave_phase] || { label: "تذبذب سوقي حي", cls: "text-[#F5B900]" };
+                    return (
+                      <div className="mt-1.5 space-y-1">
+                        <div className="flex items-center gap-2 text-[10.5px] font-bold">
+                          <span className={phaseMeta.cls}>● {phaseMeta.label}</span>
+                          <span dir="ltr" className="mono text-[#12B76A]">شراء {buyPct}%</span>
+                          <span className="text-[#475569]">/</span>
+                          <span dir="ltr" className="mono text-[#F6465D]">بيع {sellPct}%</span>
+                        </div>
+                        <div className="h-1.5 w-48 max-w-full rounded-full overflow-hidden flex bg-white/10">
+                          <div style={{ width: `${buyPct}%` }} className="bg-[#12B76A] transition-all duration-300" />
+                          <div style={{ width: `${sellPct}%` }} className="bg-[#F6465D] transition-all duration-300" />
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div className="text-[11px] text-[#7D8798]">
                     التصنيف: {coinDetail?.rank ? `#${coinDetail.rank}` : "—"} • القيمة السوقية:{" "}
                     {coinDetail?.market_cap ? fmtUsdCompact(coinDetail.market_cap) : "—"}

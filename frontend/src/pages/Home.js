@@ -1048,6 +1048,60 @@ export default function Home() {
     ],
   ];
 
+  const liveListingsPool = useMemo(() => {
+    const isRealList = (arr) =>
+      Array.isArray(arr) &&
+      arr.length > 0 &&
+      arr.some((x) => x && !String(x.id || "").startsWith("lst-") && !String(x.id || "").startsWith("fb-lst-"));
+
+    const primary = isRealList(mexcFeed.listings)
+      ? mexcFeed.listings
+      : isRealList(mexcNewListings)
+      ? mexcNewListings
+      : (mexcFeed.listings?.length ? mexcFeed.listings : mexcNewListings?.length ? mexcNewListings : FALLBACK_LISTINGS);
+
+    const secondary = primary === mexcFeed.listings ? mexcNewListings : mexcFeed.listings;
+    const seen = new Set();
+    const out = [];
+    [...(primary || []), ...(secondary || [])].forEach((item, idx) => {
+      const sym = String(item?.symbol || "").trim().toUpperCase();
+      if (!sym || seen.has(sym)) return;
+      if (out.length >= 12) return;
+      seen.add(sym);
+      out.push({
+        id: item.id || `mexc-live-${sym}-${idx}`,
+        symbol: sym,
+        pair: item.pair || `${sym}/USDT`,
+        price: Number(item.price || 0),
+        change24h: Number(item.change24h || 0),
+        chg: item.chg || formatSignedPct(item.change24h || 0),
+        image: item.image || "",
+        market: item.market || "spot",
+      });
+    });
+    return out.length ? out : FALLBACK_LISTINGS;
+  }, [mexcFeed.listings, mexcNewListings]);
+
+  const listingSlides = useMemo(() => {
+    const chunks = [];
+    for (let i = 0; i < liveListingsPool.length; i += 3) {
+      chunks.push(liveListingsPool.slice(i, i + 3));
+    }
+    return chunks.length ? chunks : [FALLBACK_LISTINGS];
+  }, [liveListingsPool]);
+
+  const listingSlidesCount = listingSlides.length;
+  const currentListingSlide = listingPage % listingSlidesCount;
+
+  // Smooth MEXC-style auto-slide every 4s across all real new listing pages
+  useEffect(() => {
+    if (listingPaused || listingSlidesCount <= 1) return undefined;
+    const tList = window.setInterval(() => {
+      setListingPage((p) => (p + 1) % listingSlidesCount);
+    }, 4000);
+    return () => window.clearInterval(tList);
+  }, [listingPaused, listingSlidesCount]);
+
   // Market list filtering by MEXC tabs
   const marketRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1135,60 +1189,6 @@ export default function Home() {
     }
     return base;
   }, [feedTab, newsFilter, mexcFeed]);
-
-  const liveListingsPool = useMemo(() => {
-    const isRealList = (arr) =>
-      Array.isArray(arr) &&
-      arr.length > 0 &&
-      arr.some((x) => x && !String(x.id || "").startsWith("lst-") && !String(x.id || "").startsWith("fb-lst-"));
-
-    const primary = isRealList(mexcFeed.listings)
-      ? mexcFeed.listings
-      : isRealList(mexcNewListings)
-      ? mexcNewListings
-      : (mexcFeed.listings?.length ? mexcFeed.listings : mexcNewListings?.length ? mexcNewListings : FALLBACK_LISTINGS);
-
-    const secondary = primary === mexcFeed.listings ? mexcNewListings : mexcFeed.listings;
-    const seen = new Set();
-    const out = [];
-    [...(primary || []), ...(secondary || [])].forEach((item, idx) => {
-      const sym = String(item?.symbol || "").trim().toUpperCase();
-      if (!sym || seen.has(sym)) return;
-      if (out.length >= 12) return;
-      seen.add(sym);
-      out.push({
-        id: item.id || `mexc-live-${sym}-${idx}`,
-        symbol: sym,
-        pair: item.pair || `${sym}/USDT`,
-        price: Number(item.price || 0),
-        change24h: Number(item.change24h || 0),
-        chg: item.chg || formatSignedPct(item.change24h || 0),
-        image: item.image || "",
-        market: item.market || "spot",
-      });
-    });
-    return out.length ? out : FALLBACK_LISTINGS;
-  }, [mexcFeed.listings, mexcNewListings]);
-
-  const listingSlides = useMemo(() => {
-    const chunks = [];
-    for (let i = 0; i < liveListingsPool.length; i += 3) {
-      chunks.push(liveListingsPool.slice(i, i + 3));
-    }
-    return chunks.length ? chunks : [FALLBACK_LISTINGS];
-  }, [liveListingsPool]);
-
-  const listingSlidesCount = listingSlides.length;
-  const currentListingSlide = listingPage % listingSlidesCount;
-
-  // Smooth MEXC-style auto-slide every 4s across all real new listing pages
-  useEffect(() => {
-    if (listingPaused || listingSlidesCount <= 1) return undefined;
-    const tList = window.setInterval(() => {
-      setListingPage((p) => (p + 1) % listingSlidesCount);
-    }, 4000);
-    return () => window.clearInterval(tList);
-  }, [listingPaused, listingSlidesCount]);
 
   const hotList = mexcFeed.hot_search?.length ? mexcFeed.hot_search : ["ZEC", "STRK", "BTC"];
   const activeHotSym = hotList[hotIdx % hotList.length];

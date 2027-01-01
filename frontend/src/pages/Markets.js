@@ -21,7 +21,7 @@ import {
   ShieldCheck,
   Infinity as InfinityIcon,
 } from "lucide-react";
-import { useCrypto } from "../context/CryptoContext";
+import { useCrypto, getCoinIconUrl } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
 
 function ModalPortal({ children }) {
@@ -194,17 +194,29 @@ const ASSET_COLORS = {
 };
 
 function CoinBadgeIcon({ symbol, image, size = 34 }) {
-  const [imgErr, setImgErr] = useState(false);
-  const clean = String(symbol || "A").replace(/\(.*\)/, "").trim();
+  const clean = String(symbol || "A").replace(/\(.*\)/, "").trim().toUpperCase();
+  const proxyUrl = getCoinIconUrl(clean);
+  const primarySrc = image || proxyUrl;
+  const [stage, setStage] = useState(0); // 0 = primary, 1 = backend proxy, 2 = colored initials
+
+  useEffect(() => {
+    setStage(0);
+  }, [clean, image]);
+
   const bg = ASSET_COLORS[symbol] || ASSET_COLORS[clean] || "#2563EB";
   const short = clean.slice(0, 2).toUpperCase();
 
-  if (image && !imgErr) {
+  const activeSrc =
+    stage === 0 ? primarySrc : stage === 1 && proxyUrl && proxyUrl !== primarySrc ? proxyUrl : "";
+
+  if (activeSrc) {
     return (
       <img
-        src={image}
+        src={activeSrc}
         alt={symbol}
-        onError={() => setImgErr(true)}
+        loading="lazy"
+        decoding="async"
+        onError={() => setStage((s) => (s === 0 && proxyUrl && proxyUrl !== primarySrc ? 1 : 2))}
         style={{ width: size, height: size }}
         className="rounded-full object-cover shrink-0 bg-white/5 border border-[var(--ax-border)]"
       />
@@ -237,6 +249,7 @@ const PRIMARY_TABS = [
 
 const SPOT_FILTERS = [
   { id: "all", label: "الكل" },
+  { id: "new", label: "جديد", hot: true },
   { id: "main", label: "الرئيسي" },
   { id: "tokenized_stocks", label: "الأسهم المرمّزة", hot: true },
   { id: "tradfi", label: "TradFi" },
@@ -785,6 +798,8 @@ export default function Markets() {
   const [searchParams] = useSearchParams();
   const {
     markets = [],
+    mexcSpot = [],
+    mexcFutures = [],
     marketOverrides,
     getOverrideInfo,
     getEffectivePrice,
@@ -792,6 +807,7 @@ export default function Markets() {
     sarRate = 3.75,
     isSar = false,
   } = useCrypto();
+  const [visibleCount, setVisibleCount] = useState(80);
   const { isEn } = useAuth();
 
   // Primary & Sub-tab States
@@ -867,6 +883,10 @@ export default function Markets() {
   useEffect(() => {
     if (isSar) setSpotQuote("SAR");
   }, [isSar]);
+
+  useEffect(() => {
+    setVisibleCount(80);
+  }, [primaryTab, cryptoSubTab, spotFilter, futuresFilter, sortBy, sortDir]);
 
   // Rotate hot search placeholder & bottom AI market news ticker cleanly
   useEffect(() => {
@@ -1049,17 +1069,89 @@ export default function Markets() {
     [liveMap, backendMarketMap, simDrift, marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume]
   );
 
-  // Merged Spot list (curated MEXC top + backend coins + 140+ live Binance pairs for full scrolling!)
+  // Helper to classify MEXC coins into exact MEXC category tabs
+  const buildCoinTags = useCallback((sym, vol, isNewFlag, zoneStr, zeroFeeFlag) => {
+    const tags = ["all"];
+    if (isNewFlag) tags.push("new");
+    if (zeroFeeFlag) tags.push("zero_fee");
+    const z = String(zoneStr || "").toUpperCase();
+    if (vol > 10_000_000 || z.includes("MAIN")) tags.push("main");
+    if (z.includes("INNOV") || z.includes("ASSESS")) tags.push("innovation");
+    if (["FET", "RNDR", "RENDER", "TAO", "WLD", "NEAR", "ICP", "GRT", "ARKM", "AGIX", "AKT", "VIRTUAL", "AI16Z", "AIXBT"].includes(sym)) tags.push("ai", "ai_apps", "ai_gov");
+    if (["ZK", "STRK", "MANTA", "IMX", "LRC", "MINA", "SCR", "ZRO"].includes(sym)) tags.push("zk");
+    if (["ONDO", "OM", "PENDLE", "MKR", "LINK", "POLYX", "TRU", "PLUME", "CFG"].includes(sym)) tags.push("rwa");
+    if (["BTC", "LTC", "DOGE", "BCH", "ETC", "KAS", "ZEC", "RVN", "DASH", "FLUX", "CKB", "XMR"].includes(sym)) tags.push("pow");
+    if (["ZEC", "XMR", "DASH", "SCRT", "ZEN", "ROSE", "DUSK"].includes(sym)) tags.push("privacy");
+    if (["ORDI", "SATS", "STX", "RUNE", "CKB", "BB", "FB", "DOG"].includes(sym)) tags.push("btc_eco");
+    if (["PEPE", "DOGE", "SHIB", "WIF", "FLOKI", "BONK", "MEME", "BOME", "NEIRO", "PNUT", "TURBO", "TRUMP", "POPCAT", "BRETT", "MOG", "SPX", "FARTCOIN"].includes(sym)) tags.push("meme");
+    if (["UNI", "CAKE", "DYDX", "ORCA", "RAY", "JUP", "CRV", "SUSHI", "1INCH", "GMX", "SNX", "AERO", "HYPE"].includes(sym)) tags.push("dex");
+    if (["BNB", "OKB", "MX", "KCS", "GT", "CRO", "BGB"].includes(sym)) tags.push("cex");
+    if (["BIO", "TRAC", "VITA", "RIF", "URO"].includes(sym)) tags.push("desci");
+    if (["KAITO", "ARKM", "COOKIE", "CGPT"].includes(sym)) tags.push("infofi");
+    if (["AXS", "GALA", "IMX", "SAND", "MANA", "BEAM", "PIXEL", "SUPER", "RON", "ENJ", "BIGTIME"].includes(sym)) tags.push("gamefi", "nft");
+    if (["FIL", "AR", "STORJ", "SC", "BTT", "HOT"].includes(sym)) tags.push("storage");
+    if (["USDC", "USDE", "FDUSD", "DAI", "TUSD", "USDD", "PYUSD", "USD1"].includes(sym)) tags.push("stablecoins");
+    return tags;
+  }, []);
+
+  // Merged Spot list: ALL 2,000+ live MEXC Spot coins + curated seeds + newly listed MEXC coins!
   const allSpotRows = useMemo(() => {
     const seen = new Set();
-    const out = SPOT_SEED.map((s) => {
+    const seedMap = new Map(SPOT_SEED.map((s) => [s.symbol, s]));
+    const out = [];
+
+    // 1. Seeded MEXC leaders first (enriched with live MEXC price & official icon)
+    const mexcSpotMap = new Map((mexcSpot || []).map((x) => [x.symbol, x]));
+    SPOT_SEED.forEach((s) => {
       seen.add(s.symbol);
-      return resolveAssetLive(s);
+      const liveM = mexcSpotMap.get(s.symbol);
+      const mergedItem = liveM
+        ? {
+            ...s,
+            name: liveM.name || s.name,
+            price: liveM.price || s.price,
+            change: liveM.price_change_percentage_24h ?? s.change,
+            volume: liveM.total_volume || s.volume,
+            image: liveM.image || s.image || getCoinIconUrl(s.symbol),
+            isNew: Boolean(liveM.isNew),
+            hot: Boolean(liveM.hot),
+            zeroFee: Boolean(liveM.zeroFee),
+            openTime: Number(liveM.openTime || 0),
+            tags: Array.from(new Set([...(s.tags || []), ...(liveM.isNew ? ["new"] : [])])),
+          }
+        : s;
+      out.push(resolveAssetLive(mergedItem));
     });
+
+    // 2. ALL remaining MEXC Spot coins (2,000+ coins + brand-new MEXC listings automatically!)
+    (mexcSpot || []).forEach((m) => {
+      const sym = String(m.symbol || "").toUpperCase();
+      if (!sym || sym === "USDT" || sym === "USDC" || seen.has(sym)) return;
+      seen.add(sym);
+      const tags = buildCoinTags(sym, m.total_volume, m.isNew, m.zone, m.zeroFee);
+      out.push(
+        resolveAssetLive({
+          symbol: sym,
+          name: m.name || sym,
+          price: Number(m.price || 0),
+          change: Number(m.price_change_percentage_24h || 0),
+          volume: Number(m.total_volume || 0),
+          tags,
+          image: m.image || getCoinIconUrl(sym),
+          isNew: Boolean(m.isNew),
+          hot: Boolean(m.hot),
+          zeroFee: Boolean(m.zeroFee),
+          openTime: Number(m.openTime || 0),
+        })
+      );
+    });
+
+    // 3. Fallback backend markets + Binance live pairs if MEXC snapshot is still warming up
     (markets || []).forEach((m) => {
       const sym = String(m.symbol || "").toUpperCase();
       if (!sym || sym === "USDT" || sym === "USDC" || seen.has(sym)) return;
       seen.add(sym);
+      const seed = seedMap.get(sym);
       out.push(
         resolveAssetLive({
           symbol: sym,
@@ -1067,72 +1159,116 @@ export default function Markets() {
           price: Number(m.current_price || 0),
           change: Number(m.price_change_percentage_24h || 0),
           volume: Number(m.total_volume || 0),
-          tags: ["all", "main"],
-          image: m.image || "",
+          tags: seed?.tags || buildCoinTags(sym, Number(m.total_volume || 0), m.isNew, "", m.zeroFee),
+          image: m.image || getCoinIconUrl(sym),
+          isNew: Boolean(m.isNew),
+          openTime: Number(m.openTime || 0),
         })
       );
     });
-    const extraLive = Object.entries(liveMap)
-      .filter(([sym, v]) => sym && !seen.has(sym) && sym !== "USDT" && sym !== "USDC" && sym !== "FDUSD" && v.price > 0)
-      .sort((a, b) => Number(b[1].volume || 0) - Number(a[1].volume || 0))
-      .slice(0, 140);
-    extraLive.forEach(([sym, v]) => {
-      seen.add(sym);
-      const extraTags = ["all"];
-      if (v.volume > 15_000_000) extraTags.push("main");
-      if (["FET", "RNDR", "RENDER", "TAO", "WLD", "NEAR", "ICP", "GRT", "ARKM", "AGIX"].includes(sym)) extraTags.push("ai");
-      if (["ZK", "STRK", "MANTA", "IMX", "LRC", "MINA"].includes(sym)) extraTags.push("zk");
-      if (["ONDO", "OM", "PENDLE", "MKR", "LINK", "POLYX", "TRU"].includes(sym)) extraTags.push("rwa");
-      if (["BTC", "LTC", "DOGE", "BCH", "ETC", "KAS", "ZEC", "RVN", "DASH", "FLUX"].includes(sym)) extraTags.push("pow");
-      if (["ORDI", "SATS", "STX", "RUNE", "CKB", "BB"].includes(sym)) extraTags.push("btc_eco");
-      if (["PEPE", "DOGE", "SHIB", "WIF", "FLOKI", "BONK", "MEME", "BOME", "NEIRO", "PNUT", "TURBO"].includes(sym)) extraTags.push("meme");
-      if (["UNI", "CAKE", "DYDX", "ORCA", "RAY", "JUP", "CRV", "SUSHI", "1INCH", "GMX", "SNX"].includes(sym)) extraTags.push("dex");
-      if (["BNB", "OKB", "MX", "KCS", "GT", "CRO"].includes(sym)) extraTags.push("cex");
-      if (["BIO", "TRAC", "VITA", "RIF"].includes(sym)) extraTags.push("desci");
-      if (["KAITO", "ARKM", "COOKIE", "CGPT"].includes(sym)) extraTags.push("infofi");
-      out.push(
-        resolveAssetLive({
-          symbol: sym,
-          name: sym,
-          price: v.price,
-          change: v.change,
-          volume: v.volume,
-          tags: extraTags,
-          image: "",
-        })
-      );
-    });
-    return out;
-  }, [markets, liveMap, resolveAssetLive]);
 
-  // Merged Futures list
+    if (out.length < 150) {
+      Object.entries(liveMap)
+        .filter(([sym, v]) => sym && !seen.has(sym) && sym !== "USDT" && sym !== "USDC" && sym !== "FDUSD" && v.price > 0)
+        .sort((a, b) => Number(b[1].volume || 0) - Number(a[1].volume || 0))
+        .slice(0, 180)
+        .forEach(([sym, v]) => {
+          seen.add(sym);
+          out.push(
+            resolveAssetLive({
+              symbol: sym,
+              name: sym,
+              price: v.price,
+              change: v.change,
+              volume: v.volume,
+              tags: buildCoinTags(sym, v.volume, false, "", false),
+              image: getCoinIconUrl(sym),
+            })
+          );
+        });
+    }
+    return out;
+  }, [mexcSpot, markets, liveMap, resolveAssetLive, buildCoinTags]);
+
+  // Merged Futures list: ALL 700+ live MEXC Perpetual Contracts + curated Stocks/Metals/Pre-IPO!
   const allFuturesRows = useMemo(() => {
     const seen = new Set();
-    const out = FUTURES_SEED.map((f) => {
+    const mexcFutMap = new Map((mexcFutures || []).map((x) => [x.symbol, x]));
+    const out = [];
+
+    // 1. Curated leaders & TradFi/Stocks/Pre-IPO contracts (updated live if present in MEXC Futures)
+    FUTURES_SEED.forEach((f) => {
       seen.add(f.symbol);
-      return resolveAssetLive(f);
+      const liveF = mexcFutMap.get(f.symbol);
+      const mergedF = liveF
+        ? {
+            ...f,
+            price: liveF.price || f.price,
+            change: liveF.price_change_percentage_24h ?? f.change,
+            volume: liveF.total_volume || f.volume,
+            image: liveF.image || f.image || getCoinIconUrl(f.symbol),
+            hot: f.hot || Boolean(liveF.hot),
+            isNew: Boolean(liveF.isNew),
+            openTime: Number(liveF.openTime || 0),
+            tags: Array.from(new Set([...(f.tags || []), ...(liveF.isNew ? ["new"] : [])])),
+          }
+        : f;
+      out.push(resolveAssetLive(mergedF));
     });
-    (markets || []).slice(0, 40).forEach((m) => {
-      const sym = String(m.symbol || "").toUpperCase();
+
+    // 2. ALL remaining live MEXC Futures perpetual contracts (700+ contracts + instant new listings!)
+    (mexcFutures || []).forEach((f) => {
+      const sym = String(f.symbol || "").toUpperCase();
       if (!sym || sym === "USDT" || sym === "USDC" || seen.has(sym)) return;
       seen.add(sym);
+      const tags = buildCoinTags(sym, f.total_volume, f.isNew, "", f.zeroFee);
+      const badge = f.isNew
+        ? "جديد"
+        : f.zeroFee
+        ? "صفر رسوم"
+        : `${Number(f.maxLeverage || 100)}X`;
       out.push(
         resolveAssetLive({
           symbol: sym,
           displayPair: `${sym}USDT`,
-          price: Number(m.current_price || 0),
-          change: Number(m.price_change_percentage_24h || 0),
-          volume: Number(m.total_volume || 0) * 1.6,
-          badge: "100X",
-          subLabel: "",
-          hot: false,
-          tags: ["all", "main"],
-          image: m.image || "",
+          price: Number(f.price || 0),
+          change: Number(f.price_change_percentage_24h || 0),
+          volume: Number(f.total_volume || 0),
+          badge,
+          subLabel: f.name && f.name !== sym ? f.name : "",
+          hot: Boolean(f.hot || f.isNew),
+          isNew: Boolean(f.isNew),
+          openTime: Number(f.openTime || 0),
+          tags,
+          image: f.image || getCoinIconUrl(sym),
         })
       );
     });
+
+    // 3. Fallback if MEXC futures list is still warming up
+    if (out.length < 60) {
+      (markets || []).slice(0, 60).forEach((m) => {
+        const sym = String(m.symbol || "").toUpperCase();
+        if (!sym || sym === "USDT" || sym === "USDC" || seen.has(sym)) return;
+        seen.add(sym);
+        out.push(
+          resolveAssetLive({
+            symbol: sym,
+            displayPair: `${sym}USDT`,
+            price: Number(m.current_price || 0),
+            change: Number(m.price_change_percentage_24h || 0),
+            volume: Number(m.total_volume || 0) * 1.6,
+            badge: "100X",
+            subLabel: "",
+            hot: false,
+            tags: ["all", "main"],
+            image: m.image || getCoinIconUrl(sym),
+          })
+        );
+      });
+    }
     return out;
-  }, [markets, resolveAssetLive]);
+  }, [mexcFutures, markets, resolveAssetLive, buildCoinTags]);
 
   // Live Global Indices, TradFi, Pre-IPO, Stocks, CFD & Fiat OTC lists
   const liveIndices = useMemo(() => GLOBAL_INDICES_SEED.map(resolveAssetLive), [resolveAssetLive]);
@@ -1250,22 +1386,28 @@ export default function Markets() {
     [spotQuote, btcLivePrice, ethLivePrice, sarRate]
   );
 
-  // Filtered Crypto Spot & Futures rows
+  // Filtered Crypto Spot & Futures rows (with newest MEXC listings first in "جديد" tab!)
   const displayedSpotRows = useMemo(() => {
-    const list =
+    let list =
       spotFilter === "all"
         ? allSpotRows
         : allSpotRows.filter((r) => (r.tags || []).includes(spotFilter));
+    if (spotFilter === "new" && sortBy === "default") {
+      list = [...list].sort((a, b) => Number(b.openTime || 0) - Number(a.openTime || 0));
+    }
     return sortRows(list);
-  }, [allSpotRows, spotFilter, sortRows]);
+  }, [allSpotRows, spotFilter, sortBy, sortRows]);
 
   const displayedFuturesRows = useMemo(() => {
-    const list =
+    let list =
       futuresFilter === "all"
         ? allFuturesRows
         : allFuturesRows.filter((r) => (r.tags || []).includes(futuresFilter));
+    if (futuresFilter === "new" && sortBy === "default") {
+      list = [...list].sort((a, b) => Number(b.openTime || 0) - Number(a.openTime || 0));
+    }
     return sortRows(list);
-  }, [allFuturesRows, futuresFilter, sortRows]);
+  }, [allFuturesRows, futuresFilter, sortBy, sortRows]);
 
   const displayedTradfiRows = useMemo(() => {
     const list =
@@ -1308,7 +1450,7 @@ export default function Markets() {
           String(item.subLabel || "").toLowerCase().includes(q) ||
           String(item.displayPair || "").toLowerCase().includes(q)
       )
-      .slice(0, 30);
+      .slice(0, 60);
   }, [searchQuery, allFuturesRows, allSpotRows, liveTradfiRows]);
 
   // Trade navigation helper (persists chosen symbol for Spot & Futures)
@@ -1412,8 +1554,20 @@ export default function Markets() {
                 /{quoteDisplay}
               </span>
             </div>
-            <div dir="ltr" className="text-[11.5px] mono text-[var(--ax-text3)] text-right">
-              {fmtMexcVol(row.volume)}
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <span dir="ltr" className="text-[11.5px] mono text-[var(--ax-text3)]">
+                {fmtMexcVol(row.volume)}
+              </span>
+              {row.isNew && (
+                <span className="px-1.5 py-[1px] rounded bg-[#16C784]/18 text-[#16C784] text-[9.5px] font-extrabold leading-tight shrink-0">
+                  جديد
+                </span>
+              )}
+              {!row.isNew && row.zeroFee && (
+                <span className="px-1.5 py-[1px] rounded bg-[#1D4ED8]/22 text-[#60A5FA] text-[9.5px] font-bold leading-tight shrink-0">
+                  صفر رسوم
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -2342,12 +2496,24 @@ export default function Markets() {
               </button>
             </div>
 
-            {/* Market Rows */}
+            {/* Market Rows (Smooth pagination across ALL 2,000+ MEXC Spot & 700+ MEXC Futures pairs) */}
             <div className="divide-y divide-[var(--ax-border)]/35">
               {cryptoSubTab === "spot"
-                ? displayedSpotRows.map((row, i) => renderSpotRow(row, i))
-                : displayedFuturesRows.map((row, i) => renderFuturesRow(row, i))}
+                ? displayedSpotRows.slice(0, visibleCount).map((row, i) => renderSpotRow(row, i))
+                : displayedFuturesRows.slice(0, visibleCount).map((row, i) => renderFuturesRow(row, i))}
             </div>
+
+            {((cryptoSubTab === "spot" ? displayedSpotRows.length : displayedFuturesRows.length) > visibleCount) && (
+              <div className="pt-3 pb-2 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((n) => n + 80)}
+                  className="px-6 py-2.5 rounded-full bg-[var(--ax-s1)] hover:bg-[var(--ax-s2)] border border-[var(--ax-border)] text-xs font-extrabold text-[var(--ax-text)] transition"
+                >
+                  عرض المزيد ({Math.min(visibleCount, cryptoSubTab === "spot" ? displayedSpotRows.length : displayedFuturesRows.length)} / {cryptoSubTab === "spot" ? displayedSpotRows.length : displayedFuturesRows.length})
+                </button>
+              </div>
+            )}
           </div>
         )}
 

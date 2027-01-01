@@ -350,7 +350,7 @@ const FALLBACK_LISTINGS = [
 ];
 
 export default function Home() {
-  const { markets = [], assetUnit = "USDT", sarRate = 3.75, convertVal, fmtFiat, fmtAssetUnit } = useCrypto();
+  const { markets = [], mexcNewListings = [], assetUnit = "USDT", sarRate = 3.75, convertVal, fmtFiat, fmtAssetUnit } = useCrypto();
   const { user, refresh, isEn } = useAuth();
   const navigate = useNavigate();
 
@@ -372,6 +372,8 @@ export default function Home() {
   const [refreshing, setRefreshing] = useState(false);
   const [quickPage, setQuickPage] = useState(0);
   const [listingPage, setListingPage] = useState(0);
+  const [listingPaused, setListingPaused] = useState(false);
+  const listingTouchStartXRef = useRef(0);
   const [hotIdx, setHotIdx] = useState(0);
   const [tickerBarIdx, setTickerBarIdx] = useState(0);
   const [eventIdx, setEventIdx] = useState(0);
@@ -623,8 +625,8 @@ export default function Home() {
     const flashTimers = flashClearTimersRef.current;
     refreshAll();
 
-    const fastTickTimer = window.setInterval(syncMexcFastTickers, 4000);
-    const fullFeedTimer = window.setInterval(syncMexcFullFeed, 16000);
+    const fastTickTimer = window.setInterval(syncMexcFastTickers, 10000);
+    const fullFeedTimer = window.setInterval(syncMexcFullFeed, 35000);
 
     const connectBinanceWs = () => {
       if (!mountedRef.current) return;
@@ -722,17 +724,15 @@ export default function Home() {
     };
   }, [applyFeedPayload, flushBinanceTickers, refresh, refreshAll, syncMexcFastTickers, syncMexcFullFeed]);
 
-  // Auto-rotate hot search ticker, breaking news bar, events & new listing slides
+  // Auto-rotate hot search ticker, breaking news bar & events
   useEffect(() => {
     const tHot = window.setInterval(() => setHotIdx((p) => p + 1), 3500);
     const tBar = window.setInterval(() => setTickerBarIdx((p) => p + 1), 5000);
     const tEvt = window.setInterval(() => setEventIdx((p) => p + 1), 6500);
-    const tList = window.setInterval(() => setListingPage((p) => (p + 1) % 3), 7000);
     return () => {
       window.clearInterval(tHot);
       window.clearInterval(tBar);
       window.clearInterval(tEvt);
-      window.clearInterval(tList);
     };
   }, []);
 
@@ -1077,7 +1077,7 @@ export default function Home() {
         s === "XAUT" ? goldCoin : getCoin(s)
       );
     } else if (marketCategory === "preipo") {
-      const listingSyms = (mexcFeed.listings || []).map((l) => l.symbol).filter(Boolean);
+      const listingSyms = (liveListingsPool || []).map((l) => l.symbol).filter(Boolean);
       const uniqueSyms = Array.from(new Set([...listingSyms, "STRK", "KAS", "SUI", "APT", "INJ", "TRB"]));
       list = uniqueSyms.map((s) => getCoin(s));
     } else if (marketCategory === "ai") {
@@ -1100,7 +1100,7 @@ export default function Home() {
     favorites,
     getCoin,
     goldCoin,
-    mexcFeed.listings,
+    liveListingsPool,
     showAllRows,
   ]);
 
@@ -1136,12 +1136,59 @@ export default function Home() {
     return base;
   }, [feedTab, newsFilter, mexcFeed]);
 
-  const listingSlidesCount = Math.max(1, Math.min(3, Math.ceil((mexcFeed.listings?.length || 3) / 3)));
+  const liveListingsPool = useMemo(() => {
+    const isRealList = (arr) =>
+      Array.isArray(arr) &&
+      arr.length > 0 &&
+      arr.some((x) => x && !String(x.id || "").startsWith("lst-") && !String(x.id || "").startsWith("fb-lst-"));
+
+    const primary = isRealList(mexcFeed.listings)
+      ? mexcFeed.listings
+      : isRealList(mexcNewListings)
+      ? mexcNewListings
+      : (mexcFeed.listings?.length ? mexcFeed.listings : mexcNewListings?.length ? mexcNewListings : FALLBACK_LISTINGS);
+
+    const secondary = primary === mexcFeed.listings ? mexcNewListings : mexcFeed.listings;
+    const seen = new Set();
+    const out = [];
+    [...(primary || []), ...(secondary || [])].forEach((item, idx) => {
+      const sym = String(item?.symbol || "").trim().toUpperCase();
+      if (!sym || seen.has(sym)) return;
+      if (out.length >= 12) return;
+      seen.add(sym);
+      out.push({
+        id: item.id || `mexc-live-${sym}-${idx}`,
+        symbol: sym,
+        pair: item.pair || `${sym}/USDT`,
+        price: Number(item.price || 0),
+        change24h: Number(item.change24h || 0),
+        chg: item.chg || formatSignedPct(item.change24h || 0),
+        image: item.image || "",
+        market: item.market || "spot",
+      });
+    });
+    return out.length ? out : FALLBACK_LISTINGS;
+  }, [mexcFeed.listings, mexcNewListings]);
+
+  const listingSlides = useMemo(() => {
+    const chunks = [];
+    for (let i = 0; i < liveListingsPool.length; i += 3) {
+      chunks.push(liveListingsPool.slice(i, i + 3));
+    }
+    return chunks.length ? chunks : [FALLBACK_LISTINGS];
+  }, [liveListingsPool]);
+
+  const listingSlidesCount = listingSlides.length;
   const currentListingSlide = listingPage % listingSlidesCount;
-  const visibleListings = (mexcFeed.listings || FALLBACK_LISTINGS).slice(
-    currentListingSlide * 3,
-    currentListingSlide * 3 + 3
-  );
+
+  // Smooth MEXC-style auto-slide every 4s across all real new listing pages
+  useEffect(() => {
+    if (listingPaused || listingSlidesCount <= 1) return undefined;
+    const tList = window.setInterval(() => {
+      setListingPage((p) => (p + 1) % listingSlidesCount);
+    }, 4000);
+    return () => window.clearInterval(tList);
+  }, [listingPaused, listingSlidesCount]);
 
   const hotList = mexcFeed.hot_search?.length ? mexcFeed.hot_search : ["ZEC", "STRK", "BTC"];
   const activeHotSym = hotList[hotIdx % hotList.length];
@@ -1580,63 +1627,108 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-3.5 flex flex-col justify-between min-h-[156px]">
+            <div
+              onMouseEnter={() => setListingPaused(true)}
+              onMouseLeave={() => setListingPaused(false)}
+              onTouchStart={(e) => {
+                setListingPaused(true);
+                listingTouchStartXRef.current = e.touches?.[0]?.clientX || 0;
+              }}
+              onTouchEnd={(e) => {
+                const endX = e.changedTouches?.[0]?.clientX || 0;
+                const diffX = endX - listingTouchStartXRef.current;
+                if (Math.abs(diffX) > 28 && listingSlidesCount > 1) {
+                  setListingPage((prev) =>
+                    diffX < 0
+                      ? (prev + 1) % listingSlidesCount
+                      : (prev - 1 + listingSlidesCount) % listingSlidesCount
+                  );
+                }
+                setListingPaused(false);
+              }}
+              className="bg-[var(--ax-s1)] border border-[var(--ax-border)] hover:border-[var(--ax-amber)]/40 rounded-2xl p-3.5 flex flex-col justify-between min-h-[156px] overflow-hidden transition"
+            >
               <button
                 type="button"
                 onClick={() => setMarketCategory("preipo")}
                 className="flex items-center justify-between text-xs font-bold text-[var(--ax-text2)] hover:text-[var(--ax-text)] w-full"
               >
-                <span>{isEn ? "New Listings" : "الإدراجات الجديدة"}</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span>{isEn ? "New Listings" : "الإدراجات الجديدة"}</span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--ax-green)] animate-pulse" />
+                </span>
                 {isEn ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
               </button>
 
-              <div className="space-y-2 my-2">
-                {visibleListings.map((lst) => {
-                  const liveCoin = getCoin(lst.symbol);
-                  const livePct =
-                    liveCoin && liveCoin.price > 0
-                      ? Number(liveCoin.change24h || 0)
-                      : Number(lst.change24h || 0);
-                  const pctStr =
-                    liveCoin && liveCoin.price > 0
-                      ? formatSignedPct(livePct)
-                      : lst.chg || "0.00%";
-                  return (
-                    <button
-                      key={lst.id}
-                      type="button"
-                      onClick={() => navigate(`/chart?symbol=${String(lst.symbol || "BTC").toUpperCase()}`)}
-                      className="w-full flex items-center justify-between gap-1.5 text-[11px] hover:opacity-85 transition"
+              <div className="overflow-hidden my-2" dir="ltr">
+                <div
+                  style={{
+                    transform: `translateX(-${currentListingSlide * 100}%)`,
+                    transition: "transform 480ms cubic-bezier(0.22, 1, 0.36, 1)",
+                  }}
+                  className="flex w-full"
+                >
+                  {listingSlides.map((slideItems, slideIdx) => (
+                    <div
+                      key={slideIdx}
+                      dir={isEn ? "ltr" : "rtl"}
+                      className="w-full shrink-0 space-y-2"
                     >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <CoinAvatar
-                          symbol={lst.symbol}
-                          image={lst.image || liveCoin.image}
-                          sizeClass="w-4 h-4"
-                          textClass="text-[7px]"
-                        />
-                        <span
-                          dir="ltr"
-                          className="font-bold mono text-[var(--ax-text)] truncate"
-                        >
-                          {lst.pair}
-                        </span>
-                      </div>
-                      <span
-                        dir="ltr"
-                        className={`font-extrabold mono shrink-0 ${
-                          livePct > 0
-                            ? "text-[var(--ax-green)]"
-                            : livePct < 0
-                            ? "text-[var(--ax-red)]"
-                            : "text-[var(--ax-text3)]"
-                        }`}
-                      >
-                        {pctStr}
-                      </span>
-                    </button>
-                  );
-                })}
+                      {slideItems.map((lst) => {
+                        const liveCoin = getCoin(lst.symbol);
+                        const livePct =
+                          liveCoin && liveCoin.price > 0
+                            ? Number(liveCoin.change24h || 0)
+                            : Number(lst.change24h || 0);
+                        const pctStr =
+                          liveCoin && liveCoin.price > 0
+                            ? formatSignedPct(livePct)
+                            : lst.chg || "0.00%";
+                        return (
+                          <button
+                            key={lst.id}
+                            type="button"
+                            onClick={() =>
+                              navigate(
+                                `/chart?symbol=${String(lst.symbol || "BTC").toUpperCase()}${
+                                  lst.market === "futures" ? "&mode=futures" : ""
+                                }`
+                              )
+                            }
+                            className="w-full flex items-center justify-between gap-1.5 text-[11px] hover:opacity-85 transition"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <CoinAvatar
+                                symbol={lst.symbol}
+                                image={lst.image || liveCoin.image}
+                                sizeClass="w-4 h-4"
+                                textClass="text-[7px]"
+                              />
+                              <span
+                                dir="ltr"
+                                className="font-bold mono text-[var(--ax-text)] truncate"
+                              >
+                                {lst.pair}
+                              </span>
+                            </div>
+                            <span
+                              dir="ltr"
+                              className={`font-extrabold mono shrink-0 ${
+                                livePct > 0
+                                  ? "text-[var(--ax-green)]"
+                                  : livePct < 0
+                                  ? "text-[var(--ax-red)]"
+                                  : "text-[var(--ax-text3)]"
+                              }`}
+                            >
+                              {pctStr}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <div className="flex items-center justify-center gap-1">
@@ -1645,9 +1737,10 @@ export default function Home() {
                     key={idx}
                     type="button"
                     onClick={() => setListingPage(idx)}
-                    className={`h-1 rounded-full transition-all ${
+                    aria-label={`New listings slide ${idx + 1}`}
+                    className={`h-1 rounded-full transition-all duration-300 ${
                       currentListingSlide === idx
-                        ? "w-3.5 bg-[var(--ax-amber)]"
+                        ? "w-4 bg-[var(--ax-amber)]"
                         : "w-1.5 bg-[var(--ax-border)]"
                     }`}
                   />

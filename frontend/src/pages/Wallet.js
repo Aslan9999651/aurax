@@ -667,8 +667,9 @@ const formatFixedNum = (val, decimals = 2) => {
 
 const formatSignedPct = (pct) => {
   const num = Number(pct);
-  if (!Number.isFinite(num) || Math.abs(num) < 0.005) return "0.00%";
+  if (!Number.isFinite(num) || Math.abs(num) < 0.0001) return "0.00%";
   const sign = num > 0 ? "+" : "-";
+  if (Math.abs(num) < 0.01) return `${sign}${Math.abs(num).toFixed(4)}%`;
   return `${sign}${Math.abs(num).toFixed(2)}%`;
 };
 
@@ -858,7 +859,7 @@ function AssetsCurrencyToggle({ user, onCurrencyChanged }) {
 export default function Wallet() {
   const navigate = useNavigate();
   const { user, refresh, applyCurrencySwitch } = useAuth();
-  const { markets = [], preferredCurrency, sarRate, isSar, fmtVal, assetUnit = "USDT", setAssetUnit, fmtFiat, fmtSignedFiat, fmtAssetUnit } = useCrypto();
+  const { markets = [], mexcSpot = [], mexcFutures = [], preferredCurrency, sarRate, isSar, fmtVal, assetUnit = "USDT", setAssetUnit, fmtFiat, fmtSignedFiat, fmtAssetUnit } = useCrypto();
   const { isDark, toggleTheme } = useThemeMode();
 
   // Primary MEXC Wallet Tabs (strictly isolated views)
@@ -1022,9 +1023,13 @@ export default function Wallet() {
         setOrders(Array.isArray(o?.data) ? o.data : []);
         setPositions(Array.isArray(posRes?.data) ? posRes.data : []);
         setFuturesTrades(Array.isArray(ftrdRes?.data) ? ftrdRes.data : []);
-        const nextWdrs = Array.isArray(wdrRes?.data) ? wdrRes.data : [];
+        const apiWdrs = Array.isArray(wdrRes?.data) && wdrRes.data.length > 0 ? wdrRes.data : [];
+        const walletWdrs = Array.isArray(w?.data?.recent_withdrawals) ? w.data.recent_withdrawals : [];
+        const nextWdrs = apiWdrs.length > 0 ? apiWdrs : walletWdrs;
         setWithdrawals(nextWdrs);
-        setDeposits(Array.isArray(userDepsRes?.data) ? userDepsRes.data : []);
+        const apiDeps = Array.isArray(userDepsRes?.data) && userDepsRes.data.length > 0 ? userDepsRes.data : [];
+        const walletDeps = Array.isArray(w?.data?.recent_deposits) ? w.data.recent_deposits : [];
+        setDeposits(apiDeps.length > 0 ? apiDeps : walletDeps);
         setActiveWithdrawReceipt((curr) => {
           if (!curr) return curr;
           const fresh = nextWdrs.find((item) => item.id === curr.id);
@@ -1055,6 +1060,10 @@ export default function Wallet() {
 
   useEffect(() => {
     load(false);
+    const livePoll = window.setInterval(() => {
+      load(false);
+    }, 10000);
+    return () => window.clearInterval(livePoll);
   }, [load]);
 
   useEffect(() => {
@@ -1182,27 +1191,33 @@ export default function Wallet() {
 
   const priceBySymbol = useMemo(() => {
     const map = { USDT: 1, USDC: 1, SAR: 1 / rate };
-    (markets || []).forEach((m) => {
-      if (m.symbol) {
-        const p = Number(m.live_price ?? m.current_price ?? m.price ?? 0);
-        if (Number.isFinite(p) && p > 0) {
-          map[m.symbol.toUpperCase()] = p;
+    [mexcSpot, mexcFutures, markets].forEach((pool) => {
+      (pool || []).forEach((m) => {
+        if (m?.symbol) {
+          const p = Number(m.live_price ?? m.current_price ?? m.price ?? 0);
+          if (Number.isFinite(p) && p > 0) {
+            map[String(m.symbol).toUpperCase()] = p;
+          }
         }
-      }
+      });
     });
     return map;
-  }, [markets, rate]);
+  }, [markets, mexcSpot, mexcFutures, rate]);
 
   const change24hBySymbol = useMemo(() => {
     const map = { USDT: 0, USDC: 0, SAR: 0 };
-    (markets || []).forEach((m) => {
-      if (m.symbol) {
-        const chg = Number(m.price_change_percentage_24h ?? m.change_24h ?? 0);
-        map[m.symbol.toUpperCase()] = Number.isFinite(chg) ? chg : 0;
-      }
+    [mexcSpot, mexcFutures, markets].forEach((pool) => {
+      (pool || []).forEach((m) => {
+        if (m?.symbol) {
+          const chg = Number(m.price_change_percentage_24h ?? m.change_24h ?? m.change24h ?? 0);
+          if (Number.isFinite(chg)) {
+            map[String(m.symbol).toUpperCase()] = chg;
+          }
+        }
+      });
     });
     return map;
-  }, [markets]);
+  }, [markets, mexcSpot, mexcFutures]);
 
   // Wallet balance buckets (strictly separated Spot vs Futures vs Withdrawable)
   const spotBalancesMap = useMemo(() => {
@@ -1325,7 +1340,9 @@ export default function Wallet() {
       const isSarPair = quoteSym === "SAR";
       const entry = Number(pos?.entry_price || 0);
       const qty = Number(pos?.amount || 0);
-      const margin = Number(pos?.margin || 0);
+      const lev = Math.max(1, Number(pos?.leverage || 1));
+      const rawMargin = Number(pos?.margin || 0);
+      const margin = rawMargin > 0 ? rawMargin : (entry * qty) / lev;
       if (entry <= 0 || qty <= 0) return;
 
       const liveUsd = Number(priceBySymbol[baseSym] || 0);
@@ -1341,16 +1358,24 @@ export default function Wallet() {
       marginBySymbol[quoteSym] = (marginBySymbol[quoteSym] || 0) + marginUsd;
     });
 
-    // Realized Futures PNL in the last 24 hours
+    // Realized Futures PNL in the last 24 hours (strictly Futures trades only)
     const cutoff = Date.now() - 24 * 3600 * 1000;
     let realized24hUsdt = 0;
+    let realized24hMarginUsdt = 0;
     (futuresTrades || []).forEach((tr) => {
       const ts = new Date(tr?.created_at || 0).getTime();
       if (ts >= cutoff) {
         const pairStr = String(tr?.pair || "BTC/USDT");
         const isSarPair = pairStr.toUpperCase().endsWith("/SAR");
         const rawPnl = Number(tr?.pnl || 0);
+        const rawM = Number(tr?.margin || tr?.margin_released || 0);
+        const lev = Math.max(1, Number(tr?.leverage || 1));
+        const fallbackM =
+          rawM > 0
+            ? rawM
+            : (Number(tr?.entry_price || 0) * Number(tr?.closed_qty || 0)) / lev;
         realized24hUsdt += isSarPair ? rawPnl / rate : rawPnl;
+        realized24hMarginUsdt += Math.max(0, isSarPair ? fallbackM / rate : fallbackM);
       }
     });
 
@@ -1358,13 +1383,15 @@ export default function Wallet() {
     const totalWalletUsdt = walletFreeUsdt + lockedMarginUsdt;
     const totalEquityUsdt = Math.max(0, totalWalletUsdt + unrealizedUsdt);
     const todayPnlUsdt = realized24hUsdt + unrealizedUsdt;
-    const baseForPct = Math.max(totalWalletUsdt - realized24hUsdt, lockedMarginUsdt, 0);
-    const todayPnlPct = baseForPct > 0.0001 ? (todayPnlUsdt / baseForPct) * 100 : 0;
-    const unrealizedPct = lockedMarginUsdt > 0.0001 ? (unrealizedUsdt / lockedMarginUsdt) * 100 : todayPnlPct;
+    // Strictly calculate Futures trade profit % on Futures trade margin (open + closed 24h)
+    const activeCapitalUsdt = Math.max(lockedMarginUsdt + realized24hMarginUsdt, 0);
+    const todayPnlPct = activeCapitalUsdt > 0.0001 ? (todayPnlUsdt / activeCapitalUsdt) * 100 : 0;
+    const unrealizedPct = lockedMarginUsdt > 0.0001 ? (unrealizedUsdt / lockedMarginUsdt) * 100 : 0;
 
     return {
       walletFreeUsdt,
       lockedMarginUsdt,
+      activeCapitalUsdt,
       totalWalletUsdt,
       totalEquityUsdt,
       unrealizedUsdt,
@@ -1433,9 +1460,10 @@ export default function Wallet() {
     });
 
     const pnlUsdt = unrealizedUsdt + realizedTodayUsdt;
-    const refBase = Math.max(spotUsdt - pnlUsdt, heldCostBase + realizedCostBase);
-    const pnlPct = refBase > 0.0001 ? (pnlUsdt / refBase) * 100 : 0;
-    return { pnlUsdt, pnlPct, unrealizedUsdt, realizedTodayUsdt, pnlBySymbol };
+    // Strictly calculate Spot trade profit % on Spot trades cost basis (open holdings + closed 24h)
+    const activeSpotCost = heldCostBase + realizedCostBase;
+    const pnlPct = activeSpotCost > 0.0001 ? (pnlUsdt / activeSpotCost) * 100 : 0;
+    return { pnlUsdt, pnlPct, unrealizedUsdt, realizedTodayUsdt, activeSpotCost, pnlBySymbol };
   }, [spotBalancesMap, spotCostBasisMap, spotPnlLogList, priceBySymbol, change24hBySymbol, spotUsdt]);
 
   // 3. Fiat, Savings, CFD, Prediction & Overview Totals
@@ -1474,10 +1502,17 @@ export default function Wallet() {
   );
 
   const overviewPnlPct = useMemo(() => {
-    const base = overviewTotalUsdt - overviewPnlUsdt;
-    if (base > 0.0001) return (overviewPnlUsdt / base) * 100;
-    return futuresLiveMetrics.todayPnlPct || spotLiveMetrics.pnlPct || 0;
-  }, [overviewTotalUsdt, overviewPnlUsdt, futuresLiveMetrics.todayPnlPct, spotLiveMetrics.pnlPct]);
+    const activeCapital =
+      Number(spotLiveMetrics.activeSpotCost || 0) + Number(futuresLiveMetrics.activeCapitalUsdt || 0);
+    if (activeCapital > 0.0001) {
+      return (overviewPnlUsdt / activeCapital) * 100;
+    }
+    return 0;
+  }, [
+    overviewPnlUsdt,
+    spotLiveMetrics.activeSpotCost,
+    futuresLiveMetrics.activeCapitalUsdt,
+  ]);
 
   const totalWithdrawableUsdt = useMemo(
     () => Math.max(0, calcBucketUsdt(withdrawableBalancesMap)),
@@ -1590,7 +1625,7 @@ export default function Wallet() {
         const unitP = Number(priceBySymbol[sym] || (sym === "USDT" || sym === "USDC" ? 1 : 0));
         const walletTotal = walletFree + lockedM;
         const equity = Math.max(0, walletTotal + unrealPnl);
-        const pnlPct = walletTotal > 0.0001 ? (unrealPnl / walletTotal) * 100 : 0;
+        const pnlPct = lockedM > 0.0001 ? (unrealPnl / lockedM) * 100 : 0;
         return {
           symbol: sym,
           walletTotal,
@@ -1673,17 +1708,26 @@ export default function Wallet() {
   // Exact MEXC Overview Account Breakdown (9 rows from screenshots 1000147914 & 1000147916)
   const overviewAccounts = useMemo(
     () => [
-      { id: "spot", label: "العقود الفورية", valueUsdt: spotUsdt, pnlPct: spotLiveMetrics.pnlPct, tab: "spot" },
-      { id: "futures", label: "العقود الآجلة", valueUsdt: futuresLiveMetrics.totalEquityUsdt, pnlPct: futuresLiveMetrics.todayPnlPct, tab: "futures" },
-      { id: "fiat", label: "الفيات", valueUsdt: fiatUsdt, pnlPct: 0, tab: "fiat" },
-      { id: "savings", label: "مدخرات", valueUsdt: savingsUsdt, pnlPct: 0, tab: "savings" },
-      { id: "cfd", label: "CFD", valueUsdt: cfdUsdt, pnlPct: 0, tab: "cfd" },
-      { id: "prediction", label: "سوق التوقعات", valueUsdt: predictionUsdt, pnlPct: 0, tab: "prediction" },
-      { id: "copy", label: "نسخ التداول", valueUsdt: 0, pnlPct: 0, tab: "futures" },
-      { id: "bot", label: "بوت التداول", valueUsdt: 0, pnlPct: 0, tab: "spot" },
-      { id: "onchain", label: "على السلسلة", valueUsdt: 0, pnlPct: 0, tab: "overview" },
+      { id: "spot", label: "العقود الفورية", valueUsdt: spotUsdt, pnlUsdt: spotLiveMetrics.pnlUsdt, pnlPct: spotLiveMetrics.pnlPct, tab: "spot" },
+      { id: "futures", label: "العقود الآجلة", valueUsdt: futuresLiveMetrics.totalEquityUsdt, pnlUsdt: futuresLiveMetrics.todayPnlUsdt, pnlPct: futuresLiveMetrics.todayPnlPct, tab: "futures" },
+      { id: "fiat", label: "الفيات", valueUsdt: fiatUsdt, pnlUsdt: 0, pnlPct: 0, tab: "fiat" },
+      { id: "savings", label: "مدخرات", valueUsdt: savingsUsdt, pnlUsdt: 0, pnlPct: 0, tab: "savings" },
+      { id: "cfd", label: "CFD", valueUsdt: cfdUsdt, pnlUsdt: 0, pnlPct: 0, tab: "cfd" },
+      { id: "prediction", label: "سوق التوقعات", valueUsdt: predictionUsdt, pnlUsdt: 0, pnlPct: 0, tab: "prediction" },
+      { id: "copy", label: "نسخ التداول", valueUsdt: 0, pnlUsdt: 0, pnlPct: 0, tab: "futures" },
+      { id: "bot", label: "بوت التداول", valueUsdt: 0, pnlUsdt: 0, pnlPct: 0, tab: "spot" },
+      { id: "onchain", label: "على السلسلة", valueUsdt: 0, pnlUsdt: 0, pnlPct: 0, tab: "overview" },
     ],
-    [spotUsdt, spotLiveMetrics.pnlPct, futuresLiveMetrics.totalEquityUsdt, futuresLiveMetrics.todayPnlPct, fiatUsdt, predictionUsdt]
+    [
+      spotUsdt,
+      spotLiveMetrics.pnlUsdt,
+      spotLiveMetrics.pnlPct,
+      futuresLiveMetrics.totalEquityUsdt,
+      futuresLiveMetrics.todayPnlUsdt,
+      futuresLiveMetrics.todayPnlPct,
+      fiatUsdt,
+      predictionUsdt,
+    ]
   );
 
   // Format value in active global MEXC assetUnit (BTC / ETH / MX / USDC / USDT / Fiat)
@@ -2574,17 +2618,34 @@ export default function Wallet() {
                   {hideBalance ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setWalletTab("savings")}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-[var(--ax-text)] hover:text-[var(--ax-amber)] transition"
-                >
-                  <span className="w-5 h-5 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)]">
-                    <Percent size={11} />
-                  </span>
-                  <span>أرباح</span>
-                  <ChevronLeft size={14} className="text-[var(--ax-text3)]" />
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHistoryTab(withdrawals.length > 0 && deposits.length === 0 ? "withdrawals" : "deposits");
+                      setHistoryOpen(true);
+                    }}
+                    aria-label="سجل الإيداع والسحب"
+                    data-testid="overview-history-btn"
+                    className="relative p-1.5 rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[var(--ax-text2)] hover:text-[var(--ax-amber)] transition"
+                  >
+                    <ScrollText size={15} />
+                    {(deposits.length > 0 || withdrawals.length > 0) && (
+                      <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#0ECB81]" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWalletTab("savings")}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[var(--ax-text)] hover:text-[var(--ax-amber)] transition"
+                  >
+                    <span className="w-5 h-5 rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] flex items-center justify-center text-[var(--ax-amber)]">
+                      <Percent size={11} />
+                    </span>
+                    <span>أرباح</span>
+                    <ChevronLeft size={14} className="text-[var(--ax-text3)]" />
+                  </button>
+                </div>
               </div>
 
               <div className="flex items-baseline gap-2 pt-0.5">
@@ -2613,7 +2674,7 @@ export default function Wallet() {
                   <ChevronDown size={11} />
                 </button>
 
-                {/* Live PNL Today (Green for Profit / Red for Loss) */}
+                {/* Live Combined PNL Today (Spot + Futures) */}
                 <button
                   type="button"
                   onClick={() => setAllocationOpen(true)}
@@ -2628,6 +2689,35 @@ export default function Wallet() {
                   </span>
                   {ovPnl.dir === "up" && <TrendingUp size={12} />}
                   {ovPnl.dir === "down" && <TrendingDown size={12} />}
+                </button>
+              </div>
+
+              {/* Overview Dual Profit Breakdown: Spot PNL % & Futures PNL % */}
+              <div className="grid grid-cols-2 gap-2 pt-1.5" data-testid="overview-spot-futures-pnl">
+                <button
+                  type="button"
+                  onClick={() => setWalletTab("spot")}
+                  className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] hover:border-[var(--ax-amber)]/45 px-3 py-2 flex items-center justify-between gap-1.5 text-[11px] transition"
+                >
+                  <span className="text-[var(--ax-text3)] font-bold shrink-0">أرباح الفوري</span>
+                  <span dir="ltr" style={{ color: spPnl.text }} className="mono font-extrabold truncate">
+                    {hideBalance
+                      ? "••••"
+                      : `${fmtSignedFiat(spotLiveMetrics.pnlUsdt)} (${formatSignedPct(spotLiveMetrics.pnlPct)})`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setWalletTab("futures")}
+                  className="rounded-xl bg-[var(--ax-s1)] border border-[var(--ax-border)] hover:border-[var(--ax-amber)]/45 px-3 py-2 flex items-center justify-between gap-1.5 text-[11px] transition"
+                >
+                  <span className="text-[var(--ax-text3)] font-bold shrink-0">أرباح الفيوتشر</span>
+                  <span dir="ltr" style={{ color: fuPnl.text }} className="mono font-extrabold truncate">
+                    {hideBalance
+                      ? "••••"
+                      : `${fmtSignedFiat(futuresLiveMetrics.todayPnlUsdt)} (${formatSignedPct(futuresLiveMetrics.todayPnlPct)})`}
+                  </span>
                 </button>
               </div>
 
@@ -2786,9 +2876,9 @@ export default function Wallet() {
                           <div dir="ltr" className="text-[13.5px] font-extrabold text-[var(--ax-text)]">
                             {hideBalance ? "••••" : `${fmtUnitValue(acc.valueUsdt, 2)} ${displayUnit}`}
                           </div>
-                          {Math.abs(acc.pnlPct) >= 0.01 && (
+                          {(Math.abs(acc.pnlPct) >= 0.0001 || Math.abs(acc.pnlUsdt || 0) >= 0.005) && (
                             <div dir="ltr" style={{ color: accPnl.text }} className="text-[10.5px] font-bold">
-                              {formatSignedPct(acc.pnlPct)}
+                              {hideBalance ? "••" : `${fmtSignedFiat(acc.pnlUsdt || 0)} (${formatSignedPct(acc.pnlPct)})`}
                             </div>
                           )}
                         </div>
@@ -2877,7 +2967,7 @@ export default function Wallet() {
                   <button
                     type="button"
                     onClick={() => {
-                      setHistoryTab("orders");
+                      setHistoryTab(deposits.length > 0 ? "deposits" : withdrawals.length > 0 ? "withdrawals" : "orders");
                       setHistoryOpen(true);
                     }}
                     aria-label="سجل الفوري"
@@ -3212,7 +3302,7 @@ export default function Wallet() {
                 <ChevronDown size={11} />
               </button>
 
-              {/* Live Futures PNL Today — Green for Profit, Red for Loss */}
+              {/* Live Futures PNL Today — Strictly Futures Trades Only */}
               <div>
                 <button
                   type="button"
@@ -3231,6 +3321,32 @@ export default function Wallet() {
                   {fuPnl.dir === "down" && <TrendingDown size={13} color="#F6465D" />}
                   <ChevronLeft size={13} className="text-[var(--ax-text3)]" />
                 </button>
+                {!hideBalance &&
+                  (Math.abs(futuresLiveMetrics.realized24hUsdt) >= 0.005 ||
+                    Math.abs(futuresLiveMetrics.unrealizedUsdt) >= 0.005) && (
+                    <div className="flex items-center gap-3 mt-1 text-[10.5px] mono">
+                      <span className="text-[var(--ax-text3)] font-sans">
+                        غير محقق:{" "}
+                        <strong
+                          dir="ltr"
+                          style={{ color: getPnlColors(futuresLiveMetrics.unrealizedUsdt).text }}
+                          className="mono"
+                        >
+                          {fmtSignedFiat(futuresLiveMetrics.unrealizedUsdt)}
+                        </strong>
+                      </span>
+                      <span className="text-[var(--ax-text3)] font-sans">
+                        محقق اليوم:{" "}
+                        <strong
+                          dir="ltr"
+                          style={{ color: getPnlColors(futuresLiveMetrics.realized24hUsdt).text }}
+                          className="mono"
+                        >
+                          {fmtSignedFiat(futuresLiveMetrics.realized24hUsdt)}
+                        </strong>
+                      </span>
+                    </div>
+                  )}
               </div>
 
               {/* 2x2 Futures Summary Grid (Exact MEXC 1000147922) */}
@@ -3245,7 +3361,7 @@ export default function Wallet() {
                     <span>
                       {hideBalance
                         ? "••••"
-                        : `${formatSignedMoney(futuresLiveMetrics.unrealizedUsdt, "")} (${formatSignedPct(
+                        : `${fmtSignedFiat(futuresLiveMetrics.unrealizedUsdt)} (${formatSignedPct(
                             futuresLiveMetrics.unrealizedPct
                           )})`}
                     </span>
@@ -3322,6 +3438,8 @@ export default function Wallet() {
                   نقل
                 </button>
               </div>
+
+              {renderActivityBanners()}
             </section>
 
             {/* Futures Earn Banner */}

@@ -1438,6 +1438,18 @@ async def get_admin_user(request: Request) -> dict:
     u = await get_current_user(request)
     if u.get("role") not in ("admin", "sub_admin"):
         raise HTTPException(status_code=403, detail="صلاحيات الآدمن مطلوبة")
+    if u.get("role") == "sub_admin":
+        kyc_st = effective_kyc_status(u)
+        if kyc_st != "verified":
+            if kyc_st == "pending":
+                raise HTTPException(
+                    status_code=403,
+                    detail="جارٍ مراجعة التحقق من هويتك، لا يمكنك الدخول إلى لوحة الإدارة الفرعية حتى إتمام التحقق",
+                )
+            raise HTTPException(
+                status_code=403,
+                detail="يرجى إكمال إجراءات التحقق من الهوية (KYC) أولاً للدخول إلى لوحة الإدارة الفرعية",
+            )
     return await ensure_user_referral_code(u)
 
 

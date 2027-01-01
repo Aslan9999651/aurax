@@ -40,6 +40,18 @@ import {
 } from "lucide-react";
 import { useThemeMode } from "../components/Layout";
 
+const SPOT_LAST_SYM_KEY = "aurax_spot_last_symbol";
+
+function readSavedSpotSymbol() {
+  try {
+    const v = (localStorage.getItem(SPOT_LAST_SYM_KEY) || "").trim().toUpperCase().replace(/USDT$/, "");
+    if (v) return v;
+  } catch {
+    /* ignore */
+  }
+  return "BTC";
+}
+
 const MARKET_REST_BASES = [
   "https://data-api.binance.vision/api/v3",
   "https://api.binance.com/api/v3",
@@ -247,7 +259,7 @@ export default function Spot() {
   const [searchParams] = useSearchParams();
   const { isDark, toggleTheme } = useThemeMode();
 
-  const initialSymbol = (searchParams.get("symbol") || "BTC").toUpperCase();
+  const initialSymbol = (searchParams.get("symbol") || "").trim().toUpperCase().replace(/USDT$/, "") || readSavedSpotSymbol();
   const initialSide = searchParams.get("side") === "sell" ? "sell" : "buy";
 
   // Streaming state
@@ -341,10 +353,28 @@ export default function Spot() {
   const [miniChartInterval, setMiniChartInterval] = useState("15m");
   const [miniCandles, setMiniCandles] = useState([]);
 
-  // Sync URL symbol param changes
+  // Persist last selected Spot symbol across Chart navigation & app restarts
   useEffect(() => {
-    const paramSym = (searchParams.get("symbol") || "").trim().toUpperCase();
-    if (paramSym) setSelectedSymbol(paramSym);
+    const clean = String(selectedSymbol || "").trim().toUpperCase().replace(/USDT$/, "");
+    if (!clean) return;
+    try {
+      localStorage.setItem(SPOT_LAST_SYM_KEY, clean);
+    } catch {
+      /* ignore */
+    }
+  }, [selectedSymbol]);
+
+  // Sync URL symbol param changes when navigated explicitly with ?symbol=...
+  useEffect(() => {
+    const paramSym = (searchParams.get("symbol") || "").trim().toUpperCase().replace(/USDT$/, "");
+    if (paramSym) {
+      setSelectedSymbol(paramSym);
+      try {
+        localStorage.setItem(SPOT_LAST_SYM_KEY, paramSym);
+      } catch {
+        /* ignore */
+      }
+    }
     const paramSide = searchParams.get("side");
     if (paramSide === "buy" || paramSide === "sell") setSide(paramSide);
   }, [searchParams]);

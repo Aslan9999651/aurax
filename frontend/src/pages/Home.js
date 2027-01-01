@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { useCrypto } from "../context/CryptoContext";
+import { useCrypto, MexcCurrencySheet, StableCoinIcon } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
 import {
   Search,
@@ -122,51 +122,29 @@ function loadJsonStorage(key, fallback) {
   }
 }
 
-function buildLogoCandidates(symbol, primaryUrl) {
-  const clean = String(symbol || "").trim().toUpperCase();
-  const low = clean.toLowerCase();
-  const list = [];
-  if (typeof primaryUrl === "string" && primaryUrl.trim()) {
-    list.push(primaryUrl.trim());
-  }
-  if (KNOWN_COIN_IMAGES[clean]) {
-    list.push(KNOWN_COIN_IMAGES[clean]);
-  }
-  if (clean) {
-    list.push(`https://assets.coincap.io/assets/icons/${low}@2x.png`);
-    list.push(`https://bin.bnbstatic.com/static/assets/logos/${clean}.png`);
-  }
-  return Array.from(new Set(list));
-}
-
-function CoinAvatar({ symbol, image, sizeClass = "w-7 h-7", textClass = "text-[10px]" }) {
+function CoinAvatar({ symbol, image, sizeClass = "w-7 h-7" }) {
   const cleanSym = String(symbol || "CO").toUpperCase();
-  const candidates = useMemo(() => buildLogoCandidates(cleanSym, image), [cleanSym, image]);
-  const [candIdx, setCandIdx] = useState(0);
-
-  useEffect(() => {
-    setCandIdx(0);
-  }, [cleanSym, image]);
-
-  const currentSrc = candidates[candIdx];
-
-  if (!currentSrc) {
-    return (
-      <div
-        className={`${sizeClass} rounded-full bg-[var(--ax-s2)] border border-[var(--ax-border)] text-[var(--ax-amber)] flex items-center justify-center ${textClass} font-extrabold mono shrink-0`}
-      >
-        {cleanSym.slice(0, 2)}
-      </div>
-    );
-  }
-
+  const pxSize = sizeClass.includes("w-9")
+    ? 36
+    : sizeClass.includes("w-8")
+    ? 32
+    : sizeClass.includes("w-6")
+    ? 24
+    : sizeClass.includes("w-5")
+    ? 20
+    : sizeClass.includes("w-4")
+    ? 16
+    : 28;
+  const extraClass = sizeClass
+    .split(/\s+/)
+    .filter((cls) => cls && !/^[wh]-\d+$/.test(cls))
+    .join(" ");
   return (
-    <img
-      src={currentSrc}
-      alt={cleanSym}
-      loading="lazy"
-      onError={() => setCandIdx((i) => i + 1)}
-      className={`${sizeClass} rounded-full object-cover bg-[var(--ax-s2)] border border-[var(--ax-border)] shrink-0`}
+    <StableCoinIcon
+      symbol={cleanSym}
+      image={image || KNOWN_COIN_IMAGES[cleanSym] || ""}
+      size={pxSize}
+      className={extraClass}
     />
   );
 }
@@ -372,7 +350,7 @@ const FALLBACK_LISTINGS = [
 ];
 
 export default function Home() {
-  const { markets = [], preferredCurrency, isSar, convertVal, fmtVal } = useCrypto();
+  const { markets = [], assetUnit = "USDT", sarRate = 3.75, convertVal, fmtFiat, fmtAssetUnit } = useCrypto();
   const { user, refresh, isEn } = useAuth();
   const navigate = useNavigate();
 
@@ -390,6 +368,7 @@ export default function Home() {
   // Core UI state
   const [searchQuery, setSearchQuery] = useState("");
   const [hideBalance, setHideBalance] = useState(false);
+  const [currencySheetOpen, setCurrencySheetOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [quickPage, setQuickPage] = useState(0);
   const [listingPage, setListingPage] = useState(0);
@@ -900,21 +879,21 @@ export default function Home() {
       if (sym === "USDT" || sym === "USDC") {
         total += amt;
       } else if (sym === "SAR") {
-        total += amt / 3.75;
+        total += amt / (Number(sarRate) > 0 ? Number(sarRate) : 3.75);
       } else {
         const p = Number(getCoin(sym).price || 0);
         total += p > 0 ? amt * p : 0;
       }
     }
     return total;
-  }, [user, getCoin]);
+  }, [user, getCoin, sarRate]);
 
-  const quoteCode = isSar ? "SAR" : preferredCurrency || "USD";
+  const quoteCode = assetUnit || "USDT";
   const displayTotalBalance = hideBalance
     ? "••••"
     : totalBalanceUsdt === 0
     ? "0"
-    : formatPrice(convertVal(totalBalanceUsdt));
+    : fmtAssetUnit(totalBalanceUsdt, quoteCode);
 
   const goTradeSymbol = (sym) => {
     const clean = String(sym || "BTC").toUpperCase();
@@ -1349,8 +1328,9 @@ export default function Home() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => navigate("/wallet")}
-                  className="inline-flex items-center gap-0.5 text-xs font-bold text-[var(--ax-text2)] mono"
+                  onClick={() => setCurrencySheetOpen(true)}
+                  data-testid="home-currency-trigger"
+                  className="inline-flex items-center gap-0.5 text-xs font-bold text-[var(--ax-text2)] hover:text-[var(--ax-text)] mono transition"
                 >
                   <span>{quoteCode}</span>
                   <ChevronDown size={12} />
@@ -1581,7 +1561,7 @@ export default function Home() {
               </div>
 
               <div className="my-2">
-                <div className="text-xl font-extrabold mono text-[var(--ax-text)]">$0.13</div>
+                <div dir="ltr" className="text-xl font-extrabold mono text-[var(--ax-text)]">{fmtFiat(0.13)}</div>
                 <div className="text-[11px] text-[var(--ax-text3)] mt-0.5">
                   {isEn ? "Saved in trading fees" : "تم توفيرها من الرسوم"}
                 </div>
@@ -1814,7 +1794,7 @@ export default function Home() {
                         {formatPrice(convPrice)}
                       </div>
                       <div dir="ltr" className="text-[10px] text-[var(--ax-text3)] mono">
-                        {isSar ? fmtVal(row.price) : `$${formatPrice(row.price)}`}
+                        {fmtFiat(row.price)}
                       </div>
                     </div>
 
@@ -2217,6 +2197,14 @@ export default function Home() {
           </div>
         </div>
       )}
+
+      <MexcCurrencySheet
+        open={currencySheetOpen}
+        onClose={() => setCurrencySheetOpen(false)}
+        initialTab="fiat"
+        mode="both"
+        syncAssetUnitOnFiat={true}
+      />
     </div>
   );
 }

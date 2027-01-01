@@ -1464,7 +1464,7 @@ export default function Wallet() {
     const activeSpotCost = heldCostBase + realizedCostBase;
     const pnlPct = activeSpotCost > 0.0001 ? (pnlUsdt / activeSpotCost) * 100 : 0;
     return { pnlUsdt, pnlPct, unrealizedUsdt, realizedTodayUsdt, activeSpotCost, pnlBySymbol };
-  }, [spotBalancesMap, spotCostBasisMap, spotPnlLogList, priceBySymbol, change24hBySymbol, spotUsdt]);
+  }, [spotBalancesMap, spotCostBasisMap, spotPnlLogList, priceBySymbol, change24hBySymbol]);
 
   // 3. Fiat, Savings, CFD, Prediction & Overview Totals
   const fiatExtraUsdt = useMemo(

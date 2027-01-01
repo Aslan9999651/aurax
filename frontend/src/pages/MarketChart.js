@@ -681,7 +681,7 @@ function MoneyFlowDonut({ donut, flowInterval, isEn }) {
 export default function MarketChart() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { markets = [], isSar, convertVal, fmtVal } = useCrypto();
+  const { markets = [], isSar, convertVal, fmtVal, getOverrideInfo } = useCrypto();
   const { isEn } = useAuth();
   const { isDark } = useThemeMode();
 
@@ -1148,7 +1148,10 @@ export default function MarketChart() {
     };
   }, [showSymbolModal, pairSearch]);
 
-  // Main live lifecycle: polling + sub-second Binance WebSocket (kline + depth + aggTrade)
+  const getOverrideInfoRef = useRef(getOverrideInfo);
+  getOverrideInfoRef.current = getOverrideInfo;
+
+  // Main live lifecycle: polling + sub-second Binance WebSocket (scaled organically when coin is controlled) + 450ms override pulse
   useEffect(() => {
     mountedRef.current = true;
     setLoadingChart(true);
@@ -1161,8 +1164,48 @@ export default function MarketChart() {
     fetchKlines(symbol, timeframe);
     fetchDepth(symbol);
 
-    const klineTimer = window.setInterval(() => fetchKlines(symbol, timeframe), 5000);
-    const depthTimer = window.setInterval(() => fetchDepth(symbol), 3000);
+    const klineTimer = window.setInterval(() => fetchKlines(symbol, timeframe), 3000);
+    const depthTimer = window.setInterval(() => fetchDepth(symbol), 2200);
+
+    // Instant 450ms organic pulse handler from CryptoContext backend WS so chart candle, wicks & prints animate smoothly
+    const onOverridePulse = (evt) => {
+      if (!mountedRef.current) return;
+      const map = evt?.detail;
+      const ov = map && typeof map === "object" ? map[symbol.toUpperCase()] : null;
+      if (!ov || !ov.active) return;
+      const effP = Number(ov.effective_price || 0);
+      if (!Number.isFinite(effP) || effP <= 0) return;
+
+      const buyP = Number(ov.buy_pressure ?? 0.5);
+      setCandles((prev) => {
+        if (!prev.length) return prev;
+        const cp = prev.slice();
+        const last = { ...cp[cp.length - 1] };
+        last.close = effP;
+        if (effP > last.high) last.high = effP;
+        if (effP < last.low) last.low = effP;
+        cp[cp.length - 1] = last;
+        return cp;
+      });
+      setTicker((prev) => ({
+        ...(prev || {}),
+        symbol,
+        price: effP,
+        high: Math.max(Number(prev?.high || 0), effP),
+        low: prev?.low && prev.low > 0 ? Math.min(Number(prev.low), effP) : effP,
+      }));
+      // Inject realistic organic buyer/seller trade print synced to current wave buy_pressure
+      const baseQty = effP >= 1000 ? 0.008 + Math.random() * 0.24 : effP >= 1 ? 2 + Math.random() * 48 : 80 + Math.random() * 1400;
+      const syntheticPrint = {
+        id: `ov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        price: effP,
+        qty: Number(baseQty.toFixed(effP >= 1000 ? 4 : 2)),
+        time: Date.now(),
+        isSell: Math.random() > buyP,
+      };
+      setRecentTrades((prev) => [syntheticPrint, ...prev.slice(0, 29)]);
+    };
+    window.addEventListener("aurax-override-tick", onOverridePulse);
 
     let ws = null;
     const tfMeta = ALL_TF_MAP[timeframe] || ALL_TF_MAP["1h"];
@@ -1183,27 +1226,73 @@ export default function MarketChart() {
         if (!mountedRef.current) return;
         try {
           const payload = JSON.parse(evt.data);
+          const ov = getOverrideInfoRef.current ? getOverrideInfoRef.current(symbol) : null;
+          const isCtrl = Boolean(ov && ov.active);
+          const mult = isCtrl ? Number(ov.mult || 1) : 1;
+          const buyP = isCtrl ? Number(ov.buy_pressure ?? 0.5) : 0.5;
+          const qScale = isCtrl ? Math.max(0.1, Number(ov.liquidity_mult || 1)) : 1;
+
           const k = payload?.k;
           if (k && Number(k.c) > 0) {
-            const liveC = {
-              time: Number(k.t),
-              open: Number(k.o),
-              high: Number(k.h),
-              low: Number(k.l),
-              close: Number(k.c),
-              volume: Number(k.v || 0),
-              quoteVolume: Number(k.q || 0),
-              closeTime: Number(k.T),
-            };
+            const scaledClose = Number(k.c) * mult;
+            const scaledOpen = Number(k.o) * mult;
+            const scaledHigh = Number(k.h) * mult;
+            const scaledLow = Number(k.l) * mult;
+
             setCandles((prev) => {
-              if (!prev.length) return [liveC];
+              if (!prev.length) {
+                return [
+                  {
+                    time: Number(k.t),
+                    open: scaledOpen,
+                    high: Math.max(scaledHigh, scaledOpen, scaledClose),
+                    low: Math.min(scaledLow, scaledOpen, scaledClose),
+                    close: scaledClose,
+                    volume: Number(k.v || 0) * qScale,
+                    quoteVolume: Number(k.q || 0) * qScale,
+                    closeTime: Number(k.T),
+                  },
+                ];
+              }
               const last = prev[prev.length - 1];
-              if (last.time === liveC.time) {
+              if (last.time === Number(k.t)) {
                 const cp = prev.slice();
-                cp[cp.length - 1] = liveC;
+                if (isCtrl) {
+                  // Preserve authentic open/wicks built by backend trail while updating live close & extremes
+                  cp[cp.length - 1] = {
+                    ...last,
+                    close: scaledClose,
+                    high: Math.max(last.high, scaledClose),
+                    low: Math.min(last.low, scaledClose),
+                    volume: Math.max(last.volume || 0, Number(k.v || 0) * qScale),
+                    quoteVolume: Math.max(last.quoteVolume || 0, Number(k.q || 0) * qScale),
+                  };
+                } else {
+                  cp[cp.length - 1] = {
+                    time: Number(k.t),
+                    open: Number(k.o),
+                    high: Number(k.h),
+                    low: Number(k.l),
+                    close: Number(k.c),
+                    volume: Number(k.v || 0),
+                    quoteVolume: Number(k.q || 0),
+                    closeTime: Number(k.T),
+                  };
+                }
                 return cp;
               }
-              if (liveC.time > last.time) {
+              if (Number(k.t) > last.time) {
+                const openUse = isCtrl ? last.close : Number(k.o);
+                const liveC = {
+                  time: Number(k.t),
+                  open: openUse,
+                  high: Math.max(openUse, scaledClose, isCtrl ? openUse : Number(k.h)),
+                  low: Math.min(openUse, scaledClose, isCtrl ? openUse : Number(k.l)),
+                  close: scaledClose,
+                  volume: Number(k.v || 0) * qScale,
+                  quoteVolume: Number(k.q || 0) * qScale,
+                  closeTime: Number(k.T),
+                };
                 return [...prev.slice(-599), liveC];
               }
               return prev;
@@ -1211,24 +1300,27 @@ export default function MarketChart() {
             setTicker((prev) => ({
               ...(prev || {}),
               symbol,
-              price: Number(k.c),
-              high: Math.max(Number(prev?.high || 0), Number(k.h || 0)),
+              price: scaledClose,
+              high: Math.max(Number(prev?.high || 0), isCtrl ? scaledClose : Number(k.h || 0)),
               low:
                 prev?.low && prev.low > 0
-                  ? Math.min(Number(prev.low), Number(k.l || prev.low))
+                  ? Math.min(Number(prev.low), isCtrl ? scaledClose : Number(k.l || prev.low))
+                  : isCtrl
+                  ? scaledClose
                   : Number(k.l || 0),
             }));
           } else if (payload?.e === "aggTrade" && Number(payload.p) > 0) {
+            const trPrice = Number(payload.p) * mult;
             const tr = {
               id: payload.a || Date.now() + Math.random(),
-              price: Number(payload.p),
-              qty: Number(payload.q),
+              price: trPrice,
+              qty: Number(payload.q) * qScale,
               time: Number(payload.T || Date.now()),
-              isSell: Boolean(payload.m),
+              isSell: isCtrl ? Math.random() > buyP : Boolean(payload.m),
             };
             setRecentTrades((prev) => [tr, ...prev.slice(0, 29)]);
-            if (!wsTf) {
-              // Update last candle close live even on aggregated timeframes (10m / 2d / 5d)
+            if (!wsTf || isCtrl) {
+              // Update last candle close live for both aggregated timeframes and controlled organic waves
               setCandles((prev) => {
                 if (!prev.length) return prev;
                 const cp = prev.slice();
@@ -1242,9 +1334,15 @@ export default function MarketChart() {
               setTicker((prev) => ({ ...(prev || {}), symbol, price: tr.price }));
             }
           } else if (Array.isArray(payload?.bids) && Array.isArray(payload?.asks)) {
+            const bidW = isCtrl ? Math.max(0.45, Math.min(2.1, buyP * 2.0)) : 1;
+            const askW = isCtrl ? Math.max(0.45, Math.min(2.1, (1 - buyP) * 2.0)) : 1;
             setOrderBook({
-              bids: payload.bids.slice(0, 25).map(([p, q]) => ({ price: Number(p), qty: Number(q) })),
-              asks: payload.asks.slice(0, 25).map(([p, q]) => ({ price: Number(p), qty: Number(q) })),
+              bids: payload.bids
+                .slice(0, 25)
+                .map(([p, q]) => ({ price: Number(p) * mult, qty: Number(q) * qScale * bidW })),
+              asks: payload.asks
+                .slice(0, 25)
+                .map(([p, q]) => ({ price: Number(p) * mult, qty: Number(q) * qScale * askW })),
             });
           }
         } catch {
@@ -1257,6 +1355,7 @@ export default function MarketChart() {
 
     return () => {
       mountedRef.current = false;
+      window.removeEventListener("aurax-override-tick", onOverridePulse);
       window.clearInterval(klineTimer);
       window.clearInterval(depthTimer);
       if (ws) {

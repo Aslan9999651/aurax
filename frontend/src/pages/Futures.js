@@ -1697,106 +1697,113 @@ export default function Futures() {
   return (
     <div
       dir="rtl"
-      style={{ paddingTop: "max(6px, env(safe-area-inset-top))" }}
-      className="min-h-[100dvh] w-full overflow-x-clip bg-[var(--ax-bg)] text-[var(--ax-text)] pb-24 select-none"
+      className="min-h-[100dvh] w-full overflow-x-clip bg-[var(--ax-bg)] text-[var(--ax-text)] pb-[calc(92px+env(safe-area-inset-bottom,0px))] md:pb-16 select-none"
     >
-      <div className="max-w-[560px] mx-auto px-3 space-y-2.5">
-        {/* 1. EXACT MEXC TOP CATEGORY BAR (1000148097.jpg) */}
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <div className="flex items-center gap-4 overflow-x-auto no-scrollbar whitespace-nowrap text-[14px] font-bold">
-            {TOP_CATEGORIES.map((cat) => {
-              const active = topCategory === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => {
-                    setTopCategory(cat.id);
-                    if (cat.preset && cat.id !== "futures") {
-                      setSelectedSymbol(cat.preset);
+      {/* 1 & 2. STICKY SAFE-AREA TOP CATEGORY & PAIR HEADER (EXACT MEXC + IPHONE PROTECTED) */}
+      <div
+        style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 6px)" }}
+        className="sticky top-0 z-30 bg-[var(--ax-bg)]/96 backdrop-blur-md border-b border-[var(--ax-border)]/40"
+      >
+        <div className="max-w-[560px] mx-auto px-3 pb-2 space-y-2">
+          {/* 1. EXACT MEXC TOP CATEGORY BAR (1000148097.jpg) */}
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <div className="flex items-center gap-4 overflow-x-auto no-scrollbar whitespace-nowrap text-[14px] font-bold">
+              {TOP_CATEGORIES.map((cat) => {
+                const active = topCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setTopCategory(cat.id);
+                      if (cat.preset && cat.id !== "futures") {
+                        setSelectedSymbol(cat.preset);
+                      }
+                    }}
+                    className={
+                      active
+                        ? "text-[var(--ax-text)] font-extrabold text-[15px]"
+                        : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
                     }
-                  }}
-                  className={
-                    active
-                      ? "text-[var(--ax-text)] font-extrabold text-[15px]"
-                      : "text-[var(--ax-text3)] hover:text-[var(--ax-text2)]"
-                  }
-                >
-                  {cat.label}
-                </button>
-              );
-            })}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="shrink-0 px-2 py-0.5 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[10px] font-extrabold mono text-[var(--ax-amber)]">
+              $1M
+            </span>
           </div>
-          <span className="shrink-0 px-2 py-0.5 rounded-full bg-[var(--ax-s1)] border border-[var(--ax-border)] text-[10px] font-extrabold mono text-[var(--ax-amber)]">
-            $1M
-          </span>
-        </div>
 
-        {/* 2. PAIR HEADER ROW (1000148097.jpg) */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="space-y-1">
-            <button
-              type="button"
-              onClick={() => setShowCoinModal(true)}
-              className="flex items-center gap-1.5 font-heading font-extrabold text-[19px] leading-none text-[var(--ax-text)]"
-            >
-              <span dir="ltr" className="mono">{pairLabel}</span>
-              <ChevronDown size={16} className="text-[var(--ax-text2)]" />
-              <span
-                dir="ltr"
-                className={`text-xs font-extrabold mono ${chg >= 0 ? "text-[#16C784]" : "text-[#EA3943]"}`}
+          {/* 2. PAIR HEADER ROW (1000148097.jpg) */}
+          <div className="flex items-start justify-between gap-2">
+            <div className="space-y-1 min-w-0">
+              <button
+                type="button"
+                onClick={() => setShowCoinModal(true)}
+                className="flex items-center gap-1.5 font-heading font-extrabold text-[18px] sm:text-[19px] leading-none text-[var(--ax-text)]"
               >
-                {chg >= 0 ? "+" : ""}
-                {chg.toFixed(2)}%
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => toast.info("خصم رسوم العقود الآجلة 50% مفعّل لحسابك")}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#3B82F6]/15 text-[#60A5FA] text-[10.5px] font-bold"
-            >
-              <span>خصم رسوم 50%</span>
-              <ChevronLeft size={11} />
-            </button>
-          </div>
+                <span dir="ltr" className="mono">{pairLabel}</span>
+                <ChevronDown size={16} className="text-[var(--ax-text2)] shrink-0" />
+                <span
+                  dir="ltr"
+                  className={`text-xs font-extrabold mono tabular-nums ${chg >= 0 ? "text-[#16C784]" : "text-[#EA3943]"}`}
+                >
+                  {chg >= 0 ? "+" : ""}
+                  {chg.toFixed(2)}%
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => toast.info("خصم رسوم العقود الآجلة 50% مفعّل لحسابك")}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#3B82F6]/15 text-[#60A5FA] text-[10.5px] font-bold"
+              >
+                <span>خصم رسوم 50%</span>
+                <ChevronLeft size={11} />
+              </button>
+            </div>
 
-          <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                setCalcEntry(livePrice > 0 ? String(convertVal(livePrice).toFixed(markDec)) : "");
-                setCalcExit(livePrice > 0 ? String((convertVal(livePrice) * 1.02).toFixed(markDec)) : "");
-                setCalcLev(String(leverageNum));
-                setShowCalcModal(true);
-              }}
-              className="p-2 rounded-lg text-[var(--ax-text2)] hover:text-[var(--ax-amber)] hover:bg-[var(--ax-s1)]"
-              title="حاسبة العقود الآجلة"
-            >
-              <Calculator size={18} />
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
-              className="p-2 rounded-lg text-[var(--ax-text2)] hover:text-[var(--ax-amber)] hover:bg-[var(--ax-s1)]"
-              title="الشارت المباشر"
-            >
-              <CandlestickChart size={18} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowMoreMenu(true)}
-              className="p-2 rounded-lg text-[var(--ax-text2)] hover:text-[var(--ax-amber)] hover:bg-[var(--ax-s1)]"
-              aria-label="المزيد"
-            >
-              <MoreHorizontal size={18} />
-            </button>
+            <div className="flex items-center gap-1 shrink-0 pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCalcEntry(livePrice > 0 ? String(convertVal(livePrice).toFixed(markDec)) : "");
+                  setCalcExit(livePrice > 0 ? String((convertVal(livePrice) * 1.02).toFixed(markDec)) : "");
+                  setCalcLev(String(leverageNum));
+                  setShowCalcModal(true);
+                }}
+                className="p-2 rounded-lg text-[var(--ax-text2)] hover:text-[var(--ax-amber)] hover:bg-[var(--ax-s1)]"
+                title="حاسبة العقود الآجلة"
+              >
+                <Calculator size={18} />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(`/chart?symbol=${symbolUpper}`)}
+                className="p-2 rounded-lg text-[var(--ax-text2)] hover:text-[var(--ax-amber)] hover:bg-[var(--ax-s1)]"
+                title="الشارت المباشر"
+              >
+                <CandlestickChart size={18} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMoreMenu(true)}
+                className="p-2 rounded-lg text-[var(--ax-text2)] hover:text-[var(--ax-amber)] hover:bg-[var(--ax-s1)]"
+                aria-label="المزيد"
+              >
+                <MoreHorizontal size={18} />
+              </button>
+            </div>
           </div>
         </div>
+      </div>
 
+      <div className="max-w-[560px] mx-auto px-3 pt-2.5 space-y-2.5">
         {/* 3. MAIN 2-COLUMN MEXC GRID (RTL: RIGHT = Order Form, LEFT = Order Book) */}
         <div className="grid grid-cols-12 gap-2.5 items-start">
           {/* RIGHT COLUMN: ORDER FORM (col-span-7) */}
-          <div className="col-span-7 space-y-2">
+          <div className="col-span-7 min-w-0 space-y-2">
             {/* Margin Mode & Leverage Pills */}
             <div className="grid grid-cols-2 gap-1.5">
               <button
@@ -1856,9 +1863,9 @@ export default function Futures() {
 
             {/* Available Balance + Circular White Plus Icon */}
             <div className="flex items-center justify-between text-[11px] pt-0.5">
-              <span className="text-[var(--ax-text3)] inline-flex items-center gap-1">
-                <span>متاح</span>
-                <span dir="ltr" className="mono font-extrabold text-[var(--ax-text)]">
+              <span className="text-[var(--ax-text3)] inline-flex items-center gap-1 min-w-0">
+                <span className="shrink-0">متاح</span>
+                <span dir="ltr" className="mono tabular-nums font-extrabold text-[var(--ax-text)] truncate">
                   {availableDisplay > 0 ? availableDisplay.toFixed(2) : "0"} {quoteLabel}
                 </span>
               </span>
@@ -1866,7 +1873,7 @@ export default function Futures() {
                 type="button"
                 onClick={openTransferPage}
                 aria-label="تحويل رصيد"
-                className="w-4 h-4 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] inline-flex items-center justify-center hover:opacity-85 transition"
+                className="w-4 h-4 rounded-full bg-[var(--ax-text)] text-[var(--ax-bg)] inline-flex items-center justify-center hover:opacity-85 transition shrink-0"
               >
                 <Plus size={11} strokeWidth={3} />
               </button>
@@ -1907,7 +1914,7 @@ export default function Futures() {
                     dir="ltr"
                     value={priceInput}
                     onChange={(e) => setPriceInput(e.target.value)}
-                    className="w-full bg-transparent text-xs font-extrabold mono text-left outline-none"
+                    className="w-full min-w-0 bg-transparent text-xs font-extrabold mono text-left outline-none"
                   />
                 </div>
                 <button
@@ -1934,7 +1941,7 @@ export default function Futures() {
                     placeholder="0.00"
                     value={triggerPriceInput}
                     onChange={(e) => setTriggerPriceInput(e.target.value)}
-                    className="w-full bg-transparent text-xs font-extrabold mono text-left outline-none"
+                    className="w-full min-w-0 bg-transparent text-xs font-extrabold mono text-left outline-none"
                   />
                 </div>
                 <div className="h-9 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] focus-within:border-[var(--ax-amber)] px-2.5 flex items-center justify-between gap-1">
@@ -1945,7 +1952,7 @@ export default function Futures() {
                     dir="ltr"
                     value={priceInput}
                     onChange={(e) => setPriceInput(e.target.value)}
-                    className="w-full bg-transparent text-xs font-extrabold mono text-left outline-none"
+                    className="w-full min-w-0 bg-transparent text-xs font-extrabold mono text-left outline-none"
                   />
                 </div>
               </div>
@@ -1961,7 +1968,7 @@ export default function Futures() {
                     dir="ltr"
                     value={callbackRateInput}
                     onChange={(e) => setCallbackRateInput(e.target.value)}
-                    className="w-full bg-transparent text-xs font-extrabold mono text-left outline-none"
+                    className="w-full min-w-0 bg-transparent text-xs font-extrabold mono text-left outline-none"
                   />
                 </div>
                 <div className="h-9 rounded-lg bg-[var(--ax-s1)] border border-[var(--ax-border)] focus-within:border-[var(--ax-amber)] px-2.5 flex items-center justify-between gap-1">
@@ -1973,7 +1980,7 @@ export default function Futures() {
                     placeholder="تلقائي"
                     value={triggerPriceInput}
                     onChange={(e) => setTriggerPriceInput(e.target.value)}
-                    className="w-full bg-transparent text-xs font-extrabold mono text-left outline-none"
+                    className="w-full min-w-0 bg-transparent text-xs font-extrabold mono text-left outline-none"
                   />
                 </div>
               </div>
@@ -1997,7 +2004,7 @@ export default function Futures() {
                   setAmount(e.target.value);
                   setSliderPct(0);
                 }}
-                className="w-full bg-transparent text-center text-xs font-extrabold mono outline-none placeholder:text-[var(--ax-text3)]"
+                className="w-full min-w-0 bg-transparent text-center text-xs font-extrabold mono outline-none placeholder:text-[var(--ax-text3)]"
               />
               <button
                 type="button"
@@ -2095,15 +2102,15 @@ export default function Futures() {
             {/* LONG Button + Info */}
             <div className="space-y-1.5 pt-1">
               <div className="space-y-0.5 text-[10.5px]">
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--ax-text3)]">الحد الأقصى الطويل</span>
-                  <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[var(--ax-text3)] truncate">الحد الأقصى الطويل</span>
+                  <span dir="ltr" className="mono tabular-nums font-bold text-[var(--ax-text)] shrink-0">
                     {maxSideQty > 0 ? maxSideQty.toFixed(3) : "0"} {symbolUpper}
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1">
                   <span className="text-[var(--ax-text3)]">الهامش</span>
-                  <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
+                  <span dir="ltr" className="mono tabular-nums font-bold text-[var(--ax-text)] shrink-0">
                     {marginRequiredUsdt > 0 ? convertVal(marginRequiredUsdt).toFixed(2) : "0"} {quoteLabel}
                   </span>
                 </div>
@@ -2126,15 +2133,15 @@ export default function Futures() {
             {/* SHORT Button + Info */}
             <div className="space-y-1.5 pt-0.5">
               <div className="space-y-0.5 text-[10.5px]">
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--ax-text3)]">الحد الأقصى القصير</span>
-                  <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[var(--ax-text3)] truncate">الحد الأقصى القصير</span>
+                  <span dir="ltr" className="mono tabular-nums font-bold text-[var(--ax-text)] shrink-0">
                     {maxSideQty > 0 ? maxSideQty.toFixed(3) : "0"} {symbolUpper}
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1">
                   <span className="text-[var(--ax-text3)]">الهامش</span>
-                  <span dir="ltr" className="mono font-bold text-[var(--ax-text)]">
+                  <span dir="ltr" className="mono tabular-nums font-bold text-[var(--ax-text)] shrink-0">
                     {marginRequiredUsdt > 0 ? convertVal(marginRequiredUsdt).toFixed(2) : "0"} {quoteLabel}
                   </span>
                 </div>
@@ -2156,11 +2163,11 @@ export default function Futures() {
           </div>
 
           {/* LEFT COLUMN: LIVE ORDER BOOK (col-span-5) */}
-          <div className="col-span-5 space-y-1">
+          <div className="col-span-5 min-w-0 space-y-1">
             {/* Funding / Countdown */}
             <div className="text-[10px] leading-tight pb-1 text-left">
               <div className="text-[var(--ax-text3)]">التمويل / العد التنازلي</div>
-              <div dir="ltr" className="font-bold mono text-[var(--ax-text)] mt-0.5">
+              <div dir="ltr" className="font-bold mono tabular-nums text-[var(--ax-text)] mt-0.5 truncate">
                 {fundingCountdown} / +0.0084%
               </div>
             </div>
@@ -2189,7 +2196,7 @@ export default function Futures() {
                       setOrderType("limit");
                       setPriceInput(ask.price.toFixed(getDecimalsByPrice(ask.price)));
                     }}
-                    className="w-full flex items-center justify-between text-[11px] mono py-[3px] px-1 rounded-sm"
+                    className="w-full flex items-center justify-between text-[10.5px] sm:text-[11px] mono tabular-nums py-[3px] px-1 rounded-sm"
                   >
                     <span dir="ltr" className="text-[#EA3943] font-bold">
                       {fmtCommaPrice(ask.price, getDecimalsByPrice(ask.price))}
@@ -2206,13 +2213,13 @@ export default function Futures() {
             <div className="py-1.5 text-center">
               <div
                 dir="ltr"
-                className={`text-[15px] leading-tight font-extrabold mono ${
+                className={`text-[15px] leading-tight font-extrabold mono tabular-nums ${
                   chg >= 0 ? "text-[#16C784]" : "text-[#EA3943]"
                 }`}
               >
                 {fmtCommaPrice(convertVal(livePrice), markDec)}
               </div>
-              <div dir="ltr" className="text-[11px] mono text-[var(--ax-text3)] mt-0.5">
+              <div dir="ltr" className="text-[11px] mono tabular-nums text-[var(--ax-text3)] mt-0.5">
                 {fmtCommaPrice(convertVal(livePrice * 0.99992), markDec)}
               </div>
             </div>
@@ -2229,7 +2236,7 @@ export default function Futures() {
                       setOrderType("limit");
                       setPriceInput(bid.price.toFixed(getDecimalsByPrice(bid.price)));
                     }}
-                    className="w-full flex items-center justify-between text-[11px] mono py-[3px] px-1 rounded-sm"
+                    className="w-full flex items-center justify-between text-[10.5px] sm:text-[11px] mono tabular-nums py-[3px] px-1 rounded-sm"
                   >
                     <span dir="ltr" className="text-[#16C784] font-bold">
                       {fmtCommaPrice(bid.price, getDecimalsByPrice(bid.price))}
@@ -2248,7 +2255,7 @@ export default function Futures() {
                 <div style={{ width: `${sellRatioPct}%` }} className="bg-[#EA3943] transition-all duration-200" />
                 <div style={{ width: `${buyRatioPct}%` }} className="bg-[#16C784] transition-all duration-200" />
               </div>
-              <div className="flex items-center justify-between text-[10px] mono font-bold">
+              <div className="flex items-center justify-between text-[10px] mono tabular-nums font-bold">
                 <span className="text-[#EA3943]">{Math.round(sellRatioPct)}% ب</span>
                 <span className="text-[#16C784]">{Math.round(buyRatioPct)}% ش</span>
               </div>
@@ -2491,7 +2498,7 @@ export default function Futures() {
                     </div>
                     <div
                       dir="ltr"
-                      className={`font-mono font-extrabold text-[14px] ${
+                      className={`font-mono tabular-nums font-extrabold text-[13.5px] sm:text-[14px] ${
                         isProfit ? "text-[#16C784]" : "text-[#EA3943]"
                       }`}
                     >
@@ -2505,7 +2512,7 @@ export default function Futures() {
                   <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
                     <div className="text-right">
                       <div className="text-[10.5px] text-[var(--ax-text3)]">حجم ({posSym})</div>
-                      <div dir="ltr" className="font-extrabold mono text-[var(--ax-text)] mt-0.5 text-right">
+                      <div dir="ltr" className="font-extrabold mono tabular-nums text-[var(--ax-text)] mt-0.5 text-right">
                         {fmtTrim(qty, 4)}
                       </div>
                     </div>
@@ -2528,7 +2535,7 @@ export default function Futures() {
                           </button>
                         )}
                       </div>
-                      <div dir="ltr" className="font-extrabold mono text-[var(--ax-text)] mt-0.5">
+                      <div dir="ltr" className="font-extrabold mono tabular-nums text-[var(--ax-text)] mt-0.5">
                         {convertVal(margin).toFixed(4)}
                       </div>
                     </div>
@@ -2537,7 +2544,7 @@ export default function Futures() {
                       <div className="text-[10.5px] text-[var(--ax-text3)]">نسبة التداول الاقتراضي</div>
                       <div
                         dir="ltr"
-                        className={`font-extrabold mono mt-0.5 ${
+                        className={`font-extrabold mono tabular-nums mt-0.5 ${
                           marginRatio >= 75
                             ? "text-[#EA3943]"
                             : marginRatio >= 45
@@ -2554,21 +2561,21 @@ export default function Futures() {
                   <div className="grid grid-cols-3 gap-2 text-xs">
                     <div className="text-right">
                       <div className="text-[10.5px] text-[var(--ax-text3)]">متوسط السعر</div>
-                      <div dir="ltr" className="font-extrabold mono text-[var(--ax-text)] mt-0.5 text-right">
+                      <div dir="ltr" className="font-extrabold mono tabular-nums text-[var(--ax-text)] mt-0.5 text-right">
                         {dispEntry.toFixed(dec)}
                       </div>
                     </div>
 
                     <div className="text-center">
                       <div className="text-[10.5px] text-[var(--ax-text3)]">السعر العادل</div>
-                      <div dir="ltr" className="font-extrabold mono text-[var(--ax-text)] mt-0.5">
+                      <div dir="ltr" className="font-extrabold mono tabular-nums text-[var(--ax-text)] mt-0.5">
                         {dispMark.toFixed(dec)}
                       </div>
                     </div>
 
                     <div className="text-left">
                       <div className="text-[10.5px] text-[var(--ax-text3)]">سعر التصفية</div>
-                      <div dir="ltr" className="font-extrabold mono text-[#F5B900] mt-0.5">
+                      <div dir="ltr" className="font-extrabold mono tabular-nums text-[#F5B900] mt-0.5">
                         {dispLiq > 0 ? dispLiq.toFixed(dec) : "0.00000"}
                       </div>
                     </div>
@@ -2645,7 +2652,7 @@ export default function Futures() {
                     <button
                       type="button"
                       onClick={() => openTpSlModal(pos)}
-                      className="h-9 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[11px] font-bold text-[var(--ax-text)]"
+                      className="h-9 px-1 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[10.5px] sm:text-[11px] font-bold text-[var(--ax-text)] whitespace-nowrap"
                     >
                       TP/SL
                     </button>
@@ -2653,7 +2660,7 @@ export default function Futures() {
                       type="button"
                       disabled={closingId === pos.id}
                       onClick={() => handleReversePosition(pos)}
-                      className="h-9 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[11px] font-bold text-[var(--ax-text)] inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                      className="h-9 px-1 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[10.5px] sm:text-[11px] font-bold text-[var(--ax-text)] inline-flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-50"
                     >
                       <RotateCcw size={11} />
                       <span>عكس</span>
@@ -2667,7 +2674,7 @@ export default function Futures() {
                         setCloseOrderMode("market");
                         setCloseLimitPrice(dispMark.toFixed(dec));
                       }}
-                      className="h-9 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[11px] font-bold text-[var(--ax-text)] disabled:opacity-50"
+                      className="h-9 px-1 rounded-full bg-[var(--ax-s2)] hover:bg-[var(--ax-s3)] border border-[var(--ax-border)] text-[10.5px] sm:text-[11px] font-bold text-[var(--ax-text)] whitespace-nowrap disabled:opacity-50"
                     >
                       إغلاق
                     </button>
@@ -2675,7 +2682,7 @@ export default function Futures() {
                       type="button"
                       disabled={closingId === pos.id}
                       onClick={() => handleClosePosition(pos, 100)}
-                      className="h-9 rounded-full bg-[#3B82F6]/15 hover:bg-[#3B82F6]/25 border border-[#3B82F6]/30 text-[#60A5FA] text-[11px] font-extrabold disabled:opacity-50"
+                      className="h-9 px-1 rounded-full bg-[#3B82F6]/15 hover:bg-[#3B82F6]/25 border border-[#3B82F6]/30 text-[#60A5FA] text-[10.5px] sm:text-[11px] font-extrabold whitespace-nowrap disabled:opacity-50"
                     >
                       {closingId === pos.id ? "..." : "إغلاق سريع"}
                     </button>
@@ -2997,8 +3004,8 @@ export default function Futures() {
       {showOrdersHistoryModal && (
         <ModalPortal>
         <div
-          style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-          className="fixed inset-0 z-[1000] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col"
+          style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 6px)" }}
+          className="fixed inset-0 z-[1000] bg-[var(--ax-bg)] text-[var(--ax-text)] flex flex-col overscroll-contain"
           dir="rtl"
         >
           {/* Header */}
@@ -3930,8 +3937,8 @@ export default function Futures() {
         <ModalPortal>
           <div
             dir="rtl"
-            style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-            className="fixed inset-0 z-[1000] bg-[#0B0D12] text-white flex flex-col select-none"
+            style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 6px)" }}
+            className="fixed inset-0 z-[1000] bg-[#0B0D12] text-white flex flex-col select-none overscroll-contain"
             data-testid="mexc-transfer-page"
           >
             {/* Top Header Bar: > Back (Right) | نقل (Center) | History Icon (Left) */}
@@ -4268,8 +4275,8 @@ export default function Futures() {
           {showTransferHistory && (
             <div
               dir="rtl"
-              style={{ paddingTop: "max(10px, env(safe-area-inset-top))" }}
-              className="fixed inset-0 z-[1150] bg-[#0B0D12] text-white flex flex-col"
+              style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 6px)" }}
+              className="fixed inset-0 z-[1150] bg-[#0B0D12] text-white flex flex-col overscroll-contain"
             >
               <div className="max-w-[560px] w-full mx-auto px-4 h-12 flex items-center justify-between border-b border-white/[0.06]">
                 <button type="button" onClick={() => setShowTransferHistory(false)}>

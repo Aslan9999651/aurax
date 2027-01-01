@@ -729,6 +729,7 @@ def _normalize_wallet_state(raw_balances: Optional[dict]) -> Dict[str, Any]:
     raw_fiat_in = raw.get("_fiat") if isinstance(raw.get("_fiat"), dict) else {}
     raw_prediction_in = raw.get("_prediction") if isinstance(raw.get("_prediction"), dict) else {}
     raw_cost_basis_in = raw.get("_spot_cost_basis") if isinstance(raw.get("_spot_cost_basis"), dict) else {}
+    raw_spot_pnl_in = raw.get("_spot_pnl_log") if isinstance(raw.get("_spot_pnl_log"), list) else []
 
     spot: Dict[str, float] = {}
     futures: Dict[str, float] = {}
@@ -818,6 +819,7 @@ def _normalize_wallet_state(raw_balances: Optional[dict]) -> Dict[str, Any]:
         "trading": trading,
         "trading_credit": trading_credit,
         "spot_cost_basis": spot_cost_basis,
+        "spot_pnl_log": [x for x in raw_spot_pnl_in if isinstance(x, dict)][-150:],
     }
 
 
@@ -829,6 +831,7 @@ def _pack_wallet_state(
     spot_cost_basis: Optional[Dict[str, Dict[str, float]]] = None,
     fiat: Optional[Dict[str, float]] = None,
     prediction: Optional[Dict[str, float]] = None,
+    spot_pnl_log: Optional[List[dict]] = None,
 ) -> Dict[str, Any]:
     clean_spot = {
         str(k).strip().upper(): round(max(0.0, float(v or 0.0)), 8)
@@ -895,6 +898,10 @@ def _pack_wallet_state(
     packed["_withdrawable"] = {k: v for k, v in clean_withdrawable.items() if v > 0 or k in ("USDT", "SAR")}
     packed["_trading_credit"] = clean_trading_credit
     packed["_spot_cost_basis"] = clean_basis
+    if isinstance(spot_pnl_log, list):
+        packed["_spot_pnl_log"] = [x for x in spot_pnl_log if isinstance(x, dict)][-150:]
+    else:
+        packed["_spot_pnl_log"] = []
     return packed
 
 
@@ -1272,6 +1279,8 @@ def public_user(u: dict, include_sensitive_wallets: bool = False) -> dict:
         "prediction_balances": wallet_state["prediction"],
         "withdrawable_balances": wallet_state["withdrawable"],
         "trading_balances": wallet_state["trading"],
+        "spot_cost_basis": wallet_state["spot_cost_basis"],
+        "spot_pnl_log": wallet_state["spot_pnl_log"],
         "withdrawable_display_enabled": bool(u.get("withdrawable_display_enabled", False)),
         "picture": u.get("picture"),
         "fee_verified": bool(u.get("fee_verified", False)),
@@ -2520,6 +2529,8 @@ async def wallet(user: dict = Depends(get_current_user)):
         "prediction_balances": wallet_state["prediction"],
         "withdrawable_balances": wallet_state["withdrawable"],
         "trading_balances": wallet_state["trading"],
+        "spot_cost_basis": wallet_state["spot_cost_basis"],
+        "spot_pnl_log": wallet_state["spot_pnl_log"],
         "assets": assets,
     }
 
@@ -2577,6 +2588,7 @@ async def _process_wallet_transfer(body: WalletTransferIn, user: dict) -> dict:
         raw_withdrawable=wallet_state["raw_withdrawable"],
         trading_credit=wallet_state["trading_credit"],
         spot_cost_basis=wallet_state["spot_cost_basis"],
+        spot_pnl_log=wallet_state.get("spot_pnl_log"),
         fiat=buckets["fiat"],
         prediction=buckets["prediction"],
     )
@@ -2670,6 +2682,7 @@ async def switch_currency(body: Optional[SwitchCurrencyIn] = None, user: dict = 
         raw_withdrawable=raw_withdrawable,
         trading_credit=trading_credit,
         spot_cost_basis=wallet_state["spot_cost_basis"],
+        spot_pnl_log=wallet_state.get("spot_pnl_log"),
         fiat=fiat,
         prediction=prediction,
     )
@@ -2802,6 +2815,7 @@ async def cancel_user_withdrawal(withdrawal_id: str, user: dict = Depends(get_cu
         raw_withdrawable=raw_withdrawable,
         trading_credit=ws["trading_credit"],
         spot_cost_basis=ws["spot_cost_basis"],
+        spot_pnl_log=ws.get("spot_pnl_log"),
         fiat=ws["fiat"],
         prediction=ws["prediction"],
     )
@@ -2928,6 +2942,7 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
         raw_withdrawable=raw_withdrawable,
         trading_credit=wallet_state["trading_credit"],
         spot_cost_basis=wallet_state["spot_cost_basis"],
+        spot_pnl_log=wallet_state.get("spot_pnl_log"),
         fiat=wallet_state["fiat"],
         prediction=wallet_state["prediction"],
     )
@@ -3064,6 +3079,7 @@ async def demo_refill(user: dict = Depends(get_current_user)):
         raw_withdrawable=wallet_state["raw_withdrawable"],
         trading_credit=trading_credit,
         spot_cost_basis=wallet_state["spot_cost_basis"],
+        spot_pnl_log=wallet_state.get("spot_pnl_log"),
         fiat=wallet_state["fiat"],
         prediction=wallet_state["prediction"],
     )
@@ -3132,6 +3148,8 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
     raw_withdrawable = dict(wallet_state["raw_withdrawable"])
     trading_credit = dict(wallet_state["trading_credit"])
     spot_cost_basis = {k: dict(v) for k, v in wallet_state["spot_cost_basis"].items()}
+    spot_pnl_log = list(wallet_state.get("spot_pnl_log") or [])
+    realized_spot_pnl_usd = 0.0
 
     cost = round(price * qty, 8)
     norm_side = normalize_side(body.side)
@@ -3182,6 +3200,21 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
                 else:
                     spot_cost_basis[base_sym] = {"qty": rem_q, "cost_usdt": rem_c}
 
+                realized_spot_pnl_usd = round(pnl_usd, 6)
+                sell_price_usd = (price / rate) if is_sar_quote else price
+                pnl_pct_spot = round((pnl_usd / cost_of_sold_usd) * 100.0, 2) if cost_of_sold_usd > 1e-8 else 0.0
+                spot_pnl_log.append({
+                    "id": f"spnl_{uuid.uuid4().hex[:8]}",
+                    "symbol": base_sym,
+                    "qty": round(matched_qty, 8),
+                    "avg_cost_usdt": round(avg_cost_usd, 8),
+                    "sell_price_usdt": round(sell_price_usd, 8),
+                    "cost_usdt": round(cost_of_sold_usd, 6),
+                    "pnl_usdt": realized_spot_pnl_usd,
+                    "pnl_pct": pnl_pct_spot,
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                })
+                spot_pnl_log = spot_pnl_log[-150:]
                 pnl_quote = round(pnl_usd * rate, 8) if is_sar_quote else round(pnl_usd, 8)
                 if pnl_quote > 0:
                     realized_spot_profit = pnl_quote
@@ -3225,6 +3258,7 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
         spot_cost_basis=spot_cost_basis,
         fiat=wallet_state["fiat"],
         prediction=wallet_state["prediction"],
+        spot_pnl_log=spot_pnl_log,
     )
     await update_user_fields(fresh_user["user_id"], {"balances": packed})
     pub = public_user(await get_user_by_id(fresh_user["user_id"]))
@@ -3406,6 +3440,9 @@ async def create_order(body: OrderIn, user: dict = Depends(get_current_user)):
         "order": order,
         "position": position,
         "realized_profit": realized_spot_profit,
+        "realized_spot_pnl_usd": realized_spot_pnl_usd,
+        "spot_cost_basis": pub.get("spot_cost_basis", {}),
+        "spot_pnl_log": pub.get("spot_pnl_log", []),
         "balances": pub["balances"],
         "spot_balances": pub["spot_balances"],
         "futures_balances": pub["futures_balances"],
@@ -3456,6 +3493,7 @@ async def cancel_order(order_id: str, user: dict = Depends(get_current_user)):
                     raw_withdrawable=wallet_state["raw_withdrawable"],
                     trading_credit=wallet_state["trading_credit"],
                     spot_cost_basis=wallet_state["spot_cost_basis"],
+        spot_pnl_log=wallet_state.get("spot_pnl_log"),
                     fiat=wallet_state["fiat"],
                     prediction=wallet_state["prediction"],
                 )
@@ -3736,6 +3774,7 @@ async def adjust_position_margin(
                 raw_withdrawable=ws["raw_withdrawable"],
                 trading_credit=ws["trading_credit"],
                 spot_cost_basis=ws["spot_cost_basis"],
+        spot_pnl_log=ws.get("spot_pnl_log"),
                 fiat=ws["fiat"],
                 prediction=ws["prediction"],
             )
@@ -3932,6 +3971,7 @@ async def adjust_positions_leverage(
                 raw_withdrawable=ws["raw_withdrawable"],
                 trading_credit=ws["trading_credit"],
                 spot_cost_basis=ws["spot_cost_basis"],
+        spot_pnl_log=ws.get("spot_pnl_log"),
                 fiat=ws["fiat"],
                 prediction=ws["prediction"],
             )
@@ -4097,6 +4137,7 @@ async def _settle_position_close(
                     raw_withdrawable=raw_withdrawable,
                     trading_credit=trading_credit,
                     spot_cost_basis=wallet_state["spot_cost_basis"],
+        spot_pnl_log=wallet_state.get("spot_pnl_log"),
                     fiat=wallet_state["fiat"],
                     prediction=wallet_state["prediction"],
                 )
@@ -5153,6 +5194,7 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
             spot_cost_basis=spot_cost_basis,
             fiat=fiat,
             prediction=prediction,
+            spot_pnl_log=wallet_state.get("spot_pnl_log"),
         )
 
     for f in [
@@ -5521,6 +5563,7 @@ async def admin_process_withdrawal(
                     raw_withdrawable=raw_withdrawable,
                     trading_credit=ws["trading_credit"],
                     spot_cost_basis=ws["spot_cost_basis"],
+        spot_pnl_log=ws.get("spot_pnl_log"),
                     fiat=ws["fiat"],
                     prediction=ws["prediction"],
                 )

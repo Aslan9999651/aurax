@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useCrypto } from "../context/CryptoContext";
+import { useCrypto, getCoinIconUrl } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
 import { toast } from "sonner";
@@ -252,8 +252,44 @@ function InlineMiniChart({ candles = [], isUp = true }) {
   );
 }
 
+function SpotCoinLogo({ symbol, image, size = 26 }) {
+  const clean = String(symbol || "B").trim().toUpperCase();
+  const proxyUrl = getCoinIconUrl(clean);
+  const primarySrc = image || proxyUrl;
+  const [stage, setStage] = useState(0);
+
+  useEffect(() => {
+    setStage(0);
+  }, [clean, image]);
+
+  const activeSrc =
+    stage === 0 ? primarySrc : stage === 1 && proxyUrl && proxyUrl !== primarySrc ? proxyUrl : "";
+
+  if (activeSrc) {
+    return (
+      <img
+        src={activeSrc}
+        alt={clean}
+        loading="lazy"
+        decoding="async"
+        onError={() => setStage((s) => (s === 0 && proxyUrl && proxyUrl !== primarySrc ? 1 : 2))}
+        style={{ width: size, height: size }}
+        className="rounded-full object-cover shrink-0 bg-white/5 border border-[var(--ax-border)]"
+      />
+    );
+  }
+  return (
+    <span
+      style={{ width: size, height: size }}
+      className="rounded-full shrink-0 bg-[#2563EB]/25 border border-[#3B82F6]/30 text-[#60A5FA] flex items-center justify-center text-[10px] font-black mono"
+    >
+      {clean.slice(0, 2)}
+    </span>
+  );
+}
+
 export default function Spot() {
-  const { markets = [], marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume, preferredCurrency, sarRate = 3.75, isSar = false, convertVal } = useCrypto();
+  const { markets = [], mexcSpot = [], marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume, preferredCurrency, sarRate = 3.75, isSar = false, convertVal } = useCrypto();
   const { user, refresh, updateBalances } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -264,7 +300,7 @@ export default function Spot() {
 
   // Streaming state
   const [streamCoins, setStreamCoins] = useState({});
-  const [liveDepth, setLiveDepth] = useState({ bids: [], asks: [] });
+  const [liveDepth, setLiveDepth] = useState({ bids: [], asks: [], alreadyScaled: false });
   const [waveTick, setWaveTick] = useState(0);
   const pendingRef = useRef({});
   const rafRef = useRef(null);
@@ -533,9 +569,25 @@ export default function Spot() {
 
   const liveMarkets = useMemo(() => {
     const map = new Map();
+    (mexcSpot || []).forEach((m) => {
+      const sym = String(m?.symbol || "").toUpperCase();
+      if (!sym) return;
+      map.set(`${sym}USDT`, {
+        ...m,
+        symbol: sym.toLowerCase(),
+        image: m.image || getCoinIconUrl(sym),
+      });
+    });
     (markets || []).forEach((m) => {
       const sym = String(m?.symbol || "").toUpperCase();
-      if (sym) map.set(`${sym}USDT`, m);
+      if (!sym) return;
+      const prev = map.get(`${sym}USDT`);
+      map.set(`${sym}USDT`, {
+        ...(prev || {}),
+        ...m,
+        isNew: Boolean(prev?.isNew || m.isNew),
+        image: prev?.image || m.image || getCoinIconUrl(sym),
+      });
     });
     Object.entries(streamCoins).forEach(([pair, b]) => {
       const prev = map.get(pair);
@@ -562,7 +614,7 @@ export default function Spot() {
     return Array.from(map.values()).sort(
       (a, b) => Number(b.total_volume || 0) - Number(a.total_volume || 0)
     );
-  }, [markets, streamCoins, marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume]);
+  }, [mexcSpot, markets, streamCoins, marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume]);
 
   const selectedCoin = useMemo(() => {
     return (
@@ -607,21 +659,43 @@ export default function Spot() {
   const availableDisplayQuote = convertVal(availableUsdt);
   const availableCoin = Number(walletBuckets.spot?.[symbolUpper] ?? 0);
 
-  // Live Depth WS for current pair
+  // Live Depth: Binance WS + automatic MEXC Backend Depth fallback for all MEXC-exclusive & newly listed coins!
   useEffect(() => {
-    setLiveDepth({ bids: [], asks: [] });
+    let active = true;
+    let lastWsTick = 0;
+    setLiveDepth({ bids: [], asks: [], alreadyScaled: false });
     const pairLower = `${symbolUpper.toLowerCase()}usdt`;
     let dWs = null;
+
+    const pollMexcDepth = async () => {
+      if (!active || Date.now() - lastWsTick < 2500) return;
+      try {
+        const res = await api.get(`/mexc/depth?symbol=${encodeURIComponent(symbolUpper)}&limit=12`);
+        const d = res?.data;
+        if (!active || !d) return;
+        const nextBids = (d.bids || []).slice(0, 10).map((b) => [String(b.price), String(b.qty)]);
+        const nextAsks = (d.asks || []).slice(0, 10).map((a) => [String(a.price), String(a.qty)]);
+        if (nextBids.length || nextAsks.length) {
+          setLiveDepth({ bids: nextBids, asks: nextAsks, alreadyScaled: true });
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+
     try {
       dWs = new WebSocket(`wss://stream.binance.com:9443/ws/${pairLower}@depth10@100ms`);
       depthWsRef.current = dWs;
       dWs.onmessage = (evt) => {
+        if (!active) return;
         try {
           const data = JSON.parse(evt.data);
-          if (data?.bids || data?.asks) {
+          if (data?.bids?.length || data?.asks?.length) {
+            lastWsTick = Date.now();
             setLiveDepth({
               bids: (data.bids || []).slice(0, 10),
               asks: (data.asks || []).slice(0, 10),
+              alreadyScaled: false,
             });
           }
         } catch {
@@ -631,7 +705,13 @@ export default function Spot() {
     } catch {
       /* ignore */
     }
+
+    pollMexcDepth();
+    const pollId = window.setInterval(pollMexcDepth, 2000);
+
     return () => {
+      active = false;
+      window.clearInterval(pollId);
       if (dWs) {
         try {
           dWs.close();
@@ -733,18 +813,22 @@ export default function Spot() {
     const qScale = ov && ov.active ? Math.max(0.1, Number(ov.liquidity_mult || 1)) : 1;
     const bidW = ov && ov.active ? Math.max(0.45, Math.min(2.1, buyP * 2.0)) : 1;
     const askW = ov && ov.active ? Math.max(0.45, Math.min(2.1, (1 - buyP) * 2.0)) : 1;
+    const backendScaled = Boolean(liveDepth.alreadyScaled);
+    const rowPMult = backendScaled ? 1 : pMult;
+    const rowAskScale = backendScaled ? 1 : qScale * askW;
+    const rowBidScale = backendScaled ? 1 : qScale * bidW;
 
     const rawAsks = Array.from({ length: rowCount }, (_, idx) => {
       const wsRow = liveDepth.asks[rowCount - 1 - idx];
-      const p = wsRow ? parseFloat(wsRow[0]) * pMult : currentPrice + (rowCount - idx) * fallbackStep;
-      const amt = (wsRow ? parseFloat(wsRow[1]) : 0.002 + idx * 0.14) * qScale * askW;
+      const p = wsRow ? parseFloat(wsRow[0]) * rowPMult : currentPrice + (rowCount - idx) * fallbackStep;
+      const amt = wsRow ? parseFloat(wsRow[1]) * rowAskScale : (0.002 + idx * 0.14) * qScale * askW;
       return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
     });
 
     const rawBids = Array.from({ length: rowCount }, (_, idx) => {
       const wsRow = liveDepth.bids[idx];
-      const p = wsRow ? parseFloat(wsRow[0]) * pMult : Math.max(0.00001, currentPrice - (idx + 1) * fallbackStep);
-      const amt = (wsRow ? parseFloat(wsRow[1]) : 0.003 + idx * 0.16) * qScale * bidW;
+      const p = wsRow ? parseFloat(wsRow[0]) * rowPMult : Math.max(0.00001, currentPrice - (idx + 1) * fallbackStep);
+      const amt = wsRow ? parseFloat(wsRow[1]) * rowBidScale : (0.003 + idx * 0.16) * qScale * bidW;
       return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
     });
 
@@ -2581,11 +2665,21 @@ export default function Spot() {
                       }}
                       className="w-full py-3 px-1 flex items-center justify-between hover:bg-[var(--ax-s2)]/60 rounded-xl transition"
                     >
-                      <div className="flex items-center gap-2.5">
-                        <Star size={14} className={sym === symbolUpper ? "fill-[var(--ax-amber)] text-[var(--ax-amber)]" : "text-[var(--ax-text3)]"} />
-                        <span dir="ltr" className="font-heading text-sm font-extrabold mono">
-                          {sym}<span className="text-[var(--ax-text3)] text-xs">/{quoteLabel}</span>
-                        </span>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Star size={13} className={sym === symbolUpper ? "fill-[var(--ax-amber)] text-[var(--ax-amber)] shrink-0" : "text-[var(--ax-text3)] shrink-0"} />
+                        <SpotCoinLogo symbol={sym} image={m.image} size={26} />
+                        <div className="min-w-0 text-right">
+                          <div className="flex items-center gap-1.5">
+                            <span dir="ltr" className="font-heading text-sm font-extrabold mono">
+                              {sym}<span className="text-[var(--ax-text3)] text-xs">/{quoteLabel}</span>
+                            </span>
+                            {m.isNew && (
+                              <span className="px-1.5 py-[1px] rounded bg-[#16C784]/18 text-[#16C784] text-[9.5px] font-extrabold shrink-0">
+                                جديد
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
                       <div dir="ltr" className="text-left mono text-xs">
                         <div className="font-extrabold text-[var(--ax-text)]">{fmtBookPrice(convertVal(mPrice), "0.01")}</div>

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
 import { useCrypto } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
@@ -26,6 +27,11 @@ export function useThemeMode() {
       root.classList.remove("dark");
     }
     try {
+      const bgColor = theme === "light" ? "#FFFFFF" : "#0B0E11";
+      root.style.backgroundColor = bgColor;
+      if (document.body) document.body.style.backgroundColor = bgColor;
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute("content", bgColor);
       localStorage.setItem("aurax_theme_mode", theme);
       localStorage.setItem("aurax_theme", theme);
     } catch {
@@ -90,14 +96,18 @@ export default function Layout({ children }) {
     };
   }, [isEn, markets.length]);
 
+  const bottomNavNode = !hideBottomNav ? (
+    typeof document !== "undefined" ? createPortal(<BottomNav />, document.body) : <BottomNav />
+  ) : null;
+
   return (
     <div
-      className={`min-h-[100dvh] flex flex-col bg-[var(--ax-bg)] text-[var(--ax-text)] ${
-        hideBottomNav ? "" : "pb-16 md:pb-0"
+      className={`min-h-[100dvh] w-full max-w-full flex flex-col bg-[var(--ax-bg)] text-[var(--ax-text)] ${
+        hideBottomNav ? "" : "pb-[calc(64px+env(safe-area-inset-bottom,0px))] md:pb-0"
       }`}
     >
-      <main className="flex-1">{children}</main>
-      {!hideBottomNav && <BottomNav />}
+      <main className="flex-1 min-w-0 w-full">{children}</main>
+      {bottomNavNode}
     </div>
   );
 }

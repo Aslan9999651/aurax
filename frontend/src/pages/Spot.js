@@ -241,7 +241,7 @@ function InlineMiniChart({ candles = [], isUp = true }) {
 }
 
 export default function Spot() {
-  const { markets = [], preferredCurrency, sarRate = 3.75, isSar = false, convertVal } = useCrypto();
+  const { markets = [], marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume, preferredCurrency, sarRate = 3.75, isSar = false, convertVal } = useCrypto();
   const { user, refresh, updateBalances } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -509,9 +509,22 @@ export default function Spot() {
     });
     Object.entries(streamCoins).forEach(([pair, b]) => {
       const prev = map.get(pair);
+      const sym = String(b?.symbol || prev?.symbol || pair.replace(/USDT$/, "")).toUpperCase();
+      const ov = getOverrideInfo ? getOverrideInfo(sym) : null;
+      const rawP = Number(b.live_price || b.current_price || 0);
+      const rawV = Number(b.total_volume || prev?.total_volume || 0);
+      const effP = ov ? getEffectivePrice(sym, rawP) : rawP;
+      const effV = ov ? getEffectiveVolume(sym, rawV) : rawV;
+      const effChg = ov
+        ? Number(((Number(b.price_change_percentage_24h || 0)) + (Number(ov.mult || 1) - 1) * 100).toFixed(2))
+        : Number(b.price_change_percentage_24h || 0);
       map.set(pair, {
         ...(prev || {}),
         ...b,
+        current_price: effP > 0 ? effP : prev?.current_price || 0,
+        live_price: effP > 0 ? effP : prev?.live_price || 0,
+        total_volume: effV,
+        price_change_percentage_24h: effChg,
         name: prev?.name || b.name,
         image: prev?.image || b.image,
       });
@@ -519,7 +532,7 @@ export default function Spot() {
     return Array.from(map.values()).sort(
       (a, b) => Number(b.total_volume || 0) - Number(a.total_volume || 0)
     );
-  }, [markets, streamCoins]);
+  }, [markets, streamCoins, marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume]);
 
   const selectedCoin = useMemo(() => {
     return (
@@ -604,6 +617,26 @@ export default function Spot() {
     if (!miniChartOpen) return undefined;
     let active = true;
     const fetchKlines = async () => {
+      try {
+        const res = await api.get(`/mexc/klines?symbol=${encodeURIComponent(symbolUpper)}&interval=${encodeURIComponent(miniChartInterval)}&limit=36`);
+        const arr = res?.data?.candles;
+        if (active && Array.isArray(arr) && arr.length > 2) {
+          setMiniCandles(
+            arr.map((k) => ({
+              t: Number(k.time),
+              o: Number(k.open),
+              h: Number(k.high),
+              l: Number(k.low),
+              c: Number(k.close),
+            }))
+          );
+          return;
+        }
+      } catch {
+        /* fallback to direct Binance */
+      }
+      const ov = getOverrideInfo ? getOverrideInfo(symbolUpper) : null;
+      const mScale = ov && ov.active ? Number(ov.mult || 1) : 1;
       for (const base of MARKET_REST_BASES) {
         try {
           const res = await fetch(
@@ -616,10 +649,10 @@ export default function Spot() {
           setMiniCandles(
             raw.map((k) => ({
               t: k[0],
-              o: parseFloat(k[1]),
-              h: parseFloat(k[2]),
-              l: parseFloat(k[3]),
-              c: parseFloat(k[4]),
+              o: parseFloat(k[1]) * mScale,
+              h: parseFloat(k[2]) * mScale,
+              l: parseFloat(k[3]) * mScale,
+              c: parseFloat(k[4]) * mScale,
             }))
           );
           return;
@@ -659,23 +692,29 @@ export default function Spot() {
 
   const execPriceDisplay = convertVal(execPriceUsdt);
 
-  // Order book calculation (5 asks + 5 bids in split mode, 10 in single-side mode)
+  // Order book calculation (5 asks + 5 bids in split mode, 10 in single-side mode, synced with organic overrides)
   const { asks, bids } = useMemo(() => {
     const rowCount = bookViewMode === "both" ? 5 : 10;
     const stepNum = parseFloat(bookStep) || 0.01;
     const fallbackStep = Math.max(stepNum, currentPrice * 0.00004);
+    const ov = getOverrideInfo ? getOverrideInfo(symbolUpper) : null;
+    const pMult = ov && ov.active ? Number(ov.mult || 1) : 1;
+    const buyP = ov && ov.active ? Number(ov.buy_pressure ?? 0.5) : 0.5;
+    const qScale = ov && ov.active ? Math.max(0.1, Number(ov.liquidity_mult || 1)) : 1;
+    const bidW = ov && ov.active ? Math.max(0.45, Math.min(2.1, buyP * 2.0)) : 1;
+    const askW = ov && ov.active ? Math.max(0.45, Math.min(2.1, (1 - buyP) * 2.0)) : 1;
 
     const rawAsks = Array.from({ length: rowCount }, (_, idx) => {
       const wsRow = liveDepth.asks[rowCount - 1 - idx];
-      const p = wsRow ? parseFloat(wsRow[0]) : currentPrice + (rowCount - idx) * fallbackStep;
-      const amt = wsRow ? parseFloat(wsRow[1]) : 0.002 + idx * 0.14;
+      const p = wsRow ? parseFloat(wsRow[0]) * pMult : currentPrice + (rowCount - idx) * fallbackStep;
+      const amt = (wsRow ? parseFloat(wsRow[1]) : 0.002 + idx * 0.14) * qScale * askW;
       return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
     });
 
     const rawBids = Array.from({ length: rowCount }, (_, idx) => {
       const wsRow = liveDepth.bids[idx];
-      const p = wsRow ? parseFloat(wsRow[0]) : Math.max(0.00001, currentPrice - (idx + 1) * fallbackStep);
-      const amt = wsRow ? parseFloat(wsRow[1]) : 0.003 + idx * 0.16;
+      const p = wsRow ? parseFloat(wsRow[0]) * pMult : Math.max(0.00001, currentPrice - (idx + 1) * fallbackStep);
+      const amt = (wsRow ? parseFloat(wsRow[1]) : 0.003 + idx * 0.16) * qScale * bidW;
       return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
     });
 
@@ -695,7 +734,7 @@ export default function Spot() {
     });
 
     return { asks: asksArr, bids: bidsArr };
-  }, [currentPrice, liveDepth, convertVal, waveTick, bookStep, bookViewMode]);
+  }, [currentPrice, liveDepth, convertVal, waveTick, bookStep, bookViewMode, symbolUpper, marketOverrides, getOverrideInfo]);
 
   // Input handlers
   const handleAmountInput = (val) => {

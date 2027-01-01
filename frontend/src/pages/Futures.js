@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useCrypto } from "../context/CryptoContext";
+import { useCrypto, getCoinIconUrl } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
 import { toast } from "sonner";
@@ -381,8 +381,44 @@ function writeFuturesCache(userId, patch) {
   }
 }
 
+function FuturesCoinLogo({ symbol, image, size = 26 }) {
+  const clean = cleanSymbol(symbol) || "B";
+  const proxyUrl = getCoinIconUrl(clean);
+  const primarySrc = image || proxyUrl;
+  const [stage, setStage] = useState(0);
+
+  useEffect(() => {
+    setStage(0);
+  }, [clean, image]);
+
+  const activeSrc =
+    stage === 0 ? primarySrc : stage === 1 && proxyUrl && proxyUrl !== primarySrc ? proxyUrl : "";
+
+  if (activeSrc) {
+    return (
+      <img
+        src={activeSrc}
+        alt={clean}
+        loading="lazy"
+        decoding="async"
+        onError={() => setStage((s) => (s === 0 && proxyUrl && proxyUrl !== primarySrc ? 1 : 2))}
+        style={{ width: size, height: size }}
+        className="rounded-full object-cover shrink-0 bg-white/5 border border-[var(--ax-border)]"
+      />
+    );
+  }
+  return (
+    <span
+      style={{ width: size, height: size }}
+      className="rounded-full shrink-0 bg-[#2563EB]/25 border border-[#3B82F6]/30 text-[#60A5FA] flex items-center justify-center text-[10px] font-black mono"
+    >
+      {clean.slice(0, 2)}
+    </span>
+  );
+}
+
 export default function Futures() {
-  const { markets = [], marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume, preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
+  const { markets = [], mexcFutures = [], marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume, preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
   const { user, refresh, updateBalances, isEn } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -392,7 +428,7 @@ export default function Futures() {
 
   // Live streaming tickers & depth
   const [streamMap, setStreamMap] = useState({});
-  const [liveDepth, setLiveDepth] = useState({ bids: [], asks: [] });
+  const [liveDepth, setLiveDepth] = useState({ bids: [], asks: [], alreadyScaled: false });
   const [waveTick, setWaveTick] = useState(0);
   const [fundingCountdown, setFundingCountdown] = useState(() => getFundingCountdown());
   const pendingRef = useRef({});
@@ -526,9 +562,27 @@ export default function Futures() {
 
   const liveMarkets = useMemo(() => {
     const map = new Map();
+    (mexcFutures || []).forEach((m) => {
+      const sym = cleanSymbol(m?.symbol);
+      if (!sym) return;
+      map.set(`${sym}USDT`, {
+        ...m,
+        symbol: sym.toLowerCase(),
+        image: m.image || getCoinIconUrl(sym),
+      });
+    });
     (markets || []).forEach((m) => {
       const sym = cleanSymbol(m?.symbol);
-      if (sym) map.set(`${sym}USDT`, m);
+      if (!sym) return;
+      const prev = map.get(`${sym}USDT`);
+      map.set(`${sym}USDT`, {
+        ...(prev || {}),
+        ...m,
+        fundingRate: prev?.fundingRate ?? m.fundingRate ?? 0,
+        maxLeverage: prev?.maxLeverage ?? m.maxLeverage ?? 100,
+        isNew: Boolean(prev?.isNew || m.isNew),
+        image: prev?.image || m.image || getCoinIconUrl(sym),
+      });
     });
     Object.entries(streamMap).forEach(([pair, b]) => {
       const prev = map.get(pair);
@@ -552,8 +606,10 @@ export default function Futures() {
         image: prev?.image || b.image,
       });
     });
-    return Array.from(map.values());
-  }, [markets, streamMap, marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume]);
+    return Array.from(map.values()).sort(
+      (a, b) => Number(b.total_volume || 0) - Number(a.total_volume || 0)
+    );
+  }, [mexcFutures, markets, streamMap, marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume]);
 
   // Core trading state
   const [topCategory, setTopCategory] = useState("futures");
@@ -797,11 +853,28 @@ export default function Futures() {
     : Number(futuresBalances?.USDT ?? 0);
   const availableDisplay = convertVal(availableUsdt);
 
-  // Live Depth WebSocket
+  // Live Depth: Binance WS + automatic MEXC Backend Depth fallback for all MEXC-exclusive & newly listed contracts!
   useEffect(() => {
     let active = true;
-    setLiveDepth({ bids: [], asks: [] });
+    let lastWsTick = 0;
+    setLiveDepth({ bids: [], asks: [], alreadyScaled: false });
     const pairLower = `${symbolUpper.toLowerCase()}usdt`;
+
+    const pollMexcDepth = async () => {
+      if (!active || !mountedRef.current || Date.now() - lastWsTick < 2500) return;
+      try {
+        const res = await api.get(`/mexc/depth?symbol=${encodeURIComponent(symbolUpper)}&limit=10`);
+        const d = res?.data;
+        if (!active || !mountedRef.current || !d) return;
+        const nextBids = (d.bids || []).slice(0, 7).map((b) => [String(b.price), String(b.qty)]);
+        const nextAsks = (d.asks || []).slice(0, 7).map((a) => [String(a.price), String(a.qty)]);
+        if (nextBids.length || nextAsks.length) {
+          setLiveDepth({ bids: nextBids, asks: nextAsks, alreadyScaled: true });
+        }
+      } catch {
+        /* ignore */
+      }
+    };
 
     const connectDepth = () => {
       if (!active || !mountedRef.current) return;
@@ -812,10 +885,12 @@ export default function Futures() {
           if (!active || !mountedRef.current) return;
           try {
             const data = JSON.parse(evt.data);
-            if (data?.bids || data?.asks) {
+            if (data?.bids?.length || data?.asks?.length) {
+              lastWsTick = Date.now();
               setLiveDepth({
                 bids: (data.bids || []).slice(0, 7),
                 asks: (data.asks || []).slice(0, 7),
+                alreadyScaled: false,
               });
             }
           } catch {
@@ -831,8 +906,11 @@ export default function Futures() {
     };
 
     connectDepth();
+    pollMexcDepth();
+    const pollId = window.setInterval(pollMexcDepth, 2000);
     return () => {
       active = false;
+      window.clearInterval(pollId);
       if (depthReconnectRef.current) window.clearTimeout(depthReconnectRef.current);
       if (depthWsRef.current) {
         depthWsRef.current.onclose = null;
@@ -1085,18 +1163,22 @@ export default function Futures() {
     const qScale = isCtrl ? Math.max(0.1, Number(ov.liquidity_mult || 1)) : 1;
     const bidW = isCtrl ? Math.max(0.45, Math.min(2.1, buyP * 2.0)) : 1;
     const askW = isCtrl ? Math.max(0.45, Math.min(2.1, (1 - buyP) * 2.0)) : 1;
+    const backendScaled = Boolean(liveDepth.alreadyScaled);
+    const rowPMult = backendScaled ? 1 : pMult;
+    const rowAskScale = backendScaled ? 1 : qScale * askW;
+    const rowBidScale = backendScaled ? 1 : qScale * bidW;
 
     const rawAsks = Array.from({ length: 7 }, (_, idx) => {
       const wsRow = liveDepth.asks[6 - idx];
-      const p = wsRow ? parseFloat(wsRow[0]) * pMult : livePrice + (7 - idx) * stepUnit;
-      const amt = (wsRow ? parseFloat(wsRow[1]) : 0.08 + ((idx * 37) % 13) * 0.07) * qScale * askW;
+      const p = wsRow ? parseFloat(wsRow[0]) * rowPMult : livePrice + (7 - idx) * stepUnit;
+      const amt = wsRow ? parseFloat(wsRow[1]) * rowAskScale : (0.08 + ((idx * 37) % 13) * 0.07) * qScale * askW;
       return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
     });
 
     const rawBids = Array.from({ length: 7 }, (_, idx) => {
       const wsRow = liveDepth.bids[idx];
-      const p = wsRow ? parseFloat(wsRow[0]) * pMult : Math.max(0.00001, livePrice - (idx + 1) * stepUnit);
-      const amt = (wsRow ? parseFloat(wsRow[1]) : 0.09 + ((idx * 29) % 11) * 0.08) * qScale * bidW;
+      const p = wsRow ? parseFloat(wsRow[0]) * rowPMult : Math.max(0.00001, livePrice - (idx + 1) * stepUnit);
+      const amt = wsRow ? parseFloat(wsRow[1]) * rowBidScale : (0.09 + ((idx * 29) % 11) * 0.08) * qScale * bidW;
       return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
     });
 
@@ -2228,7 +2310,7 @@ export default function Futures() {
             <div className="text-[10px] leading-tight pb-1 text-left">
               <div className="text-[var(--ax-text3)]">التمويل / العد التنازلي</div>
               <div dir="ltr" className="font-bold mono tabular-nums text-[var(--ax-text)] mt-0.5 truncate">
-                {fundingCountdown} / +0.0084%
+                {fundingCountdown} / {Number(selectedCoin?.fundingRate || 0) !== 0 ? `${Number(selectedCoin.fundingRate) > 0 ? "+" : ""}${(Number(selectedCoin.fundingRate) * 100).toFixed(4)}%` : "+0.0084%"}
               </div>
             </div>
 
@@ -4487,7 +4569,7 @@ export default function Futures() {
         <div className="fixed inset-0 z-[1050] bg-black/80 flex items-center justify-center p-4" onClick={() => setShowCoinModal(false)}>
           <div onClick={(e) => e.stopPropagation()} dir="rtl" className="w-full max-w-md max-h-[82vh] bg-[var(--ax-s1)] border border-[var(--ax-border)] rounded-2xl p-4 flex flex-col gap-3">
             <div className="flex justify-between items-center">
-              <h3 className="font-heading font-extrabold text-sm">اختر العقد الدائم</h3>
+              <h3 className="font-heading font-extrabold text-sm">اختر العقد الدائم ({liveMarkets.length})</h3>
               <button type="button" onClick={() => setShowCoinModal(false)}><X size={18} /></button>
             </div>
             <div className="relative">
@@ -4515,7 +4597,17 @@ export default function Futures() {
                     }}
                     className="w-full py-2.5 px-2 flex items-center justify-between hover:bg-[var(--ax-s2)] rounded-xl text-xs"
                   >
-                    <span dir="ltr" className="font-extrabold mono">{mSym}{quoteLabel}</span>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <FuturesCoinLogo symbol={mSym} image={m.image} size={26} />
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span dir="ltr" className="font-extrabold mono">{mSym}{quoteLabel}</span>
+                        {m.isNew && (
+                          <span className="px-1.5 py-[1px] rounded bg-[#16C784]/18 text-[#16C784] text-[9.5px] font-extrabold shrink-0">
+                            جديد
+                          </span>
+                        )}
+                      </div>
+                    </div>
                     <div className="text-left mono">
                       <div>{fmtVal(Number(m.live_price || m.current_price || 0))}</div>
                       <div dir="ltr" className={mChg >= 0 ? "text-[#16C784]" : "text-[#EA3943]"}>

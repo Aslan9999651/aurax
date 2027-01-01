@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useCrypto, getCoinIconUrl } from "../context/CryptoContext";
+import { useCrypto, getCoinIconUrl, StableCoinIcon } from "../context/CryptoContext";
 import { useAuth } from "../context/AuthContext";
 import api, { apiErr } from "../lib/api";
 import { toast } from "sonner";
@@ -253,43 +253,11 @@ function InlineMiniChart({ candles = [], isUp = true }) {
 }
 
 function SpotCoinLogo({ symbol, image, size = 26 }) {
-  const clean = String(symbol || "B").trim().toUpperCase();
-  const proxyUrl = getCoinIconUrl(clean);
-  const primarySrc = image || proxyUrl;
-  const [stage, setStage] = useState(0);
-
-  useEffect(() => {
-    setStage(0);
-  }, [clean, image]);
-
-  const activeSrc =
-    stage === 0 ? primarySrc : stage === 1 && proxyUrl && proxyUrl !== primarySrc ? proxyUrl : "";
-
-  if (activeSrc) {
-    return (
-      <img
-        src={activeSrc}
-        alt={clean}
-        loading="lazy"
-        decoding="async"
-        onError={() => setStage((s) => (s === 0 && proxyUrl && proxyUrl !== primarySrc ? 1 : 2))}
-        style={{ width: size, height: size }}
-        className="rounded-full object-cover shrink-0 bg-white/5 border border-[var(--ax-border)]"
-      />
-    );
-  }
-  return (
-    <span
-      style={{ width: size, height: size }}
-      className="rounded-full shrink-0 bg-[#2563EB]/25 border border-[#3B82F6]/30 text-[#60A5FA] flex items-center justify-center text-[10px] font-black mono"
-    >
-      {clean.slice(0, 2)}
-    </span>
-  );
+  return <StableCoinIcon symbol={symbol} image={image} size={size} />;
 }
 
 export default function Spot() {
-  const { markets = [], mexcSpot = [], marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume, preferredCurrency, sarRate = 3.75, isSar = false, convertVal } = useCrypto();
+  const { markets = [], mexcSpot = [], marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume, preferredCurrency, sarRate = 3.75, isSar = false, convertVal, fmtFiat, fmtSignedFiat } = useCrypto();
   const { user, refresh, updateBalances } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -1152,12 +1120,49 @@ export default function Spot() {
     [executedOrders, hideOtherPairs, symbolUpper]
   );
 
-  // Spot holdings with non-zero balance
+  // Spot holdings with non-zero balance + LIVE Unrealized PNL (from real buy cost basis)
   const spotHoldings = useMemo(() => {
+    const costBasis = user?.spot_cost_basis && typeof user.spot_cost_basis === "object" ? user.spot_cost_basis : {};
+    const priceLookup = {};
+    (liveMarkets || []).forEach((m) => {
+      const s = String(m.symbol || "").toUpperCase();
+      const p = Number(m.live_price || m.current_price || 0);
+      if (s && p > 0) priceLookup[s] = p;
+    });
     return Object.entries(walletBuckets.spot || {})
       .filter(([k, v]) => !k.startsWith("_") && Number(v) > 1e-8)
-      .map(([currency, qty]) => ({ currency, qty: Number(qty) }));
-  }, [walletBuckets.spot]);
+      .map(([currency, rawQty]) => {
+        const qty = Number(rawQty);
+        const sym = String(currency).toUpperCase();
+        const isStable = sym === "USDT" || sym === "USDC" || sym === "SAR";
+        const curPx = isStable ? (sym === "SAR" ? 1 / Number(sarRate || 3.75) : 1) : Number(priceLookup[sym] || 0);
+        const curValUsdt = qty * curPx;
+        const basis = costBasis[sym];
+        let avgEntry = 0;
+        let unrealizedPnl = 0;
+        let pnlPct = 0;
+        if (!isStable && basis && Number(basis.qty || 0) > 1e-8 && Number(basis.cost_usdt || 0) > 0 && curPx > 0) {
+          avgEntry = Number(basis.cost_usdt) / Number(basis.qty);
+          const costForQty = avgEntry * qty;
+          unrealizedPnl = curValUsdt - costForQty;
+          pnlPct = costForQty > 1e-8 ? (unrealizedPnl / costForQty) * 100 : 0;
+        }
+        return { currency: sym, qty, curPx, curValUsdt, avgEntry, unrealizedPnl, pnlPct, isStable };
+      });
+  }, [walletBuckets.spot, user?.spot_cost_basis, liveMarkets, sarRate]);
+
+  // Spot PNL summary (Unrealized + Realized Today — both profits & losses!)
+  const spotPnlSummary = useMemo(() => {
+    const unrealized = spotHoldings.reduce((s, h) => s + (h.isStable ? 0 : Number(h.unrealizedPnl || 0)), 0);
+    const cutoff = Date.now() - 24 * 3600 * 1000;
+    const log = Array.isArray(user?.spot_pnl_log) ? user.spot_pnl_log : [];
+    const realized = log.reduce((s, item) => {
+      const ts = new Date(item?.created_at || 0).getTime();
+      if (!Number.isFinite(ts) || ts < cutoff) return s;
+      return s + Number(item?.pnl_usdt || 0);
+    }, 0);
+    return { unrealized, realized, total: unrealized + realized };
+  }, [spotHoldings, user?.spot_pnl_log]);
 
   // Create Spot Strategy handler
   const handleCreateStrategy = () => {
@@ -1670,7 +1675,7 @@ export default function Spot() {
                 {fmtBookPrice(convertVal(currentPrice), bookStep)}
               </div>
               <div dir="ltr" className="text-[11px] mono text-[var(--ax-text3)] mt-0.5">
-                ≈ ${fmtBookPrice(currentPrice, "0.01")}
+                ≈ {fmtFiat(currentPrice)}
               </div>
             </div>
 
@@ -1937,9 +1942,29 @@ export default function Spot() {
             )
           )}
 
-          {/* TAB CONTENT: الصفقات (Holdings + Executed Trades) */}
+          {/* TAB CONTENT: الصفقات (Holdings + Live Spot PNL + Executed Trades) */}
           {activeBottomTab === "trades" && (
             <div className="space-y-3">
+              {/* Live Spot PNL Banner (Profits in Green / Losses in Red) */}
+              {(Math.abs(spotPnlSummary.total) >= 0.005 || Math.abs(spotPnlSummary.realized) >= 0.005) && (
+                <div className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-3.5 py-2.5 flex items-center justify-between text-xs">
+                  <div>
+                    <div className="text-[11px] text-[var(--ax-text3)] font-bold">PNL العقود الفورية اليوم</div>
+                    <div className="text-[10.5px] text-[var(--ax-text3)] mt-0.5">
+                      محقق: <span dir="ltr" className={`mono font-bold ${spotPnlSummary.realized >= 0 ? "text-[#16C784]" : "text-[#F6465D]"}`}>{fmtSignedFiat(spotPnlSummary.realized)}</span>
+                    </div>
+                  </div>
+                  <div
+                    dir="ltr"
+                    className={`font-heading text-sm font-extrabold mono ${
+                      spotPnlSummary.total >= 0 ? "text-[#16C784]" : "text-[#F6465D]"
+                    }`}
+                  >
+                    {fmtSignedFiat(spotPnlSummary.total)}
+                  </div>
+                </div>
+              )}
+
               {spotHoldings.length === 0 ? (
                 <div className="py-8 flex flex-col items-center text-center space-y-2 text-xs text-[var(--ax-text3)]">
                   <Wallet size={24} className="opacity-60" />
@@ -1947,35 +1972,58 @@ export default function Spot() {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {spotHoldings.map((h) => (
-                    <div
-                      key={h.currency}
-                      className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-3.5 py-3 flex items-center justify-between text-xs"
-                    >
-                      <div>
-                        <div className="font-heading font-extrabold text-sm mono">{h.currency}</div>
-                        <div className="text-[11px] text-[var(--ax-text3)]">الرصيد الفوري المتاح</div>
+                  {spotHoldings.map((h) => {
+                    const hasPnl = !h.isStable && h.avgEntry > 0;
+                    const isProfit = h.unrealizedPnl >= 0;
+                    return (
+                      <div
+                        key={h.currency}
+                        className="rounded-2xl bg-[var(--ax-s1)] border border-[var(--ax-border)] px-3.5 py-3 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <SpotCoinLogo symbol={h.currency} size={28} />
+                          <div className="min-w-0">
+                            <div className="font-heading font-extrabold text-sm mono">{h.currency}</div>
+                            {hasPnl ? (
+                              <div dir="ltr" className="text-[10.5px] mono text-[var(--ax-text3)]">
+                                دخول: {fmtBookPrice(h.avgEntry, "0.01")}
+                              </div>
+                            ) : (
+                              <div className="text-[11px] text-[var(--ax-text3)]">الرصيد الفوري المتاح</div>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <div className="text-left mono">
+                            <div dir="ltr" className="font-extrabold text-sm">{fmtBalClean(h.qty)}</div>
+                            {hasPnl && (
+                              <div
+                                dir="ltr"
+                                className={`text-[10.5px] font-extrabold ${
+                                  isProfit ? "text-[#16C784]" : "text-[#F6465D]"
+                                }`}
+                              >
+                                {fmtSignedFiat(h.unrealizedPnl)} ({isProfit ? "+" : ""}{h.pnlPct.toFixed(2)}%)
+                              </div>
+                            )}
+                          </div>
+                          {h.currency !== "USDT" && h.currency !== "SAR" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedSymbol(h.currency);
+                                setSide("sell");
+                                window.scrollTo({ top: 0, behavior: "smooth" });
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-[#F6465D]/15 text-[#F6465D] font-bold text-[11px]"
+                            >
+                              بيع
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2.5">
-                        <span dir="ltr" className="font-extrabold mono text-sm">
-                          {fmtBalClean(h.qty)}
-                        </span>
-                        {h.currency !== "USDT" && h.currency !== "SAR" && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedSymbol(h.currency);
-                              setSide("sell");
-                              window.scrollTo({ top: 0, behavior: "smooth" });
-                            }}
-                            className="px-2.5 py-1 rounded-full bg-[#F6465D]/15 text-[#F6465D] font-bold text-[11px]"
-                          >
-                            بيع
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 

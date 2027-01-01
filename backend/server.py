@@ -2511,6 +2511,23 @@ async def wallet(user: dict = Depends(get_current_user)):
             "value_sar": round(value_usdt * rate, 2),
         })
     assets.sort(key=lambda x: x["value_usdt"], reverse=True)
+    await ensure_wallet_activity_tables_safe()
+    recent_deposits = []
+    recent_withdrawals = []
+    try:
+        recent_deposits = await db_fetch(
+            "SELECT * FROM deposits WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50",
+            fresh_user["user_id"],
+        )
+    except Exception:
+        recent_deposits = []
+    try:
+        recent_withdrawals = await db_fetch(
+            "SELECT * FROM withdrawals WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50",
+            fresh_user["user_id"],
+        )
+    except Exception:
+        recent_withdrawals = []
     return {
         "total_usdt": round(total_usdt, 2),
         "total_sar": round(total_usdt * rate, 2),
@@ -2531,6 +2548,8 @@ async def wallet(user: dict = Depends(get_current_user)):
         "trading_balances": wallet_state["trading"],
         "spot_cost_basis": wallet_state["spot_cost_basis"],
         "spot_pnl_log": wallet_state["spot_pnl_log"],
+        "recent_deposits": recent_deposits,
+        "recent_withdrawals": recent_withdrawals,
         "assets": assets,
     }
 
@@ -2771,20 +2790,87 @@ async def wallet_deposit_config(user: dict = Depends(get_current_user)):
     }
 
 
+_WALLET_ACT_TABLES_READY = False
+
+
+async def ensure_wallet_activity_tables_safe() -> bool:
+    global _WALLET_ACT_TABLES_READY
+    if _WALLET_ACT_TABLES_READY:
+        return True
+    try:
+        pool = await get_pool()
+        async with pool.acquire() as c:
+            await c.execute(
+                """
+                CREATE TABLE IF NOT EXISTS deposits (
+                  id TEXT PRIMARY KEY,
+                  user_id TEXT NOT NULL,
+                  email TEXT DEFAULT '',
+                  currency TEXT DEFAULT 'USDT',
+                  network TEXT DEFAULT 'BEP20',
+                  address TEXT DEFAULT '',
+                  amount DOUBLE PRECISION DEFAULT 0,
+                  tx_hash TEXT DEFAULT '',
+                  status TEXT DEFAULT 'completed',
+                  created_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS deposits_user_idx ON deposits(user_id);
+                CREATE TABLE IF NOT EXISTS withdrawals (
+                  id TEXT PRIMARY KEY,
+                  user_id TEXT NOT NULL,
+                  email TEXT DEFAULT '',
+                  method TEXT DEFAULT 'crypto',
+                  currency TEXT DEFAULT 'USDT',
+                  network TEXT DEFAULT 'TRC20',
+                  destination_platform TEXT DEFAULT '',
+                  address TEXT DEFAULT '',
+                  bank_details JSONB DEFAULT '{}'::jsonb,
+                  amount DOUBLE PRECISION DEFAULT 0,
+                  fee DOUBLE PRECISION DEFAULT 0.01,
+                  status TEXT DEFAULT 'pending',
+                  tx_hash TEXT DEFAULT '',
+                  admin_note TEXT DEFAULT '',
+                  created_at TEXT,
+                  processed_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS withdrawals_user_idx ON withdrawals(user_id);
+                """
+            )
+            await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS fee DOUBLE PRECISION DEFAULT 0.01")
+            await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS processed_at TEXT")
+            await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS tx_hash TEXT DEFAULT ''")
+            await c.execute("ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS destination_platform TEXT DEFAULT ''")
+        _WALLET_ACT_TABLES_READY = True
+        return True
+    except Exception as exc:
+        logger.warning(f"ensure_wallet_activity_tables_safe warning: {exc}")
+        return False
+
+
 @api_router.get("/deposits")
 async def list_user_deposits(user: dict = Depends(get_current_user)):
-    return await db_fetch(
-        "SELECT * FROM deposits WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100",
-        user["user_id"],
-    )
+    await ensure_wallet_activity_tables_safe()
+    try:
+        return await db_fetch(
+            "SELECT * FROM deposits WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100",
+            user["user_id"],
+        )
+    except Exception as exc:
+        logger.warning(f"list_user_deposits warning: {exc}")
+        return []
 
 
 @api_router.get("/withdrawals")
 async def list_user_withdrawals(user: dict = Depends(get_current_user)):
-    return await db_fetch(
-        "SELECT * FROM withdrawals WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100",
-        user["user_id"],
-    )
+    await ensure_wallet_activity_tables_safe()
+    try:
+        return await db_fetch(
+            "SELECT * FROM withdrawals WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100",
+            user["user_id"],
+        )
+    except Exception as exc:
+        logger.warning(f"list_user_withdrawals warning: {exc}")
+        return []
 
 
 @api_router.post("/withdrawals/{withdrawal_id}/cancel")
@@ -2996,6 +3082,7 @@ async def create_withdraw(body: WithdrawIn, user: dict = Depends(get_current_use
         "created_at": now_iso,
         "processed_at": processed_at,
     }
+    await ensure_wallet_activity_tables_safe()
     await db_execute(
         "INSERT INTO withdrawals (id, user_id, email, method, currency, network, destination_platform, "
         "address, bank_details, amount, fee, status, tx_hash, admin_note, created_at, processed_at) "
@@ -5176,9 +5263,16 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
             if delta > 0:
                 trading_credit[cur] = round(max(0.0, float(trading_credit.get(cur, 0) or 0) + delta), 8)
         balances_changed = True
+    set_balance_credit_cur = None
+    set_balance_credit_amt = 0.0
     if body.set_balance_currency and body.set_balance_amount is not None:
         cur = body.set_balance_currency.strip().upper()
-        spot[cur] = round(max(0.0, float(body.set_balance_amount)), 8)
+        prev_spot_val = float(spot.get(cur, 0.0) or 0.0)
+        next_spot_val = round(max(0.0, float(body.set_balance_amount)), 8)
+        if next_spot_val > prev_spot_val + 1e-8:
+            set_balance_credit_cur = cur
+            set_balance_credit_amt = round(next_spot_val - prev_spot_val, 8)
+        spot[cur] = next_spot_val
         balances_changed = True
     if body.set_withdrawable_currency and body.set_withdrawable_amount is not None:
         await require_super_admin(admin)
@@ -5311,17 +5405,27 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
         await update_user_fields(user_id, sets)
 
     sub_count = 0
-    credit_added = (
+    credit_cur = None
+    credit_amt = 0.0
+    if (
         body.add_balance_currency
         and body.add_balance_amount is not None
         and float(body.add_balance_amount) > 0
-    )
+    ):
+        credit_cur = body.add_balance_currency.strip().upper()
+        credit_amt = round(float(body.add_balance_amount), 8)
+    elif set_balance_credit_cur and set_balance_credit_amt > 0:
+        credit_cur = set_balance_credit_cur
+        credit_amt = set_balance_credit_amt
+
+    credit_added = bool(credit_cur and credit_amt > 0)
     u2 = await ensure_user_referral_code(await get_user_by_id(user_id))
     deposit_rec = None
     if credit_added:
         try:
+            await ensure_wallet_activity_tables_safe()
             s_doc = await get_settings()
-            cur_dep = body.add_balance_currency.strip().upper()
+            cur_dep = credit_cur
             net_dep = (
                 "BANK_TRANSFER"
                 if cur_dep == "SAR"
@@ -5337,7 +5441,7 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
                 "currency": cur_dep,
                 "network": net_dep,
                 "address": dep_addr,
-                "amount": round(float(body.add_balance_amount), 8),
+                "amount": credit_amt,
                 "tx_hash": dep_txid,
                 "status": "completed",
                 "created_at": dep_now,
@@ -5379,8 +5483,8 @@ async def admin_update_user(user_id: str, body: AdminUserUpdate, admin: dict = D
             sub_count = 0
         schedule_balance_credit_notifications(
             user_id=user_id,
-            added_amount=float(body.add_balance_amount),
-            currency=body.add_balance_currency,
+            added_amount=credit_amt,
+            currency=credit_cur,
         )
     u2.pop("password_hash", None)
     await log_admin(
@@ -6803,4 +6907,5 @@ app.add_middleware(
     allow_origins=["*"] if allow_all_origins else raw_origins,
     allow_methods=["*"],
     allow_headers=["*"],
+    max_age=86400,
 )

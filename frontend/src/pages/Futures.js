@@ -371,7 +371,7 @@ function writeFuturesCache(userId, patch) {
 }
 
 export default function Futures() {
-  const { markets = [], preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
+  const { markets = [], marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume, preferredCurrency, sarRate, isSar, convertVal, fmtVal } = useCrypto();
   const { user, refresh, updateBalances, isEn } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -521,15 +521,28 @@ export default function Futures() {
     });
     Object.entries(streamMap).forEach(([pair, b]) => {
       const prev = map.get(pair);
+      const sym = cleanSymbol(b?.symbol || prev?.symbol || pair);
+      const ov = (marketOverrides?.[sym]?.active ? marketOverrides[sym] : null) || (getOverrideInfo ? getOverrideInfo(sym) : null);
+      const rawP = Number(b.live_price || b.current_price || 0);
+      const rawV = Number(b.total_volume || prev?.total_volume || 0);
+      const effP = ov ? getEffectivePrice(sym, rawP) : rawP;
+      const effV = ov ? getEffectiveVolume(sym, rawV) : rawV;
+      const effChg = ov
+        ? Number(((Number(b.price_change_percentage_24h || 0)) + (Number(ov.mult || 1) - 1) * 100).toFixed(2))
+        : Number(b.price_change_percentage_24h || 0);
       map.set(pair, {
         ...(prev || {}),
         ...b,
+        current_price: effP > 0 ? effP : prev?.current_price || 0,
+        live_price: effP > 0 ? effP : prev?.live_price || 0,
+        total_volume: effV,
+        price_change_percentage_24h: effChg,
         name: prev?.name || b.name,
         image: prev?.image || b.image,
       });
     });
     return Array.from(map.values());
-  }, [markets, streamMap]);
+  }, [markets, streamMap, marketOverrides, getOverrideInfo, getEffectivePrice, getEffectiveVolume]);
 
   // Core trading state
   const [topCategory, setTopCategory] = useState("futures");
@@ -1027,27 +1040,39 @@ export default function Futures() {
   const marginRequiredUsdt =
     execPriceUsdt > 0 && qtyNum > 0 ? (execPriceUsdt * qtyNum) / leverageNum : 0;
 
-  // Live Order Book (7 asks + 7 bids)
+  // Live Order Book (7 asks + 7 bids, synced with organic pump/dump buyer-seller pressure)
   const { asks, bids, buyRatioPct, sellRatioPct } = useMemo(() => {
     const stepUnit = Math.max(0.00001, parseFloat(orderBookStep) || livePrice * 0.00003);
+    const ov = (marketOverrides?.[symbolUpper]?.active ? marketOverrides[symbolUpper] : null) || (getOverrideInfo ? getOverrideInfo(symbolUpper) : null);
+    const isCtrl = Boolean(ov && ov.active);
+    const pMult = isCtrl ? Number(ov.mult || 1) : 1;
+    const buyP = isCtrl ? Number(ov.buy_pressure ?? 0.5) : 0.5;
+    const qScale = isCtrl ? Math.max(0.1, Number(ov.liquidity_mult || 1)) : 1;
+    const bidW = isCtrl ? Math.max(0.45, Math.min(2.1, buyP * 2.0)) : 1;
+    const askW = isCtrl ? Math.max(0.45, Math.min(2.1, (1 - buyP) * 2.0)) : 1;
+
     const rawAsks = Array.from({ length: 7 }, (_, idx) => {
       const wsRow = liveDepth.asks[6 - idx];
-      const p = wsRow ? parseFloat(wsRow[0]) : livePrice + (7 - idx) * stepUnit;
-      const amt = wsRow ? parseFloat(wsRow[1]) : 0.08 + ((idx * 37) % 13) * 0.07;
+      const p = wsRow ? parseFloat(wsRow[0]) * pMult : livePrice + (7 - idx) * stepUnit;
+      const amt = (wsRow ? parseFloat(wsRow[1]) : 0.08 + ((idx * 37) % 13) * 0.07) * qScale * askW;
       return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
     });
 
     const rawBids = Array.from({ length: 7 }, (_, idx) => {
       const wsRow = liveDepth.bids[idx];
-      const p = wsRow ? parseFloat(wsRow[0]) : Math.max(0.00001, livePrice - (idx + 1) * stepUnit);
-      const amt = wsRow ? parseFloat(wsRow[1]) : 0.09 + ((idx * 29) % 11) * 0.08;
+      const p = wsRow ? parseFloat(wsRow[0]) * pMult : Math.max(0.00001, livePrice - (idx + 1) * stepUnit);
+      const amt = (wsRow ? parseFloat(wsRow[1]) : 0.09 + ((idx * 29) % 11) * 0.08) * qScale * bidW;
       return { price: convertVal(p), amount: Number.isFinite(amt) ? amt : 0 };
     });
 
     const sumBids = rawBids.reduce((s, r) => s + r.amount, 0);
     const sumAsks = rawAsks.reduce((s, r) => s + r.amount, 0);
     const tot = sumBids + sumAsks;
-    const buyPct = tot > 0 ? Math.min(88, Math.max(12, (sumBids / tot) * 100)) : 51;
+    const buyPct = isCtrl
+      ? Math.min(86, Math.max(14, Math.round(buyP * 100)))
+      : tot > 0
+      ? Math.min(88, Math.max(12, (sumBids / tot) * 100))
+      : 51;
     const sellPct = 100 - buyPct;
 
     const maxAskAmt = Math.max(0.0001, ...rawAsks.map((r) => r.amount));
@@ -1063,7 +1088,7 @@ export default function Futures() {
     }));
 
     return { asks: asksArr, bids: bidsArr, buyRatioPct: buyPct, sellRatioPct: sellPct };
-  }, [livePrice, liveDepth, convertVal, waveTick, orderBookStep]);
+  }, [livePrice, liveDepth, convertVal, waveTick, orderBookStep, symbolUpper, marketOverrides, getOverrideInfo]);
 
   const handlePercent = (pct) => {
     setSliderPct(pct);
